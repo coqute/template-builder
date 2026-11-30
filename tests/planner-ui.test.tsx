@@ -10,6 +10,7 @@ import { DocTypeHostProvider, type DocIntent, type DocTypeHostValue } from '../s
 import { homeModule } from '../src/doctypes/home';
 import { DOC_TYPE_MODULES } from '../src/doctypes';
 import { saveStartMode, useDocType } from '../src/hooks/useDocType';
+import { buildTaskDraft } from '../src/planner/components/TaskDialog';
 import { addDays, mondayOf, todayIso } from '../src/planner/dates';
 import { applyOp, emptyState, newTaskId, PlannerError } from '../src/planner/ops';
 import type { CalendarStatus, NotionPage, NotionSource, PlannerLogEntry, PlannerOp, PlannerState, RawEvent, TaskDraft } from '../src/planner/types';
@@ -110,10 +111,11 @@ function fakeApi(o: FakeOptions = {}) {
   return { api, state: () => state, outside };
 }
 
-function renderHome(api: unknown, intent: DocIntent | null = null) {
+/** `toolbarSlot`을 주면 머리 줄의 단추(할 일 추가 · 새로 고침 …)가 그 안에 그려진다 */
+function renderHome(api: unknown, intent: DocIntent | null = null, toolbarSlot: HTMLElement | null = null) {
   (window as unknown as { reportApi: unknown }).reportApi = api;
   const navigate = vi.fn();
-  const host: DocTypeHostValue = { toolbarSlot: null, registerHandlers: () => () => undefined, navigate, intent, clearIntent: vi.fn() };
+  const host: DocTypeHostValue = { toolbarSlot, registerHandlers: () => () => undefined, navigate, intent, clearIntent: vi.fn() };
   const Workspace = homeModule.Workspace;
   render(
     <DocTypeHostProvider value={host}>
@@ -169,6 +171,83 @@ describe('홈 화면', () => {
     fireEvent.click(await screen.findByRole('button', { name: '되돌리기' }));
     await waitFor(() => expect(state().tasks[0].doneAt).toBeNull());
     await within(await screen.findByTestId('home-tasks')).findByText('백업 절차 확인');
+  });
+
+  it('머리 줄의 [할 일 추가]는 추가하는 창을 띄운다 — 칸을 채워 [추가]하면 목록에 나타나고 그 줄에 테두리가 둘러진다', async () => {
+    const { api, state } = fakeApi();
+    const slot = document.body.appendChild(document.createElement('div'));
+    renderHome(api, null, slot);
+    await screen.findByLabelText('할 일 추가', { selector: 'input' });
+    expect(screen.queryByRole('dialog', { name: '할 일 추가' })).toBeNull();
+    fireEvent.click(within(slot).getByRole('button', { name: /할 일 추가/ }));
+
+    const dlg = screen.getByRole('dialog', { name: '할 일 추가' });
+    const title = within(dlg).getByLabelText('제목') as HTMLInputElement;
+    expect(title.value).toBe('');
+    fireEvent.change(title, { target: { value: '수집 서버  패치 일정 회신' } });
+    fireEvent.change(within(dlg).getByLabelText(/^기한/), { target: { value: addDays(TODAY, 3) } });
+    fireEvent.change(within(dlg).getByLabelText('고객사·구분'), { target: { value: 'AB Z+' } });
+    fireEvent.change(within(dlg).getByLabelText('요청자'), { target: { value: '홍길동' } });
+    fireEvent.change(within(dlg).getByLabelText(/^메모/), { target: { value: '패치 파일은 받아 둠' } });
+    // 기다리는 대상 칸은 '기다리는 중'을 골랐을 때만 나온다
+    expect(within(dlg).queryByLabelText(/^기다리는 대상/)).toBeNull();
+    fireEvent.click(within(dlg).getByRole('button', { name: '기다리는 중' }));
+    fireEvent.change(within(dlg).getByLabelText(/^기다리는 대상/), { target: { value: '고객 회신' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: '추가' }));
+
+    await waitFor(() => expect(state().tasks).toHaveLength(1));
+    expect(state().tasks[0]).toMatchObject({ title: '수집 서버 패치 일정 회신', due: addDays(TODAY, 3), client: 'AB Z+', who: '홍길동', note: '패치 파일은 받아 둠', state: 'waiting', waitingOn: '고객 회신', origin: { kind: 'manual' } });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '할 일 추가' })).toBeNull());
+    await within(await screen.findByTestId('home-tasks')).findByText('수집 서버 패치 일정 회신');
+    // 더한 줄을 찾기 쉽게 잠깐 테두리를 두른다
+    await waitFor(() => expect(document.querySelector(`[data-task="${state().tasks[0].id}"]`)?.className).toContain('is-flash'));
+    slot.remove();
+  });
+
+  it('입력칸에 적어 둔 글이 있으면 추가 창이 그 글과 기한으로 열리고, 제목이 비면 넣지 않는다', async () => {
+    const { api, state } = fakeApi();
+    const slot = document.body.appendChild(document.createElement('div'));
+    renderHome(api, null, slot);
+    const input = (await screen.findByLabelText('할 일 추가', { selector: 'input' })) as HTMLInputElement;
+    const d = new Date();
+    d.setDate(d.getDate() + 2);
+    const typed = `점검 결과 보고 ${d.getMonth() + 1}/${d.getDate()}`;
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.click(within(slot).getByRole('button', { name: /할 일 추가/ }));
+
+    const dlg = screen.getByRole('dialog', { name: '할 일 추가' });
+    const title = within(dlg).getByLabelText('제목') as HTMLInputElement;
+    expect(title.value).toBe('점검 결과 보고');
+    expect((within(dlg).getByLabelText(/^기한/) as HTMLInputElement).value).toBe(addDays(TODAY, 2));
+    // 제목을 지우면 넣지 않고 알린다
+    fireEvent.change(title, { target: { value: '   ' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: '추가' }));
+    expect(within(dlg).getByRole('alert').textContent).toBe('제목을 입력하세요.');
+    expect(state().tasks).toHaveLength(0);
+    // 취소하면 닫히고, 입력칸에 적어 둔 글은 그대로다
+    fireEvent.click(within(dlg).getByRole('button', { name: '취소' }));
+    expect(screen.queryByRole('dialog', { name: '할 일 추가' })).toBeNull();
+    expect(input.value).toBe(typed);
+    // 다시 열어 Enter로 넣으면 입력칸이 비워진다.
+    // Enter의 기본 동작은 막는다(false = 막음) — 창이 닫히며 초점이 돌아간 [할 일 추가] 단추를 같은 Enter가 다시 누르지 않게
+    fireEvent.click(within(slot).getByRole('button', { name: /할 일 추가/ }));
+    const again = within(screen.getByRole('dialog', { name: '할 일 추가' })).getByLabelText('제목');
+    // 한글을 조합하는 중의 Enter는 글자를 확정하는 키다 — 넣지 않는다
+    expect(fireEvent.keyDown(again, { key: 'Enter', isComposing: true })).toBe(true);
+    expect(state().tasks).toHaveLength(0);
+    expect(fireEvent.keyDown(again, { key: 'Enter' })).toBe(false);
+    await waitFor(() => expect(state().tasks).toHaveLength(1));
+    expect(state().tasks[0]).toMatchObject({ title: '점검 결과 보고', due: addDays(TODAY, 2), state: 'todo' });
+    await waitFor(() => expect(input.value).toBe(''));
+    slot.remove();
+  });
+
+  it('추가 창의 입력값 — 제목은 있어야 하고, 기한은 실제 날짜여야 하며, 기다리는 대상은 기다리는 중일 때만 남는다', () => {
+    const base = { title: '  방화벽   정책 신청 ', due: '', client: ' MX ', who: '', waiting: false, waitingOn: '담당C', note: ' 신청서 양식 확인 ' };
+    expect(buildTaskDraft(base)).toEqual({ title: '방화벽 정책 신청', due: null, client: 'MX', who: '', state: 'todo', waitingOn: '', note: '신청서 양식 확인' });
+    expect(buildTaskDraft({ ...base, waiting: true, due: '2026-12-01' })).toMatchObject({ state: 'waiting', waitingOn: '담당C', due: '2026-12-01' });
+    expect(buildTaskDraft({ ...base, title: ' ' })).toBe('제목을 입력하세요.');
+    expect(buildTaskDraft({ ...base, due: '2026-02-30' })).toBe('기한을 날짜로 고르세요.');
   });
 
   it('제목을 누르면 상자가 펼쳐지고, 상태를 기다리는 중으로 바꾸면 그 묶음으로 간다', async () => {

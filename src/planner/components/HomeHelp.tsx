@@ -194,7 +194,7 @@ export function HomeGuide({ mono }: { mono: boolean }) {
         <h3 className={H3}>{mono ? '$ tasks' : '할 일 쓰기'}</h3>
         <ul className="space-y-1 text-[11px] text-fg-soft">
           <li>
-            입력칸에 적고 <b>Enter</b>. 끝에 <code className="font-mono">11/27</code>처럼 쓰면 기한이 됩니다. (Ctrl+N = 입력칸으로)
+            위의 <b>할 일 추가</b>(Ctrl+N)를 누르면 제목·기한·고객사·요청자·메모를 넣는 창이 뜹니다. 빨리 적을 때는 입력칸에 적고 <b>Enter</b> — 끝에 <code className="font-mono">11/27</code>처럼 쓰면 기한이 됩니다. 입력칸에 적어 둔 글이 있으면 창이 그 글로 열립니다.
           </li>
           <li>제목을 누르면 줄 아래로 상자가 펼쳐져 고객사·기한·상태·메모를 고칩니다.</li>
           <li>남의 회신을 기다리는 일은 상태를 ‘기다리는 중’으로 바꾸면 며칠째인지 셉니다.</li>

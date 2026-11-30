@@ -15,12 +15,13 @@ import { EventDialog, eventPatch } from '../planner/components/EventDialog';
 import { DayPreview } from '../planner/components/DayPreview';
 import { ChangeBanner, EmptyBox, SummaryBar, WeekStrip } from '../planner/components/HomeParts';
 import { TaskList, type TaskActions } from '../planner/components/TaskList';
+import { TaskDialog } from '../planner/components/TaskDialog';
 import { TaskLogDialog } from '../planner/components/TaskLogDialog';
 import type { HomeEvent } from '../planner/classify';
 import { clock, mdw, parseQuickAdd } from '../planner/dates';
 import { DEFAULT_NOTION, eventKey, undoOps } from '../planner/ops';
 import type { Candidate } from '../planner/sources/worklog';
-import type { EventInput, PlannerLogEntry, Task, TaskOrigin } from '../planner/types';
+import type { EventInput, PlannerLogEntry, Task, TaskDraft, TaskOrigin } from '../planner/types';
 import { folderClient, usePlanner } from '../planner/usePlanner';
 import { appendToWorklog, doneBlock, eventBlock } from '../planner/worklogWrite';
 import '../styles/planner.css';
@@ -85,7 +86,9 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const [eventDialog, setEventDialog] = useState<{ event: HomeEvent | null; date?: string } | null>(null);
   const [removing, setRemoving] = useState<HomeEvent | null>(null);
   const [writing, setWriting] = useState(false);
-  const addRef = useRef<HTMLInputElement | null>(null);
+  /** 할 일 추가 창 — 열 때의 처음 값(입력칸에 적어 둔 글) */
+  const [taskDialog, setTaskDialog] = useState<{ title: string; due: string | null } | null>(null);
+  const [adding, setAdding] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const canWrite = !!p.cal.status?.canWrite;
 
@@ -108,15 +111,28 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
     window.setTimeout(() => setFlash((cur) => (cur === key ? null : cur)), 2600);
   }, []);
 
-  const focusAdd = useCallback(() => {
-    addRef.current?.focus();
-    addRef.current?.scrollIntoView({ block: 'nearest' });
-  }, []);
+  /**
+   * 머리 줄의 [할 일 추가]·Ctrl+N — 추가하는 창을 연다. 입력칸에 적어 둔 글이 있으면 그 글(과 끝의 M/D 기한)로 시작한다.
+   * 전에는 아래 입력칸으로 커서만 옮겨, 눌러도 화면에 아무것도 나오지 않았다 (v0.29.1)
+   */
+  const openAdd = () => setTaskDialog(parseQuickAdd(draft, today));
 
   const addTask = async () => {
     const { title, due } = parseQuickAdd(draft, today);
     if (!title) return;
     if (await apply({ type: 'task.add', draft: { title, due } })) setDraft('');
+  };
+
+  /** 창에서 [추가] — 저장되면 창을 닫고, 더한 줄로 가서 잠깐 테두리를 두른다. 실패하면 창을 그대로 둔다(알림은 apply가 띄운다) */
+  const submitTask = async (taskDraft: TaskDraft) => {
+    setAdding(true);
+    const next = await apply({ type: 'task.add', draft: taskDraft });
+    setAdding(false);
+    if (!next) return;
+    setTaskDialog(null);
+    setDraft('');
+    const added = next.tasks[next.tasks.length - 1];
+    if (added) window.setTimeout(() => reveal(added.id), 0); // 목록이 다시 그려진 뒤에
   };
 
   /** 그 고객사의 작업일지 폴더 — 없으면 파일이 가장 많은 폴더 */
@@ -289,10 +305,10 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   };
 
   useRegisterDocTypeHandlers({
-    menu: { 'menu:new': focusAdd },
+    menu: { 'menu:new': openAdd },
     shortcut: (combo) => {
       if (combo === 'n') {
-        focusAdd();
+        openAdd();
         return true;
       }
       return false;
@@ -309,7 +325,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       {toolbarSlot &&
         createPortal(
           <>
-            <Btn label="할 일 추가" shortcut="Ctrl+N" icon={<Plus size={14} />} primary onClick={focusAdd} />
+            <Btn label="할 일 추가" shortcut="Ctrl+N" icon={<Plus size={14} />} primary onClick={openAdd} />
             <Btn label="새로 고침" shortcut="작업일지·달력을 다시 읽음" icon={<RefreshCw size={14} />} disabled={p.busy} onClick={() => void p.refresh(true)} />
             <MoreMenu
               items={[
@@ -366,6 +382,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
           onClose={() => setLogTask(null)}
         />
       )}
+      {taskDialog && <TaskDialog initial={taskDialog} busy={adding} onSubmit={(d) => void submitTask(d)} onClose={() => setTaskDialog(null)} />}
       {eventDialog && <EventDialog event={eventDialog.event} date={eventDialog.date ?? focus ?? today} busy={writing} onSubmit={(input) => void submitEvent(input)} onClose={() => setEventDialog(null)} />}
       {removing && (
         <Modal
@@ -494,7 +511,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                 
               </div>
               <input
-                ref={addRef}
                 className="hm-in"
                 value={draft}
                 aria-label="할 일 추가"
@@ -524,7 +540,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
               )}
               {nothing ? (
                 <div style={{ marginTop: 10 }}>
-                  <EmptyBox title="남은 할 일이 없습니다" action={{ label: '할 일 추가', onClick: focusAdd }}>
+                  <EmptyBox title="남은 할 일이 없습니다" action={{ label: '할 일 추가', onClick: openAdd }}>
                     위 입력칸에 바로 적거나, 작업일지에 ‘회신 대기’·‘확인 필요’ 같은 상태를 적어 두면 여기에 후보로 올라옵니다.
                     {!p.wl.ready && ' 작업일지 폴더는 작업일지 탭에서 고릅니다.'}
                   </EmptyBox>
