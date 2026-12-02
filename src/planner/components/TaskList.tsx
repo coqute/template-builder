@@ -182,13 +182,15 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
     return (
       <div key={t.id}>
         <div className={cx('hm-row', bucket === 'done' && 'is-done', dim && 'is-dim', flash === t.id && 'is-flash')} data-task={t.id}>
-          {bucket === 'waiting' ? (
-            <span className="hm-mk" title="기다리는 중" aria-hidden="true">
-              …
-            </span>
-          ) : (
-            <button type="button" className="hm-chk" aria-pressed={!!t.doneAt} aria-label={`${t.title} — ${t.doneAt ? '끝냄 취소' : '끝냄으로'}`} onClick={() => actions.toggleDone(t)} />
-          )}
+          {/* 기다리는 중도 체크해서 끝낸다 — 전에는 이 자리가 누를 수 없는 표지(…)라, 회신을 받아도 '내 차례'로 바꾼 뒤에야 끝낼 수 있었다(v0.29.2) */}
+          <button
+            type="button"
+            className={cx('hm-chk', bucket === 'waiting' && 'is-wait')}
+            aria-pressed={!!t.doneAt}
+            aria-label={`${t.title} — ${t.doneAt ? '끝냄 취소' : '끝냄으로'}`}
+            title={bucket === 'waiting' ? '기다리는 중 — 회신을 받았으면 체크해 끝냅니다' : undefined}
+            onClick={() => actions.toggleDone(t)}
+          />
           <button type="button" className="hm-ttl" aria-expanded={open === t.id} title={`${t.title} — 눌러서 고치기`} onClick={() => toggle(t.id)}>
             {t.title}
           </button>

@@ -261,6 +261,30 @@ describe('홈 화면', () => {
     expect(state().tasks[0].waitingSince).toBe(TODAY);
   });
 
+  it('기다리는 중인 할 일도 체크해서 끝낸다 — 되돌리면 기다리는 중으로 돌아온다 (v0.29.2)', async () => {
+    // 전에는 이 줄의 앞자리가 누를 수 없는 표지(…)여서, 회신을 받아도 '내 차례'로 바꾼 뒤에야 끝낼 수 있었다
+    const { api, state } = fakeApi({ tasks: [{ title: '제조사 회신 확인', client: 'MX', state: 'waiting', waitingOn: '담당C' }, { title: '정기점검 준비' }] });
+    renderHome(api);
+    const waiting = () => tasksBox().querySelector('[data-bucket="waiting"]') as HTMLElement | null;
+    await waitFor(() => expect(waiting()).not.toBeNull());
+    const check = within(waiting()!).getByRole('button', { name: '제조사 회신 확인 — 끝냄으로' });
+    expect(check.className).toContain('is-wait');
+    expect(check.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(check);
+    await waitFor(() => expect(state().tasks[0].doneAt).not.toBeNull());
+    // 끝낸 뒤에도 상태는 그대로 둔다 — 되돌렸을 때 기다리는 중으로 돌아오게
+    expect(state().tasks[0]).toMatchObject({ state: 'waiting', waitingOn: '담당C' });
+    await waitFor(() => expect(waiting()).toBeNull());
+
+    fireEvent.click(await screen.findByRole('button', { name: '되돌리기' }));
+    await waitFor(() => expect(state().tasks[0].doneAt).toBeNull());
+    await waitFor(() => expect(waiting()).not.toBeNull());
+    expect(within(waiting()!).getByText('제조사 회신 확인')).toBeTruthy();
+    // 기다린 날 수를 세는 기준(기다리기 시작한 날)도 그대로다
+    expect(state().tasks[0]).toMatchObject({ state: 'waiting', waitingOn: '담당C', waitingSince: TODAY });
+  });
+
   it('작업일지의 열린 사안이 후보로 올라오고, [할 일로]·[무시]가 된다', async () => {
     const { api, state } = fakeApi({
       logs: [
