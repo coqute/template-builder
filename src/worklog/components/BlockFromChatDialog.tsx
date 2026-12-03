@@ -4,10 +4,13 @@ import { BTN_GHOST, BTN_SOLID, INPUT, Modal, SOLID_STYLE } from '../../component
 import { loadAiModel, modelLabel } from '../../ai/settings';
 import { useAiRun } from '../../ai/useAiRun';
 import { planBlockFromChat, renderBlocks, type BlockResult } from '../../ai/worklogAi';
+import { caseTag, customerNames, folderDefaultClient, isCustomerFolder, tagCases } from '../customers';
 import type { Vocabulary } from '../search';
 
 interface Props {
   date: string;
+  /** 블록을 넣을 일지의 폴더 — 고객사 일지 폴더면 어느 고객사의 일인지 고른다 */
+  folder: string;
   myName: string;
   vocab: Vocabulary;
   /** 편집기에서 고른 글 — 있으면 대화 칸에 미리 넣는다 */
@@ -22,7 +25,11 @@ const CHANNELS = ['메신저', '카톡', '유선', '현장', '메일'];
  * 대화 → 작업일지 블록 — 붙여 넣은 대화를 Claude로 ■ ▶ - > ※ 블록으로 정리한다.
  * 결과는 바로 넣지 않고 고칠 수 있는 칸에 보여 준다. 전달물(쿼리·스크립트)은 대화 원문과 글자까지 같을 때만 넣는다.
  */
-export function BlockFromChatDialog({ date, myName, vocab, initialChat, onInsert, onClose }: Props) {
+export function BlockFromChatDialog({ date, folder, myName, vocab, initialChat, onInsert, onClose }: Props) {
+  // 고객사가 둘 이상일 때만 고른다 — 기본 고객사의 블록에는 표지를 달지 않는다
+  const customers = isCustomerFolder(folder) ? customerNames() : [];
+  const pickCustomer = customers.length > 1;
+  const [client, setClient] = useState(() => folderDefaultClient(folder));
   const [chat, setChat] = useState(initialChat);
   const [channel, setChannel] = useState('메신저');
   const [requester, setRequester] = useState('');
@@ -55,7 +62,7 @@ export function BlockFromChatDialog({ date, myName, vocab, initialChat, onInsert
     try {
       const r = renderBlocks(plan, res);
       setResult(r);
-      setDraft(r.text);
+      setDraft(pickCustomer ? tagCases(r.text, caseTag(folder, client)) : r.text);
       if (!r.text.trim()) setError('정리할 작업을 찾지 못했습니다. 대화를 더 붙여 넣거나 요청자·채널을 적어 보세요.');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -120,7 +127,17 @@ export function BlockFromChatDialog({ date, myName, vocab, initialChat, onInsert
         </div>
       ) : (
         <div className="space-y-3 text-[12.5px]">
-          <div className="grid grid-cols-[1fr_1fr_1fr] gap-2">
+          <div className={`grid gap-2 ${pickCustomer ? 'grid-cols-4' : 'grid-cols-3'}`}>
+            {pickCustomer && (
+              <label className="block">
+                <span className="mb-1 block font-semibold text-fg">고객사</span>
+                <select value={client} onChange={(e) => setClient(e.target.value)} className={INPUT} aria-label="고객사">
+                  {customers.map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="block">
               <span className="mb-1 block font-semibold text-fg">채널</span>
               <select value={channel} onChange={(e) => setChannel(e.target.value)} className={INPUT}>

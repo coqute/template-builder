@@ -2,9 +2,11 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { EditorState, Prec } from '@codemirror/state';
 import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { lintGutter } from '@codemirror/lint';
+import { forceLinting, lintGutter } from '@codemirror/lint';
 import { acceptCompletion, autocompletion, completionStatus } from '@codemirror/autocomplete';
 import {
+  customersChanged,
+  setCaseTag,
   setLineMarker,
   setPins,
   worklogCompletions,
@@ -17,6 +19,7 @@ import {
 } from '../worklog/editor';
 import type { WlFileContext, WlFix } from '../worklog/lint';
 import type { Vocabulary } from '../worklog/search';
+import { useCustomersVersion } from '../worklog/useCustomers';
 
 interface Props {
   value: string;
@@ -29,6 +32,8 @@ interface Props {
   /** ■ 줄 끝에 붙일 표지 — 그 사안에 달린 할 일·일정 (파일에는 들어가지 않는다) */
   pins?: LinePin[];
   onPin?: (id: string) => void;
+  /** 커서가 있는 줄(1부터)이 바뀔 때 — 그 사안의 고객사를 머리 줄에 보이는 데 쓴다 */
+  onCursor?: (line: number) => void;
 }
 
 /** 맨 위로 올릴 때 그 줄 위에 두는 틈(px) */
@@ -41,6 +46,8 @@ export interface WorklogEditorHandle {
    */
   jumpToLine(line: number, opts?: { top?: boolean }): void;
   setMarker(kind: MarkerKind): void;
+  /** 커서가 있는 사안의 고객사 표지를 바꾼다 — ''이면 뗀다(그 폴더의 기본 고객사) */
+  setCaseTag(tag: string): void;
   /** 커서 자리에 끼워 넣는다 — 줄 중간이면 다음 줄에, 앞뒤 빈 줄 하나씩 */
   insertBlock(text: string): void;
   /** 파일 끝에 빈 줄 하나를 두고 붙인다 */
@@ -51,7 +58,7 @@ export interface WorklogEditorHandle {
 }
 
 export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function WorklogEditor(
-  { value, onChange, file, vocab, onFix, onBlur, pins, onPin },
+  { value, onChange, file, vocab, onFix, onBlur, pins, onPin, onCursor },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -68,6 +75,10 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
   onBlurRef.current = onBlur;
   const onPinRef = useRef(onPin);
   onPinRef.current = onPin;
+  const onCursorRef = useRef(onCursor);
+  onCursorRef.current = onCursor;
+  const cursorAt = useRef(0);
+  const customers = useCustomersVersion();
 
   useImperativeHandle(
     ref,
@@ -82,6 +93,9 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
       },
       setMarker(kind: MarkerKind) {
         if (viewRef.current) setLineMarker(viewRef.current, kind);
+      },
+      setCaseTag(tag: string) {
+        if (viewRef.current) setCaseTag(viewRef.current, tag);
       },
       insertBlock(text: string) {
         const view = viewRef.current;
@@ -154,6 +168,13 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
         EditorView.updateListener.of((u) => {
           if (u.docChanged) onChangeRef.current(u.state.doc.toString());
           if (u.focusChanged && !u.view.hasFocus) onBlurRef.current?.();
+          if (u.selectionSet || u.docChanged) {
+            const no = u.state.doc.lineAt(u.state.selection.main.head).number;
+            if (no !== cursorAt.current) {
+              cursorAt.current = no;
+              onCursorRef.current?.(no);
+            }
+          }
         }),
         EditorView.theme({
           '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--fg)' },
@@ -189,6 +210,14 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
     const head = Math.min(view.state.selection.main.head, value.length);
     view.dispatch({ changes: { from: 0, to: cur.length, insert: value }, selection: { anchor: head } });
   }, [value]);
+
+  // 고객사를 등록하거나 지우면 본문은 그대로여도 어느 대괄호가 표지인지가 달라진다 — 강조와 형식 제안을 다시 낸다
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || customers === 0) return;
+    view.dispatch({ effects: customersChanged.of(null) });
+    forceLinting(view);
+  }, [customers]);
 
   // 표지는 본문이 맞춰진 뒤에 다시 그린다 (줄 번호는 지금 본문 기준)
   useEffect(() => {

@@ -249,11 +249,17 @@ function setup(o: { task?: Task; status?: { canRead: boolean; message?: string }
   return { api, calls, finish: (r: AiCompleteResult) => finish(r), onAppend, onPlainDone, onMemo, onClose };
 }
 const make = () => screen.getByRole('button', { name: /블록 만들기/ }) as HTMLButtonElement;
+/**
+ * 앱이 가까운 메일을 골라 둘 때까지 기다린다 — 목록이 그려진 직후에는 아직 고르기 전일 수 있다(고르기는 그린 뒤의 효과다).
+ * 목록만 보고 바로 확인하면 테스트를 한꺼번에 돌릴 때 가끔 그 사이에 걸려 실패했다.
+ */
+const autoPicked = () => waitFor(() => expect(screen.getByTestId('mail-narrow').textContent).toContain('골라 두었습니다'));
 
 describe('할 일 → 오늘 일지 창', () => {
   it('열면 요청자 이름으로 제목만 조회하고, 고른 스레드만 읽어 블록을 만든 뒤 고쳐서 넣는다', async () => {
     const t = setup();
     await waitFor(() => expect(screen.getByText('[AB Z+] 수집 누락 원인 문의')).toBeTruthy());
+    await autoPicked();
     // 사안이 일지에 적힌 날의 14일 전부터, 할 일의 요청자로
     expect(t.api.mailSearch).toHaveBeenCalledWith({ who: '홍길동', words: '', since: '2026-11-06', force: false });
     expect(t.api.mailThread).not.toHaveBeenCalled(); // 고르기 전에는 본문을 읽지 않는다
@@ -295,6 +301,7 @@ describe('할 일 → 오늘 일지 창', () => {
   it('메일 없이 메모만으로도 만들고, 고친 메모는 할 일에 남긴다', async () => {
     const t = setup();
     await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(2));
+    await autoPicked();
     // 앱이 골라 둔 것을 사용자가 "메일 없이"로 바꾸면 그대로 둔다(다시 골라 주지 않는다)
     fireEvent.click(screen.getAllByRole('radio')[0]);
     const memo = screen.getByPlaceholderText(/제조사지원 회신 받아/) as HTMLTextAreaElement;
@@ -318,6 +325,7 @@ describe('할 일 → 오늘 일지 창', () => {
   it('고른 메일을 읽지 못하면 보내지 않고 알린다, 끝낸 할 일은 [완료만 기록]으로 전처럼 적을 수 있다', async () => {
     const t = setup({ thread: { ok: false, code: 'sanitizer-failed', message: '메일을 거르지 못해 본문을 읽지 않았습니다 — 도구 오류' } });
     await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(2));
+    await autoPicked();
     await act(async () => make().click());
     expect(screen.getByText(/메일을 읽지 못했습니다: 메일을 거르지 못해 본문을 읽지 않았습니다/)).toBeTruthy();
     expect(t.calls).toHaveLength(0);
@@ -345,6 +353,7 @@ describe('할 일 → 오늘 일지 창', () => {
   it('직접 만든 할 일 — 이전 기록 없이, 메일을 고르면 머리줄에 요청자와 채널이 붙는다', async () => {
     setup({ task: { ...TASK, origin: { kind: 'manual' }, doneAt: null } });
     await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(2));
+    await autoPicked();
     expect(screen.getByText(/직접 만든 할 일이라 이어진 일지 사안이 없습니다/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '완료만 기록' })).toBeNull();
     // 사안이 없어도 할 일의 제목·고객사로 가까운 메일을 골라 둔다 — 고른 동안 머리줄에 요청자와 채널이 붙는다
@@ -356,6 +365,7 @@ describe('할 일 → 오늘 일지 창', () => {
   it('접어 둔 메일을 고르면 다시 접어도 그 줄은 남고, 메모를 쳐도 고른 것이 바뀌지 않는다', async () => {
     setup();
     await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(2));
+    await autoPicked();
     fireEvent.click(screen.getByRole('button', { name: '그 밖의 메일 1건 보기' }));
     fireEvent.click(screen.getAllByRole('radio')[2]);
     fireEvent.click(screen.getByRole('button', { name: '가까운 메일만 보기' }));

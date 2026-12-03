@@ -32,6 +32,18 @@ export function canonicalClient(s: string): string {
   return site().customers.find((a) => a.key === k)?.canonical ?? t;
 }
 
+/** 아는 고객사 이름이면 표준 표기, 아니면 '' — 이름 전체가 맞아야 한다(`AB Z+ 북악` 같은 팀명은 아니다) */
+export function knownCustomer(s: string): string {
+  const k = customerKey(s);
+  return k ? (site().customers.find((a) => a.key === k)?.canonical ?? '') : '';
+}
+
+/** 글(일정 제목·폴더 이름)에 들어 있는 아는 고객사 — 표준 표기, 없으면 '' */
+export function detectCustomer(text: string): string {
+  const key = customerKey(text);
+  // 사용자가 등록한 고객사는 이름 그대로를 글에서 찾는다(짧은 영문 이름이 다른 낱말 속에서 걸리지 않게)
+  return site().customers.find((c) => (c.find ? c.find.test(text) : key.includes(c.key)))?.canonical ?? '';
+}
 
 export function sameCustomer(a: string, b: string): boolean {
   const x = customerKey(a);

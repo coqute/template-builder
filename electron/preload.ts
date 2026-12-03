@@ -5,9 +5,13 @@ import type {
   WorklogConfig,
   WorklogCreateRequest,
   WorklogCreateResult,
+  WorklogCustomersRequest,
+  WorklogCustomersResult,
   WorklogEntry,
   WorklogFileRef,
   WorklogFileText,
+  WorklogFolderRenameRequest,
+  WorklogFolderRenameResult,
   WorklogReadResult,
   WorklogRenameResult,
   WorklogSaveRequest,
@@ -112,6 +116,10 @@ const api = {
   // 작업일지 — 작업일지 폴더 안의 [YYYY-MM-DD] 제목.txt만 (main이 경로를 검증)
   worklogConfig: () => ipcRenderer.invoke('worklog:config') as Promise<WorklogConfig>,
   worklogPickRoot: () => ipcRenderer.invoke('worklog:pick-root') as Promise<WorklogConfig>,
+  worklogSetCustomers: (req: WorklogCustomersRequest) =>
+    ipcRenderer.invoke('worklog:set-customers', req) as Promise<WorklogCustomersResult>,
+  worklogRenameFolder: (req: WorklogFolderRenameRequest) =>
+    ipcRenderer.invoke('worklog:rename-folder', req) as Promise<WorklogFolderRenameResult>,
   worklogList: () =>
     ipcRenderer.invoke('worklog:list') as Promise<{ ok: true; files: WorklogEntry[] } | { ok: false; error: string }>,
   worklogRead: (ref: WorklogFileRef) => ipcRenderer.invoke('worklog:read', ref) as Promise<WorklogReadResult>,

@@ -14,7 +14,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { UNDO_MS } from '../lib/undo';
 import { toast } from 'sonner';
-import type { WorklogConfig, WorklogEntry, WorklogFileRef, WorklogFileText } from '../../electron/worklog-types';
+import type { WorklogConfig, WorklogCustomersRequest, WorklogEntry, WorklogFileRef, WorklogFileText } from '../../electron/worklog-types';
+import { applyCustomerSettings, customerSettings } from './customers';
 import { isoToday } from './format';
 import { countCases, reconcile, type ExternalChange } from './merge';
 import { mergeCaseBlocks, setTitleLine, type WlFix } from './lint';
@@ -23,6 +24,8 @@ import { safeRemoveItem, safeSetItem } from '../lib/storage';
 
 const LAST_KEY = 'tb:worklog:last:v1';
 const DRAFT_KEY = 'tb:worklog:unsaved:v1';
+/** 주간보고 가져오기의 폴더별 설정 — 폴더 이름이 열쇠라 폴더 이름을 바꾸면 함께 옮긴다 (WeeklyImportDialog·usePlanner가 읽는다) */
+export const WEEKLY_MAP_KEY = 'tb:worklog:weekly-map:v1';
 const AUTOSAVE_MS = 1500;
 const POLL_MS = 3000;
 const DRAFT_MS = 400;
@@ -71,6 +74,24 @@ function writeDrafts(list: Draft[]): boolean {
     return true;
   }
   return safeSetItem(DRAFT_KEY, JSON.stringify(list));
+}
+
+/** 작업일지 설정을 받았을 때 — 고객사 설정을 앱 전체(일지 읽기·고객사 표기 규칙)에 넣는다 */
+export function adoptWorklogConfig(c: WorklogConfig | null | undefined): void {
+  if (c?.customers) applyCustomerSettings(c.customers);
+}
+
+/** 폴더 이름이 바뀌었을 때 — 앱 저장소에서 그 폴더 이름을 쓰는 것(보관본·마지막에 본 일지·주간보고 폴더 설정)을 새 이름으로 */
+export function moveFolderInStorage(from: string, to: string): void {
+  const drafts = readDrafts();
+  if (drafts.some((d) => d.folder === from)) writeDrafts(drafts.map((d) => (d.folder === from ? { ...d, folder: to } : d)));
+  const last = readJson<WorklogFileRef>(LAST_KEY);
+  if (last?.folder === from) safeSetItem(LAST_KEY, JSON.stringify({ ...last, folder: to }));
+  const maps = readJson<Record<string, unknown>>(WEEKLY_MAP_KEY);
+  if (maps && Object.prototype.hasOwnProperty.call(maps, from)) {
+    // 자리(순서)는 그대로 두고 이름만 바꾼다
+    safeSetItem(WEEKLY_MAP_KEY, JSON.stringify(Object.fromEntries(Object.entries(maps).map(([k, v]) => [k === from ? to : k, v]))));
+  }
 }
 
 export interface UseWorklogOptions {
@@ -155,6 +176,7 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
   const loadConfig = useCallback(async () => {
     if (!api?.worklogConfig) return null;
     const c = await api.worklogConfig();
+    adoptWorklogConfig(c);
     setConfig(c);
     return c;
   }, [api]);
@@ -165,6 +187,7 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     const prev = currentRef.current;
     if (prev && textRef.current !== baseRef.current && !(await saveRef.current?.())) storeDraft(prev, textRef.current, baseRef.current);
     const c = await api.worklogPickRoot();
+    adoptWorklogConfig(c);
     setConfig(c);
     setCurrent(null);
     setText('');
@@ -465,17 +488,90 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
         void renameTo(fix.title);
         return;
       }
+      if (fix.kind === 'add-customer') {
+        void saveCustomers({ names: [...customerSettings().names, fix.name] }).then((ok) => {
+          if (ok) toast.success(`'${fix.name}'를 고객사로 등록했습니다 — ■ [${fix.name}] 사안이 그 고객사의 사안으로 읽힙니다.`);
+        });
+        return;
+      }
       const cur = currentRef.current;
       const prev = textRef.current;
-      const next = fix.kind === 'set-title-line' ? setTitleLine(prev, fix.line) : mergeCaseBlocks(prev, fix.keep, fix.drop);
+      let next = prev;
+      if (fix.kind === 'set-title-line') next = setTitleLine(prev, fix.line);
+      else if (fix.kind === 'merge-case') next = mergeCaseBlocks(prev, fix.keep, fix.drop);
+      else {
+        const lines = prev.split('\n');
+        if (fix.line >= 1 && fix.line <= lines.length) lines[fix.line - 1] = fix.text;
+        next = lines.join('\n');
+      }
       if (!cur || next === prev) return;
       setText(next);
-      toast.success(fix.kind === 'merge-case' ? '같은 사안 ■을 하나로 합쳤습니다.' : '1행 제목을 바꿨습니다.', {
+      toast.success(fix.kind === 'merge-case' ? '같은 사안 ■을 하나로 합쳤습니다.' : fix.kind === 'replace-line' ? '고객사 표지를 고쳤습니다.' : '1행 제목을 바꿨습니다.', {
         duration: UNDO_MS,
         action: { label: '되돌리기', onClick: () => void setTextFor(cur, prev, '그 사이 다른 일지를 열어 되돌리지 않았습니다.') },
       });
     },
+    // saveCustomers는 아래에서 만든다(안정된 함수) — 여기서는 호출 시점에만 쓴다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [renameTo, setText, setTextFor],
+  );
+
+  // ── 고객사 · 폴더 이름 ─────────────────────────────────────
+  /** 고객사 등록·기본 고객사 저장 — 실패하면 알리고 false */
+  const saveCustomers = useCallback(
+    async (req: WorklogCustomersRequest): Promise<boolean> => {
+      if (!api?.worklogSetCustomers) {
+        toast.error('고객사 설정은 데스크톱 앱에서만 바꿀 수 있습니다.');
+        return false;
+      }
+      const r = await api.worklogSetCustomers(req);
+      if (!r.ok) {
+        toast.error(`고객사 설정을 저장하지 못했습니다: ${r.error}`);
+        return false;
+      }
+      adoptWorklogConfig(r.config);
+      setConfig(r.config);
+      return true;
+    },
+    [api],
+  );
+
+  /**
+   * 일지 폴더의 이름 바꾸기 — 열린 일지는 먼저 저장한다(저장하지 못하면 바꾸지 않는다).
+   * 홈의 할 일·일정 이음은 main이 함께 옮기고, 앱 저장소의 보관본·주간보고 폴더 설정은 여기서 옮긴다.
+   */
+  const renameFolder = useCallback(
+    async (from: string, to: string): Promise<boolean> => {
+      if (!api?.worklogRenameFolder) {
+        toast.error('폴더 이름은 데스크톱 앱에서만 바꿀 수 있습니다.');
+        return false;
+      }
+      const cur = currentRef.current;
+      if (cur && textRef.current !== baseRef.current && !(await saveRef.current?.())) {
+        toast.error('열린 일지를 저장하지 못해 폴더 이름을 바꾸지 않았습니다.');
+        return false;
+      }
+      const r = await api.worklogRenameFolder({ from, to });
+      if (!r.ok) {
+        toast.error(r.error);
+        return false;
+      }
+      const renamed = r.config.folders.some((f) => f.name === to.trim()) ? to.trim() : (r.config.folders.find((f) => f.name.toLowerCase() === to.trim().toLowerCase())?.name ?? to.trim());
+      moveFolderInStorage(from, renamed);
+      adoptWorklogConfig(r.config);
+      setConfig(r.config);
+      if (cur && cur.folder === from) {
+        const moved = { ...cur, folder: renamed };
+        currentRef.current = moved;
+        setCurrent(moved);
+      }
+      await refreshList();
+      await refreshCorpus();
+      if (r.warning) toast.warning(r.warning, { duration: 15000 });
+      else toast.success(`폴더 이름을 '${renamed}'으로 바꿨습니다 — 홈의 할 일·일정이 가리키는 폴더도 함께 옮겼습니다.`);
+      return true;
+    },
+    [api, refreshList, refreshCorpus],
   );
 
   /** 충돌 — 디스크 내용을 받는다 (내 내용은 되돌리기로 되살릴 수 있다) */
@@ -561,6 +657,8 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     open,
     create,
     save,
+    saveCustomers,
+    renameFolder,
     todayFiles,
     renameTo,
     applyFix,

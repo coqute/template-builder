@@ -25,6 +25,7 @@ import { bucketOf, BUCKETS, closedInWorklog, groupTasks, visibleCandidates } fro
 import { undoOps } from '../src/planner/ops';
 import { blockStatus, scanWorklogs, type Candidate } from '../src/planner/sources/worklog';
 import type { EventRef, PlannerLogEntry, PlannerOp, PlannerState, Task, TaskPatch, WorklogAnchor } from '../src/planner/types';
+import { applyCustomerSettings, caseClient, caseTag, folderDefaultClient } from '../src/worklog/customers';
 import { appendBlockText, caseKey, newWorklogText, parseWorklog, toFileTitle } from '../src/worklog/format';
 
 export const SERVER_NAME = 'tb-planner';
@@ -143,6 +144,8 @@ function caseArg(args: Args, key = 'case'): WorklogAnchor | undefined {
     line: Number.isInteger(c.line) && (c.line as number) > 0 ? (c.line as number) : 1,
     title: typeof c.title === 'string' ? c.title : '',
     source: typeof c.source === 'string' ? c.source : '',
+    // 사안 줄의 고객사 표지 — 같은 제목이라도 고객사가 다르면 다른 사안이다
+    ...(typeof c.client === 'string' && c.client.trim() ? { client: c.client.trim() } : {}),
   };
 }
 
@@ -202,8 +205,16 @@ function candidateView(c: Candidate) {
 
 // ── 작업일지 읽기 ────────────────────────────────────────────────────────────
 
+/** 폴더의 고객사 — 고객사 일지 폴더면 기본 고객사, 그 밖에는 폴더 이름에 든 고객사 */
+function folderClient(folder: string): string {
+  return folderDefaultClient(folder) || detectClient(folder);
+}
+
 async function worklogRoot(env: ToolEnv): Promise<string> {
-  const root = env.worklogRoot ?? (process.env.TB_WORKLOG_ROOT?.trim() || (await readAppInfo(env.dir)).worklogRoot || '');
+  const info = await readAppInfo(env.dir);
+  // 앱이 적어 둔 고객사 설정(등록한 고객사·기본 고객사·고객사 일지 폴더) — 일지를 읽기 전에 넣어야 사안 줄의 표지를 알아본다
+  applyCustomerSettings({ names: info.customers ?? [], defaultCustomer: info.defaultCustomer ?? '', folder: info.customerFolder ?? null });
+  const root = env.worklogRoot ?? (process.env.TB_WORKLOG_ROOT?.trim() || info.worklogRoot || '');
   if (!root) {
     throw new ToolError('작업일지 폴더를 모릅니다 — 앱에서 작업일지 탭을 한 번 열거나, 환경 변수 TB_WORKLOG_ROOT에 폴더 경로를 넣으세요.');
   }
@@ -302,7 +313,7 @@ async function overview(env: ToolEnv, args: Args): Promise<unknown> {
   try {
     const root = await worklogRoot(env);
     const files = await readWorklogs(root, addDays(today, -SCAN_DAYS));
-    const scan = scanWorklogs(files, { today, lookbackDays: state.settings.lookbackDays, clientOf: detectClient });
+    const scan = scanWorklogs(files, { today, lookbackDays: state.settings.lookbackDays, clientOf: folderClient });
     const closed = closedInWorklog(state.tasks, scan);
     worklog = {
       ready: true,
@@ -364,6 +375,8 @@ async function findCase(env: ToolEnv, args: Args): Promise<unknown> {
 
   interface Hit {
     case: WorklogAnchor;
+    /** 사안의 고객사 — 사안 줄의 표지, 없으면 폴더의 기본값 */
+    client: string;
     status: { cls: string; phrase: string } | null;
     first_date: string;
     occurrences: number;
@@ -371,18 +384,20 @@ async function findCase(env: ToolEnv, args: Args): Promise<unknown> {
     /** 지난 회의 기록(`(캘린더 일정)` 블록)인가 — 홈의 후보에는 오르지 않지만 달력 일정을 잇는 데 쓴다 */
     meeting: boolean;
   }
-  // 같은 사안(폴더 + 사안 키)은 하나로 — 가장 최근 기록을 가리킨다. 상태는 그 사안에서 마지막으로 나온 상태 줄
+  // 같은 사안(폴더 + 사안 키 + 고객사 표지)은 하나로 — 가장 최근 기록을 가리킨다. 상태는 그 사안에서 마지막으로 나온 상태 줄
   const groups = new Map<string, Hit>();
   for (const f of files) {
     const doc = parseWorklog(f.text);
     for (const b of doc.blocks) {
       if (b.kind !== 'case' || !b.title.trim()) continue;
-      const key = caseGroupKey(f.folder, caseKey(b));
+      const key = caseGroupKey(f.folder, caseKey(b), caseTag(f.folder, b.client));
       const st = blockStatus(b);
-      const hay = norm(`${b.title} ${b.source?.raw ?? ''} ${f.folder} ${f.title}`);
+      const client = caseClient(f.folder, b) || detectClient(f.folder);
+      const hay = norm(`${b.title} ${b.source?.raw ?? ''} ${client} ${f.folder} ${f.title}`);
       const prev = groups.get(key);
       groups.set(key, {
         case: anchorOf(f, doc, b),
+        client,
         status: st ? { cls: st.status.cls, phrase: st.text.trim() } : (prev?.status ?? null),
         first_date: prev?.first_date ?? f.date,
         occurrences: (prev?.occurrences ?? 0) + 1,
@@ -407,6 +422,7 @@ async function findCase(env: ToolEnv, args: Args): Promise<unknown> {
     total: hits.length,
     cases: hits.slice(0, limit).map((h) => ({
       case: h.case,
+      ...(h.client ? { client: h.client } : {}),
       status: h.status,
       first_date: h.first_date,
       occurrences: h.occurrences,
@@ -442,8 +458,8 @@ async function taskAdd(env: ToolEnv, args: Args): Promise<unknown> {
     type: 'task.add',
     draft: {
       title,
-      // 사안에서 올리면 폴더 이름의 고객사·사안의 요청자를 기본으로 채운다
-      client: str(args, 'client') ?? (anchor ? detectClient(anchor.folder) : ''),
+      // 사안에서 올리면 그 사안의 고객사(표지, 없으면 폴더의 기본값)·요청자를 기본으로 채운다
+      client: str(args, 'client') ?? (anchor ? anchor.client || folderClient(anchor.folder) : ''),
       who: str(args, 'who') ?? (anchor ? anchor.source.split('/')[0].trim() : ''),
       due: due ?? null,
       state,
@@ -680,6 +696,7 @@ const CASE_SCHEMA: Schema = {
     line: { type: 'integer' },
     title: { type: 'string' },
     source: { type: 'string' },
+    client: { type: 'string', description: '사안 줄의 고객사 표지 — 기본 고객사가 아닌 고객사의 사안일 때만 있다' },
   },
   required: ['folder', 'name', 'caseKey'],
 };
@@ -711,7 +728,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: 'planner_worklog_find_case',
     description:
-      '작업일지에서 사안(■ 블록)을 찾는다. 같은 사안은 하나로 묶어 가장 최근 기록을 돌려준다. 돌려준 case는 planner_task_add·planner_event_link·planner_worklog_append_followup에 그대로 넘긴다. query는 사안 제목·요청자·폴더·파일 제목에서 찾는 낱말(띄어 쓰면 모두 들어 있어야 한다), 비우면 기간 안의 모든 사안. meeting: true는 지난 회의 기록이다.',
+      '작업일지에서 사안(■ 블록)을 찾는다. 같은 사안은 하나로 묶어 가장 최근 기록을 돌려준다. 돌려준 case는 planner_task_add·planner_event_link·planner_worklog_append_followup에 그대로 넘긴다. query는 사안 제목·요청자·고객사·폴더·파일 제목에서 찾는 낱말(띄어 쓰면 모두 들어 있어야 한다), 비우면 기간 안의 모든 사안. client는 그 사안의 고객사(사안 줄의 표지 `■ [고객사]`, 없으면 기본 고객사)다. meeting: true는 지난 회의 기록이다.',
     inputSchema: obj({
       query: { type: 'string' },
       days: { type: 'integer', minimum: 1, maximum: SCAN_DAYS, description: '며칠 전 일지까지 볼지 (기본: 홈 설정의 후보 기간)' },

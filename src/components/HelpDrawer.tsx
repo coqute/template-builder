@@ -494,6 +494,7 @@ function WorklogGuide({ mono }: { mono: boolean }) {
         <ul className="space-y-1 text-[11px] leading-relaxed text-fg-soft">
           <li><b>1행</b> [YYYY-MM-DD] 제목 — 파일명과 같게 (다르면 상태바 [형식 제안]에서 맞추기)</li>
           <li><b>■ (요청자/채널) 사안</b> — 무엇을 해야 했는가. 회의는 ■ 회의명 (캘린더 일정)</li>
+          <li><b>■ [고객사] (요청자/채널) 사안</b> — 다른 고객사의 사안. 표지가 없으면 기본 고객사의 사안입니다</li>
           <li><b>※</b> ■ 바로 아래는 배경·상태, ▶ 뒤에는 내가 보낸 쿼리·스크립트(다음 줄부터 원문 그대로)</li>
           <li><b>▶</b> 내가 한 일(시간순) · <b>-</b> 확정된 사실 · <b>&nbsp;&nbsp;&gt;</b> 부연</li>
         </ul>
@@ -503,8 +504,17 @@ function WorklogGuide({ mono }: { mono: boolean }) {
         <ul className="space-y-1 text-[11px] text-fg-soft">
           <li><span className="kbd">Ctrl+N</span> 오늘 일지 (있으면 열기 — 같은 날 파일을 둘 만들지 않음)</li>
           <li><span className="kbd">Ctrl+1~5</span> 줄 기호 ■ ▶ - &gt; ※ · <span className="kbd">Enter</span> 같은 기호로 이어 쓰기 · <span className="kbd">Tab</span> - ↔ &gt;</li>
-          <li><span className="kbd">■ (</span> 뒤 요청자, <span className="kbd">/</span> 뒤 채널 자동완성 (지난 일지에서)</li>
+          <li><span className="kbd">■ (</span> 뒤 요청자, <span className="kbd">/</span> 뒤 채널 자동완성 (지난 일지에서) · <span className="kbd">■ [</span> 뒤 고객사</li>
           <li><span className="kbd">Ctrl+F</span> 전체 일지 검색 · <span className="kbd">Ctrl+Shift+B</span> 대화 → 블록 · <span className="kbd">Ctrl+Shift+D</span> 일정·할 일 달기 (커서가 있는 ■ 사안)</li>
+        </ul>
+      </section>
+      <section className="mb-3 rounded-card border border-rule bg-bg p-3">
+        <h3 className="mb-2 text-xs font-semibold text-fg">{mono ? '$ customers' : '여러 고객사'}</h3>
+        <ul className="space-y-1 text-[11px] leading-relaxed text-fg-soft">
+          <li>모든 고객사의 일지를 <b>한 폴더에 하루 한 파일</b>로 씁니다 — 고객사는 사안 줄의 표지 <b>■ [고객사]</b>로 가릅니다(기타 폴더는 그대로 따로).</li>
+          <li>목록 위 <b>[+ 고객사]</b>(또는 ⋯ 메뉴)에서 고객사를 등록하고 기본 고객사를 고릅니다. 등록한 이름일 때만 표지로 읽습니다 — [긴급] 같은 대괄호는 사안 글 그대로입니다.</li>
+          <li>편집기 머리 줄의 <b>고객사</b>에서 커서가 있는 사안의 고객사를 바꾸면 표지가 달리거나 떼어집니다. 목록의 고객사 칩은 그 고객사의 사안이 있는 날만 보입니다.</li>
+          <li>홈의 후보·할 일, [대화 → 블록], 주간보고 가져오기(@SUM [고객사]·@CUS)가 표지를 따릅니다. 고객사 일지 폴더의 이름도 같은 창에서 바꿉니다.</li>
         </ul>
       </section>
       <section className="mb-3 rounded-card border border-rule bg-bg p-3">

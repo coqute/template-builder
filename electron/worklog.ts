@@ -20,10 +20,14 @@ import {
   type WorklogConfig,
   type WorklogCreateRequest,
   type WorklogCreateResult,
+  type WorklogCustomersRequest,
+  type WorklogCustomersResult,
   type WorklogEntry,
   type WorklogFileRef,
   type WorklogFileText,
   type WorklogFolder,
+  type WorklogFolderRenameRequest,
+  type WorklogFolderRenameResult,
   type WorklogReadResult,
   type WorklogRenameResult,
   type WorklogSaveRequest,
@@ -31,13 +35,15 @@ import {
   type WorklogStatResult,
 } from './worklog-types';
 import { decodeWorklog, encodeWorklog, type DiskText } from './worklog-codec';
-import { plannerDir, writeAppInfo } from './planner-store';
+import { applyToStore, plannerDir, readAppInfo, readStore, writeAppInfo, type PlannerAppInfo } from './planner-store';
+import { renameFolder, WEEKLY_DIR_NAME } from './worklog-folders';
+import { customerKey, knownCustomer } from '../src/core/customer';
+import { applyCustomerSettings, cleanCustomerName, MAX_CUSTOMERS, resolveCustomerFolder, type CustomerSettings } from '../src/worklog/customers';
 
 const DEFAULT_ROOT = 'C:\\worklog';
 const BACKUP_KEEP = 30;
 const BACKUP_INTERVAL_MS = 10 * 60 * 1000;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const WEEKLY_DIR_NAME = '주간보고서';
 const IO_PARALLEL = 12;
 
 /** 한 번에 n개씩 순서를 지켜 처리 — 파일이 수천 개여도 하나씩 기다리지 않고, 한꺼번에 열지도 않는다 */
@@ -100,14 +106,30 @@ async function discoverFolders(root: string): Promise<WorklogFolder[]> {
   return out.sort((a, b) => b.count - a.count);
 }
 
+/**
+ * 고객사 설정 — 사용자 폴더의 app.json에서 읽어 이 프로세스에도 넣는다(고객사 표기 규칙이 등록한 고객사를 알게).
+ * 고객사 일지 폴더는 지금 있는 폴더 가운데서 고르고, 정해진 이름은 app.json에 적어 둔다(앱 밖의 도구도 같은 폴더를 본다).
+ */
+async function readCustomers(folders: readonly WorklogFolder[]): Promise<CustomerSettings> {
+  const dir = plannerDir();
+  const info = await readAppInfo(dir);
+  const base = { names: info.customers ?? [], defaultCustomer: info.defaultCustomer ?? '' };
+  // 등록한 고객사를 먼저 넣어야 폴더 이름에 든 그 고객사를 알아본다
+  applyCustomerSettings({ ...base, folder: info.customerFolder ?? null });
+  const folder = resolveCustomerFolder(folders.map((f) => f.name), info.customerFolder ?? null);
+  if (folder !== null && folder !== info.customerFolder) await writeAppInfo(dir, { customerFolder: folder });
+  return applyCustomerSettings({ ...base, folder });
+}
+
 async function readConfig(): Promise<WorklogConfig> {
   const root = await getRoot();
   if (!root) return { root: '', folders: [] };
   if (!(await isDir(root))) return { root, folders: [], error: `작업일지 폴더가 없습니다: ${root}` };
   // 명령줄·MCP 도구는 앱 데이터 폴더의 설정을 볼 수 없다 — 작업일지 폴더를 플래너 저장 폴더에 적어 둔다
-  void writeAppInfo(plannerDir(), { worklogRoot: root });
+  await writeAppInfo(plannerDir(), { worklogRoot: root });
   try {
-    return { root, folders: await discoverFolders(root) };
+    const folders = await discoverFolders(root);
+    return { root, folders, customers: await readCustomers(folders) };
   } catch (err) {
     return { root, folders: [], error: errMsg(err) };
   }
@@ -228,6 +250,74 @@ export function registerWorklogIpc(getWindow: () => BrowserWindow | null): void 
     if (r.canceled || r.filePaths.length === 0) return readConfig();
     await setRoot(r.filePaths[0]);
     return readConfig();
+  });
+
+  /** 고객사 등록·기본 고객사 — 준 칸만 바꾼다. 원본은 사용자 폴더의 app.json */
+  ipcMain.handle('worklog:set-customers', async (_evt, req: WorklogCustomersRequest): Promise<WorklogCustomersResult> => {
+    try {
+      const dir = plannerDir();
+      const info = await readAppInfo(dir);
+      const patch: PlannerAppInfo = {};
+      if (Array.isArray(req?.names)) {
+        const names: string[] = [];
+        for (const raw of req.names) {
+          const n = cleanCustomerName(raw);
+          if (!names.some((m) => customerKey(m) === customerKey(n))) names.push(n);
+        }
+        if (names.length > MAX_CUSTOMERS) throw new Error(`고객사는 ${MAX_CUSTOMERS}곳까지 등록할 수 있습니다.`);
+        patch.customers = names;
+      }
+      // 기본 고객사는 아는 고객사(앱에 적힌 것·등록한 것) 가운데서만 — 지운 고객사가 기본이었으면 기본값으로 돌아간다
+      applyCustomerSettings({ names: patch.customers ?? info.customers ?? [], defaultCustomer: '', folder: info.customerFolder ?? null });
+      const wanted = typeof req?.defaultCustomer === 'string' ? req.defaultCustomer.trim() : undefined;
+      if (wanted && !knownCustomer(wanted)) throw new Error('기본 고객사는 등록한 고객사 가운데서 고르세요.');
+      const def = wanted ?? info.defaultCustomer ?? '';
+      patch.defaultCustomer = knownCustomer(def);
+      if (!(await writeAppInfo(dir, patch))) throw new Error('설정 파일(app.json)에 쓰지 못했습니다.');
+      return { ok: true, config: await readConfig() };
+    } catch (err) {
+      return { ok: false, error: errMsg(err) };
+    }
+  });
+
+  /**
+   * 일지 폴더의 이름 바꾸기 — 폴더를 바꾸고, 홈의 할 일·일정 이음·무시한 후보가 가리키는 폴더 이름을 함께 옮긴다.
+   * 옮기지 못하면 폴더 이름을 되돌린다(이음이 끊긴 채로 두지 않는다).
+   */
+  ipcMain.handle('worklog:rename-folder', async (_evt, req: WorklogFolderRenameRequest): Promise<WorklogFolderRenameResult> => {
+    try {
+      const root = await getRoot();
+      if (!root) throw new Error('작업일지 폴더를 먼저 고르세요.');
+      const from = checkFolderName(req?.from);
+      const before = await readConfig();
+      const wasCustomer = before.customers?.folder === from;
+      const to = await renameFolder(root, from, req?.to);
+      if (to === from) return { ok: true, config: before };
+      const dir = plannerDir();
+      let warning: string | undefined;
+      const store = await readStore(dir);
+      const head = `${from}\u0000`;
+      const used =
+        store.ok &&
+        (store.state.tasks.some((t) => t.origin.kind === 'worklog' && t.origin.anchor.folder === from) ||
+          store.state.links.some((l) => l.anchor.folder === from) ||
+          store.state.hiddenCandidates.some((k) => k.startsWith(head)));
+      if (used) {
+        const moved = await applyToStore(dir, { type: 'worklog.folder', from, to }, 'app');
+        if (!moved.ok) {
+          try {
+            await renameFolder(root, to, from);
+          } catch {
+            warning = `폴더 이름은 바꿨지만 홈의 할 일·일정이 가리키는 폴더 이름을 옮기지 못했습니다(${moved.error}) — 홈에서 그 사안을 열 수 없으면 폴더 이름을 '${from}'으로 되돌리세요.`;
+          }
+          if (!warning) return { ok: false, error: `홈의 할 일·일정이 가리키는 폴더 이름을 옮기지 못해 폴더 이름을 바꾸지 않았습니다: ${moved.error}` };
+        }
+      }
+      if (wasCustomer) await writeAppInfo(dir, { customerFolder: to });
+      return { ok: true, config: await readConfig(), ...(warning ? { warning } : {}) };
+    } catch (err) {
+      return { ok: false, error: errMsg(err) };
+    }
   });
 
   ipcMain.handle('worklog:list', async () => {

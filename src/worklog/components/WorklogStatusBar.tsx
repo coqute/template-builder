@@ -11,7 +11,8 @@ interface Props {
   savedAt: number | null;
   error: string | null;
   issues: WlIssue[];
-  counts: { cases: number; acts: number };
+  /** byClient — 고객사가 둘 이상 든 날의 고객사별 사안 수 */
+  counts: { cases: number; acts: number; byClient?: Array<{ client: string; n: number }> };
   onJump: (line: number) => void;
   onFix: (fix: WlFix) => void;
 }
@@ -63,7 +64,8 @@ export function WorklogStatusBar({ current, status, dirty, savedAt, error, issue
         {state}
         {current && (
           <span className="text-fg-muted">
-            ■ {counts.cases} · ▶ {counts.acts}
+            ■ {counts.cases}
+            {counts.byClient?.length ? ` (${counts.byClient.map((c) => `${c.client} ${c.n}`).join(' · ')})` : ''} · ▶ {counts.acts}
           </span>
         )}
         {issues.length > 0 && (

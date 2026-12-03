@@ -23,7 +23,8 @@ import { DEFAULT_NOTION, eventKey, undoOps } from '../planner/ops';
 import type { Candidate } from '../planner/sources/worklog';
 import type { EventInput, PlannerLogEntry, Task, TaskDraft, TaskOrigin } from '../planner/types';
 import { folderClient, usePlanner } from '../planner/usePlanner';
-import { appendToWorklog, doneBlock, eventBlock } from '../planner/worklogWrite';
+import { appendToWorklog, doneBlock, eventBlock, tagForFolder } from '../planner/worklogWrite';
+import { caseTag, customerFolderFor } from '../worklog/customers';
 import '../styles/planner.css';
 import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
 import type { DocTypeModule, DocTypeWorkspaceProps } from './registry';
@@ -41,6 +42,7 @@ const OP_LABEL: Record<PlannerLogEntry['op'], string> = {
   'title.hide': '제목 숨김',
   'link.set': '일정 ↔ 일지 이음',
   'link.remove': '이음 끊음',
+  'worklog.folder': '일지 폴더 이름 바꿈',
   settings: '설정',
 };
 
@@ -135,11 +137,13 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
     if (added) window.setTimeout(() => reveal(added.id), 0); // 목록이 다시 그려진 뒤에
   };
 
-  /** 그 고객사의 작업일지 폴더 — 없으면 파일이 가장 많은 폴더 */
+  /** 그 고객사의 일을 적을 작업일지 폴더 — 아는 고객사는 고객사 일지 폴더(한 폴더에 모은다), 없으면 파일이 가장 많은 폴더 */
   const folderFor = useCallback(
-    (client: string): string => p.wl.folders.find((f) => !!client && sameCustomer(folderClient(f), client)) ?? p.wl.folders[0] ?? '',
+    (client: string): string => customerFolderFor(p.wl.folders, client) ?? p.wl.folders.find((f) => !!client && sameCustomer(folderClient(f), client)) ?? p.wl.folders[0] ?? '',
     [p.wl.folders],
   );
+  /** 손으로 넣은 할 일을 일지에 적을 때의 고객사 표지 — 그 폴더의 기본 고객사면 ''. 일지 사안에서 온 할 일은 사안의 표지를 따른다 */
+  const tagFor = (task: Task): string => (task.origin.kind === 'worklog' ? '' : caseTag(folderFor(task.client), task.client));
 
   /** 그 블록을 오늘 일지 끝에 — 일지 사안에서 온 할 일은 그 사안의 폴더에 */
   const logBlock = async (task: Task, block: string): Promise<boolean> => {
@@ -257,8 +261,10 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       // 이어진 Notion 회의록이 있으면 일지 루틴과 같은 `※ 회의록:` 줄을 함께 넣는다
       const note = p.notes.byEvent.get(e.key)?.[0];
       const db = notionSettings.sources.find((s) => s.id === notionSettings.meetings)?.name ?? '';
-      const block = eventBlock(e, note ? { db, title: note.title } : undefined);
-      const r = await appendToWorklog(api, { folder: folderFor(e.client), date: e.date, title: e.title, block, skipIfEventExists: true });
+      const folder = folderFor(e.client);
+      // 기본 고객사가 아닌 고객사의 회의는 `■ [고객사] …`로 적는다
+      const block = tagForFolder(eventBlock(e, note ? { db, title: note.title } : undefined), folder, e.client);
+      const r = await appendToWorklog(api, { folder, date: e.date, title: e.title, block, skipIfEventExists: true });
       if (r.ok) toast.success(r.created ? `${mdw(e.date)} 일지를 만들어 회의 블록을 넣었습니다.` : `${mdw(e.date)} 일지 끝에 회의 블록을 덧붙였습니다.`);
       else if (r.duplicate) toast.info(r.error);
       else toast.error(`일지에 쓰지 못했습니다: ${r.error}`);
@@ -369,12 +375,13 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
           api={api}
           myName={profile.name}
           knownNames={knownNames}
+          tag={tagFor(logTarget)}
           onAppend={(block) => logBlock(logTarget, block)}
           onPlainDone={
             logTarget.doneAt
               ? () => {
                   setLogTask(null);
-                  void logBlock(logTarget, doneBlock(logTarget, today));
+                  void logBlock(logTarget, doneBlock(logTarget, today, tagFor(logTarget)));
                 }
               : undefined
           }

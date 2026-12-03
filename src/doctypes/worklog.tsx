@@ -2,17 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Allotment } from 'allotment';
 import 'allotment/dist/style.css';
-import { CalendarCheck, CalendarPlus, FileDown, FolderOpen, FolderSearch, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarPlus, FileDown, FolderOpen, FolderSearch, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Btn, MoreMenu } from '../components/ToolbarButton';
 import { WorklogEditor, type WorklogEditorHandle } from '../components/WorklogEditor';
 import { sameRef, useWorklog } from '../worklog/useWorklog';
 import { WorklogSidebar, type WorklogSidebarHandle } from '../worklog/components/WorklogSidebar';
 import { WorklogCreateDialog } from '../worklog/components/WorklogCreateDialog';
+import { WorklogCustomersDialog } from '../worklog/components/WorklogCustomersDialog';
 import { WorklogStatusBar } from '../worklog/components/WorklogStatusBar';
 import { BlockFromChatDialog } from '../worklog/components/BlockFromChatDialog';
+import { caseClient, caseTag, countByClient, customerNames, customerSettings, defaultCustomer, folderDefaultClient } from '../worklog/customers';
 import { isoToday, parseWorklog, weekdayOf } from '../worklog/format';
 import { lintWorklog } from '../worklog/lint';
+import { clientsByFile } from '../worklog/search';
+import { useCustomersVersion } from '../worklog/useCustomers';
 import { MARKERS, type LinePin, type MarkerKind } from '../worklog/editor';
 import { anchorOf, caseAtLine, findAnchor, insertScheduleLine } from '../planner/anchor';
 import { plannerApi } from '../planner/api';
@@ -42,14 +46,46 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   const sidebarRef = useRef<WorklogSidebarHandle | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState<string | null>(null);
+  const [customersOpen, setCustomersOpen] = useState(false);
+  /** 커서가 있는 줄 — 그 사안의 고객사를 머리 줄에 보인다 */
+  const [cursorLine, setCursorLine] = useState(1);
+  // 고객사를 등록하거나 지우면 어느 대괄호가 표지인지가 달라진다 — 그때 일지를 다시 읽는다
+  const customers = useCustomersVersion();
 
-  const fileCtx = useMemo(() => (wl.current ? { date: wl.current.date, title: wl.current.title } : null), [wl.current]);
-  const doc = useMemo(() => parseWorklog(wl.text), [wl.text]);
+  const fileCtx = useMemo(() => (wl.current ? { date: wl.current.date, title: wl.current.title, folder: wl.current.folder } : null), [wl.current]);
+  const doc = useMemo(() => parseWorklog(wl.text), [wl.text, customers]);
   const issues = useMemo(() => (wl.current ? lintWorklog(wl.text, fileCtx, doc) : []), [wl.text, fileCtx, doc, wl.current]);
-  const counts = useMemo(
-    () => ({ cases: doc.blocks.filter((b) => b.kind === 'case').length, acts: doc.blocks.reduce((n, b) => n + b.acts.length, 0) }),
-    [doc],
-  );
+  const counts = useMemo(() => {
+    // 고객사가 둘 이상 든 날에만 고객사별 사안 수를 보인다
+    const by = [...countByClient(wl.current?.folder ?? '', doc.blocks)].filter(([c]) => !!c);
+    return {
+      cases: doc.blocks.filter((b) => b.kind === 'case').length,
+      acts: doc.blocks.reduce((n, b) => n + b.acts.length, 0),
+      byClient: by.length > 1 ? by.map(([client, n]) => ({ client, n })) : [],
+    };
+  }, [doc, wl.current]);
+  /** 고객사 → 모든 일지의 사안 수 (고객사 창에 보인다) */
+  const clientTotals = useMemo(() => {
+    const out = new Map<string, number>();
+    if (!customersOpen) return out;
+    for (const list of clientsByFile(wl.corpus).values()) for (const c of list) out.set(c.client, (out.get(c.client) ?? 0) + c.count);
+    return out;
+  }, [wl.corpus, customersOpen, customers]);
+  /** 편집기 머리 줄의 고객사 고르기 — 커서가 있는 사안의 고객사. 등록한 고객사가 있거나 이 일지에 표지가 있을 때만 보인다 */
+  const picker = useMemo(() => {
+    const cur = wl.current;
+    const names = customerNames();
+    if (!cur || (names.length < 2 && !doc.blocks.some((b) => b.client))) return null;
+    const block = caseAtLine(doc, cursorLine);
+    const base = folderDefaultClient(cur.folder);
+    return {
+      folder: cur.folder,
+      hasCase: !!block,
+      value: block ? caseClient(cur.folder, block) : base,
+      // 고객사 일지가 아닌 폴더(기타)의 표지 없는 사안에는 고객사가 없다
+      options: [...(base ? [] : [{ value: '', label: '고객사 없음' }]), ...names.map((n) => ({ value: n, label: n === defaultCustomer() && base ? `${n} (기본)` : n }))],
+    };
+  }, [wl.current, doc, cursorLine, customers]);
 
   // ── 홈(플래너)과 잇기 — 넘어온 사안으로 이동, 사안에 일정·할 일 달기, ■ 줄 표지 ──────────────
   const planner = useMemo(plannerApi, []);
@@ -136,7 +172,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
       const r = await planner.plannerApply({
         type: 'task.add',
         id,
-        draft: { title: req.title, due: req.date, client: folderClient(anchor.folder), who: anchor.source.split('/')[0].trim(), origin: { kind: 'worklog', anchor } },
+        draft: { title: req.title, due: req.date, client: anchor.client || folderClient(anchor.folder), who: anchor.source.split('/')[0].trim(), origin: { kind: 'worklog', anchor } },
       });
       if (r.ok) {
         next = r.state;
@@ -258,6 +294,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
               items={[
                 { label: '새 일지 (날짜 고르기)', icon: <NotebookPen size={13} />, onClick: () => setCreateOpen(true) },
                 { label: '목록 새로 고침', icon: <RefreshCw size={13} />, onClick: () => void wl.refreshList().then(() => wl.refreshCorpus()) },
+                { label: '고객사 등록 · 폴더 이름', icon: <Building2 size={13} />, hint: '사안 줄의 표지 ■ [고객사]로 가릅니다', onClick: () => setCustomersOpen(true) },
                 {
                   label: '탐색기에서 보기',
                   icon: <FolderSearch size={13} />,
@@ -282,8 +319,18 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           onClose={() => setCreateOpen(false)}
         />
       )}
+      {customersOpen && (
+        <WorklogCustomersDialog
+          counts={clientTotals}
+          folder={customerSettings().folder}
+          onSave={wl.saveCustomers}
+          onRenameFolder={wl.renameFolder}
+          onClose={() => setCustomersOpen(false)}
+        />
+      )}
       {chatOpen !== null && wl.current && (
         <BlockFromChatDialog
+          folder={wl.current.folder}
           date={wl.current.date}
           myName={profile.name}
           vocab={wl.vocab}
@@ -304,7 +351,15 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           ) : (
             <Allotment defaultSizes={[26, 74]}>
               <Allotment.Pane minSize={220} preferredSize={280}>
-                <WorklogSidebar ref={sidebarRef} files={wl.files} corpus={wl.corpus} current={wl.current} dirty={wl.dirty} onOpen={(e, line) => void openAt(e, line)} />
+                <WorklogSidebar
+                  ref={sidebarRef}
+                  files={wl.files}
+                  corpus={wl.corpus}
+                  current={wl.current}
+                  dirty={wl.dirty}
+                  onOpen={(e, line) => void openAt(e, line)}
+                  onManage={() => setCustomersOpen(true)}
+                />
               </Allotment.Pane>
               <Allotment.Pane minSize={420}>
                 <div className="flex h-8 items-center justify-between gap-2 overflow-hidden border-b border-rule bg-bg-deep px-3 text-[11px]">
@@ -312,6 +367,24 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                     {wl.current ? `${wl.current.date} (${weekdayOf(wl.current.date)}) ${wl.current.title}${wl.dirty ? ' ●' : ''}` : '작업일지'}
                   </span>
                   <div className="flex shrink-0 items-center gap-0.5" role="toolbar" aria-label="줄 기호">
+                    {picker && (
+                      <label className="mr-1 flex items-center gap-1 text-fg-muted" title="커서가 있는 ■ 사안의 고객사 — 바꾸면 사안 줄에 [고객사] 표지를 달거나 뗍니다">
+                        고객사
+                        <select
+                          aria-label="이 사안의 고객사"
+                          value={picker.value}
+                          disabled={!picker.hasCase}
+                          onChange={(e) => editorRef.current?.setCaseTag(caseTag(picker.folder, e.target.value))}
+                          className="max-w-[150px] rounded-sharp border border-rule bg-bg px-1 py-0.5 text-[11px] text-fg outline-none focus:border-fg disabled:opacity-40"
+                        >
+                          {picker.options.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {MARKER_BUTTONS.map((m) => (
                       <button
                         key={m.kind}
@@ -343,7 +416,18 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                 )}
                 <div className={wl.conflict ? 'h-[calc(100%-32px-41px)]' : 'h-[calc(100%-32px)]'}>
                   {wl.current ? (
-                    <WorklogEditor ref={editorRef} value={wl.text} onChange={wl.setText} file={fileCtx} vocab={wl.vocab} onFix={wl.applyFix} onBlur={() => void wl.save()} pins={pins} onPin={onPin} />
+                    <WorklogEditor
+                      ref={editorRef}
+                      value={wl.text}
+                      onChange={wl.setText}
+                      file={fileCtx}
+                      vocab={wl.vocab}
+                      onFix={wl.applyFix}
+                      onBlur={() => void wl.save()}
+                      pins={pins}
+                      onPin={onPin}
+                      onCursor={setCursorLine}
+                    />
                   ) : (
                     <EmptyFile hasFiles={wl.files.length > 0} onToday={openToday} />
                   )}

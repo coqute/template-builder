@@ -17,6 +17,7 @@ import { linkMeetingNotes, notionByDate, sourcesToRead } from './sources/notion'
 import { scanWorklogs, type Candidate, type WorklogScan } from './sources/worklog';
 import { DEFAULT_NOTION, DEFAULT_SETTINGS, undoOps } from './ops';
 import { safeSetItem } from '../lib/storage';
+import { applyCustomerSettings, folderDefaultClient } from '../worklog/customers';
 import type { CalendarStatus, NotionPage, NotionStatus, PlannerLogEntry, PlannerOp, PlannerSettings, PlannerState, RawEvent, Task } from './types';
 
 const FOLDER_MAP_KEY = 'tb:worklog:weekly-map:v1';
@@ -76,8 +77,13 @@ function readJson<T>(key: string): T | null {
   }
 }
 
-/** 폴더의 고객사·구분 — 주간보고 가져오기에서 정해 둔 값, 없으면 폴더 이름에서 아는 고객사 표기를 찾는다 */
+/**
+ * 폴더의 고객사·구분 — 표지 없는 사안에 쓴다. 고객사 일지 폴더면 기본 고객사,
+ * 그 밖의 폴더는 주간보고 가져오기에서 정해 둔 값, 없으면 폴더 이름에서 아는 고객사 표기를 찾는다
+ */
 export function folderClient(folder: string): string {
+  const base = folderDefaultClient(folder);
+  if (base) return base;
   const saved = readJson<Record<string, { client?: string }>>(FOLDER_MAP_KEY);
   return saved?.[folder]?.client?.trim() || detectClient(folder);
 }
@@ -203,6 +209,8 @@ export function usePlanner() {
     async (lookbackDays: number) => {
       const config = await api.worklogConfig();
       if (!alive.current) return;
+      // 등록한 고객사·기본 고객사 — 일지를 읽기 전에 넣어야 사안 줄의 표지를 알아본다
+      if (config.customers) applyCustomerSettings(config.customers);
       if (!config.root || config.error) {
         setWl({ ready: false, folders: [], scan: null, error: config.error ?? null });
         return;

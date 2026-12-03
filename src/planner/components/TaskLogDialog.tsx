@@ -11,6 +11,7 @@ import { BTN_GHOST, BTN_SOLID, INPUT, Modal, SOLID_STYLE } from '../../component
 import { loadAiModel, modelLabel } from '../../ai/settings';
 import { planTaskLog, renderTaskLog, type TaskLogMail, type TaskLogResult } from '../../ai/taskLog';
 import { useAiRun } from '../../ai/useAiRun';
+import { caseHead, caseTag } from '../../worklog/customers';
 import { caseKey, parseWorklog } from '../../worklog/format';
 import { followupHead } from '../anchor';
 import type { PlannerApi } from '../api';
@@ -25,6 +26,8 @@ interface Props {
   myName: string;
   /** 가릴 이름 — 다른 할 일·후보의 요청자 */
   knownNames: readonly string[];
+  /** 손으로 넣은 할 일의 고객사 표지 — 블록을 적을 폴더의 기본 고객사가 아닐 때만(`■ [고객사] …`). 일지 사안에서 온 할 일은 사안의 표지를 따른다 */
+  tag?: string;
   /** 블록을 오늘 일지 끝에 넣는다 — 넣었으면 true */
   onAppend(block: string): Promise<boolean>;
   /** "완료"만 바로 적는다 (전의 동작) — 끝낸 할 일일 때만 */
@@ -45,7 +48,7 @@ interface CaseBlock {
   text: string;
 }
 
-/** 같은 사안(폴더 + 사안 키)의 일지 블록을 날짜순으로 — 그 사안이 처음 적힌 날부터 */
+/** 같은 사안(폴더 + 사안 키 + 고객사 표지)의 일지 블록을 날짜순으로 — 그 사안이 처음 적힌 날부터 */
 async function loadCases(api: PlannerApi, task: Task): Promise<CaseBlock[]> {
   if (task.origin.kind !== 'worklog') return [];
   const a = task.origin.anchor;
@@ -55,14 +58,15 @@ async function loadCases(api: PlannerApi, task: Task): Promise<CaseBlock[]> {
   for (const f of r.files.filter((x) => x.folder === a.folder).sort((x, y) => x.date.localeCompare(y.date))) {
     const lines = f.text.replace(/\r\n?/g, '\n').split('\n');
     for (const b of parseWorklog(f.text).blocks) {
-      if (b.kind !== 'case' || caseKey(b) !== a.caseKey) continue;
+      // 제목이 같아도 고객사 표지가 다르면 다른 고객사의 사안이다
+      if (b.kind !== 'case' || caseKey(b) !== a.caseKey || caseTag(a.folder, b.client) !== (a.client ?? '')) continue;
       out.push({ date: f.date, text: lines.slice(b.startLine - 1, b.endLine).join('\n').slice(0, CASE_MAX_CHARS) });
     }
   }
   return out.slice(-CASE_MAX);
 }
 
-export function TaskLogDialog({ task, today, api, myName, knownNames, onAppend, onPlainDone, onMemo, onClose }: Props) {
+export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', onAppend, onPlainDone, onMemo, onClose }: Props) {
   const anchor = task.origin.kind === 'worklog' ? task.origin.anchor : null;
   const [memo, setMemo] = useState(task.note);
   const [cases, setCases] = useState<CaseBlock[] | null>(null);
@@ -180,7 +184,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, onAppend, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const head = anchor ? followupHead(anchor, today) : picked && who.trim() ? `■ (${who.trim()}/메일) ${task.title}` : `■ ${task.title}`;
+  const head = anchor ? followupHead(anchor, today) : caseHead({ tag, source: picked && who.trim() ? `${who.trim()}/메일` : '', title: task.title });
 
   const saveMemo = () => {
     if (memo.trim() !== task.note.trim()) onMemo(memo.trim());

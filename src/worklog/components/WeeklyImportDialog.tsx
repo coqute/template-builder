@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addDays } from '../../lib/dates';
 import { AlertTriangle, Loader2 } from 'lucide-react';
-import { canonicalClient, parseTolerant, validate, type WeekReport } from '@core/index';
+import { canonicalClient, customerKey, parseTolerant, validate, type WeekReport } from '@core/index';
 import type { WorklogConfig, WorklogFileText } from '../../../electron/worklog-types';
 import { BTN_GHOST, BTN_SOLID, INPUT, Modal, SOLID_STYLE } from '../../components/Modal';
 import { safeSetItem } from '../../lib/storage';
 import { weekdayOf } from '../format';
-import { buildWeeklyMd, defaultFolderMaps, learnFromReports, lastMonday, mondayOf, type FolderMap, type WeeklyLearn } from '../toWeekly';
+import { buildWeeklyMd, clientDefault, defaultFolderMaps, learnFromReports, lastMonday, mondayOf, taggedClients, type ClientMap, type FolderMap, type WeeklyLearn } from '../toWeekly';
+import { adoptWorklogConfig, WEEKLY_MAP_KEY } from '../useWorklog';
 
 interface Props {
   /** 지금 문서 — 보고 주와 @PLAN을 이어 받는다 */
@@ -19,7 +20,9 @@ interface Props {
   onClose: () => void;
 }
 
-const MAP_KEY = 'tb:worklog:weekly-map:v1';
+const MAP_KEY = WEEKLY_MAP_KEY;
+/** 사안 줄의 표지로 든 고객사의 @CUS·@LOC — 고객사(비교 키)별 */
+const CLIENT_MAP_KEY = 'tb:worklog:weekly-client-map:v1';
 
 function dirOf(p: string): string {
   return p.replace(/[\\/][^\\/]*$/, '');
@@ -29,6 +32,14 @@ function dirOf(p: string): string {
 function readMaps(): Record<string, Omit<FolderMap, 'folder'>> {
   try {
     return JSON.parse(localStorage.getItem(MAP_KEY) ?? '{}') as Record<string, Omit<FolderMap, 'folder'>>;
+  } catch {
+    return {};
+  }
+}
+
+function readClientMaps(): Record<string, { cus?: string; loc?: string }> {
+  try {
+    return JSON.parse(localStorage.getItem(CLIENT_MAP_KEY) ?? '{}') as Record<string, { cus?: string; loc?: string }>;
   } catch {
     return {};
   }
@@ -45,6 +56,8 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
   const [files, setFiles] = useState<WorklogFileText[] | null>(null);
   const [learn, setLearn] = useState<WeeklyLearn | null>(null);
   const [maps, setMaps] = useState<FolderMap[]>([]);
+  /** 표지로 든 고객사의 @CUS·@LOC — 사용자가 고친 것(고객사 비교 키별) */
+  const [clientEdits, setClientEdits] = useState<Record<string, { cus?: string; loc?: string }>>(readClientMaps);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,6 +69,8 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
       }
       const cfg = await api.worklogConfig();
       if (!alive) return;
+      // 등록한 고객사·기본 고객사 — 일지를 읽기 전에 넣어야 사안 줄의 표지를 알아본다
+      adoptWorklogConfig(cfg);
       setConfig(cfg);
       if (!cfg.root) {
         setError('작업일지 폴더가 없습니다. 작업일지 탭에서 폴더를 먼저 고르세요.');
@@ -90,11 +105,16 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
 
   const monday = picked ?? lastMonday();
   const samePlans = current.prevWeekRange.start === monday ? currentMd.split('\n').filter((l) => /^@PLAN\s/.test(l)) : [];
+  /** 그 주 일지에 표지로 든 고객사 — 고객사마다 @CUS·@LOC 한 줄씩 */
+  const clients = useMemo<ClientMap[]>(() => {
+    if (!files || !learn) return [];
+    return taggedClients(files, maps, monday).map((c) => ({ ...clientDefault(c, learn), ...clientEdits[customerKey(c)] }));
+  }, [files, learn, maps, monday, clientEdits]);
   const result = useMemo(
-    () => (files && learn ? buildWeeklyMd({ prevStart: monday, author, files, maps, learn, plans: samePlans }) : null),
+    () => (files && learn ? buildWeeklyMd({ prevStart: monday, author, files, maps, clients, learn, plans: samePlans }) : null),
     // samePlans는 currentMd·monday에서 나온다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [files, learn, maps, monday, author, currentMd],
+    [files, learn, maps, clients, monday, author, currentMd],
   );
   const check = useMemo(() => {
     if (!result) return null;
@@ -118,6 +138,14 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
       const saved = readMaps();
       for (const m of next) saved[m.folder] = { client: m.client, cus: m.cus, loc: m.loc };
       safeSetItem(MAP_KEY, JSON.stringify(saved));
+      return next;
+    });
+
+  const setClient = (client: string, patch: { cus?: string; loc?: string }) =>
+    setClientEdits((prev) => {
+      const key = customerKey(client);
+      const next = { ...prev, [key]: { ...prev[key], ...patch } };
+      safeSetItem(CLIENT_MAP_KEY, JSON.stringify(next));
       return next;
     });
 
@@ -178,7 +206,7 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
           <table className="w-full text-[12px]">
             <thead>
               <tr className="text-left text-[11px] text-fg-muted">
-                <th className="pb-1 font-medium">작업일지 폴더</th>
+                <th className="pb-1 font-medium">작업일지 폴더 · 고객사 표지</th>
                 <th className="pb-1 font-medium">[고객사] 토큰</th>
                 <th className="pb-1 font-medium">@CUS 기본값</th>
                 <th className="pb-1 font-medium">@LOC</th>
@@ -196,6 +224,20 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
                   </td>
                   <td className="py-0.5">
                     <input value={m.loc} onChange={(e) => setMap(m.folder, { loc: e.target.value })} className={`${INPUT} py-1`} />
+                  </td>
+                </tr>
+              ))}
+              {clients.map((c) => (
+                <tr key={`tag:${c.client}`}>
+                  <td className="pr-2 text-fg-soft" title={`사안 줄에 [${c.client}] 표지를 단 사안`}>
+                    표지 <span className="font-semibold text-fg">■ [{c.client}]</span>
+                  </td>
+                  <td className="pr-2 py-0.5 text-fg">[{c.client}]</td>
+                  <td className="pr-2 py-0.5">
+                    <input value={c.cus} onChange={(e) => setClient(c.client, { cus: e.target.value })} aria-label={`${c.client} @CUS`} className={`${INPUT} py-1`} />
+                  </td>
+                  <td className="py-0.5">
+                    <input value={c.loc} onChange={(e) => setClient(c.client, { loc: e.target.value })} aria-label={`${c.client} @LOC`} className={`${INPUT} py-1`} />
                   </td>
                 </tr>
               ))}
