@@ -1,4 +1,5 @@
 /** 작업일지 — renderer ↔ main IPC 계약. 파일은 사용자가 고른 작업일지 폴더 안의 `[YYYY-MM-DD] 제목.txt`만 다룬다. */
+import type { CustomerSettings } from '../src/worklog/customers';
 
 export interface WorklogFolder {
   /** 작업일지 폴더 아래 하위 폴더 이름 ('' = 작업일지 폴더 자체) */
@@ -12,8 +13,27 @@ export interface WorklogConfig {
   root: string;
   /** 날짜 파일이 있는 폴더 — 파일이 많은 순 */
   folders: WorklogFolder[];
+  /** 고객사 설정 — 등록한 고객사·기본 고객사·고객사 일지 폴더 (src/worklog/customers.ts) */
+  customers?: CustomerSettings;
   error?: string;
 }
+
+/** 고객사 등록·기본 고객사 바꾸기 — 준 칸만 바꾼다 */
+export interface WorklogCustomersRequest {
+  names?: string[];
+  defaultCustomer?: string;
+}
+
+export type WorklogCustomersResult = { ok: true; config: WorklogConfig } | { ok: false; error: string };
+
+export interface WorklogFolderRenameRequest {
+  from: string;
+  to: string;
+}
+
+export type WorklogFolderRenameResult =
+  | { ok: true; config: WorklogConfig; /** 홈의 할 일·일정 이음을 새 이름으로 옮기지 못했을 때의 안내 */ warning?: string }
+  | { ok: false; error: string };
 
 export interface WorklogFileRef {
   folder: string;

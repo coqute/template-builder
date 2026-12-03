@@ -9,6 +9,7 @@ import { useTheme } from './hooks/useTheme';
 import { HOME_ID, useDocType } from './hooks/useDocType';
 import { useTemplateOverlays } from './email/useTemplateOverlays';
 import { readWithFallback, safeSetItem } from './lib/storage';
+import { applyCustomerSettings } from './worklog/customers';
 import { DOC_TYPE_MODULES, getDocTypeModule } from './doctypes';
 import { DocTypeHostProvider, type DocIntent, type DocTypeHandlers, type DocTypeHostValue } from './doctypes/DocTypeHost';
 
@@ -80,6 +81,16 @@ export function App() {
   useEffect(() => {
     safeSetItem(STORAGE_KEY_ZOOM, zoom);
   }, [zoom]);
+
+  // 등록한 고객사 — 어느 탭에서 시작하든(주간보고·이메일) 고객사 표기 규칙에 들어가 있게 한 번 읽는다
+  useEffect(() => {
+    void window.reportApi
+      ?.worklogConfig?.()
+      .then((c) => {
+        if (c?.customers) applyCustomerSettings(c.customers);
+      })
+      .catch(() => undefined);
+  }, []);
 
   // 네이티브 메뉴 → 활성 모듈 핸들러 위임 (menu:help만 전역)
   useEffect(() => {

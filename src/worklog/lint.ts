@@ -1,13 +1,19 @@
 /**
  * 작업일지 형식 제안 — 고치라고 강요하지 않는다(사용자 수기 파일은 그대로 존중). 편집기 밑줄과 상태바 목록에 쓴다.
- * 고칠 수 있는 것은 fix로 한 번에 고치게 한다: 파일명↔1행 제목 맞추기, 같은 사안 ■ 합치기.
+ * 고칠 수 있는 것은 fix로 한 번에 고치게 한다: 파일명↔1행 제목 맞추기, 같은 사안 ■ 합치기, 고객사 표지 바로잡기·등록.
  */
+import { customerKey, oneEditApart } from '../core/customer';
+import { caseTag, cleanCustomerName, customerNames, withCaseTag } from './customers';
 import { caseKey, parseWorklog, sameTitle, toFileTitle, type WlBlock, type WlDoc } from './format';
 
 export type WlFix =
   | { kind: 'rename-file'; title: string }
   | { kind: 'set-title-line'; line: string }
-  | { kind: 'merge-case'; keep: number; drop: number };
+  | { kind: 'merge-case'; keep: number; drop: number }
+  /** 그 줄(1부터)을 이 글로 바꾼다 — 고객사 표지의 오타 바로잡기 */
+  | { kind: 'replace-line'; line: number; text: string }
+  /** 그 이름을 고객사로 등록한다 — `■ [이름] …`이 그 고객사의 사안으로 읽힌다 */
+  | { kind: 'add-customer'; name: string };
 
 export interface WlIssue {
   line: number;
@@ -21,6 +27,18 @@ export interface WlFileContext {
   date: string;
   /** 파일명 제목 */
   title: string;
+  /** 일지 폴더 — 표지 없는 사안의 고객사(폴더의 기본값)를 알 때 쓴다 */
+  folder?: string;
+}
+
+/** `■` 머리 맨 앞의 `[…]` — 등록한 고객사가 아니어서 표지로 읽히지 않은 것 */
+const BRACKET_RE = /^\[([^[\]]{1,60})\]\s*/;
+
+/** 표지로 읽히지 않은 대괄호가 등록한 고객사와 한 글자 다르면 그 고객사 */
+function nearCustomer(name: string): string {
+  const k = customerKey(name);
+  if (k.length < 3) return '';
+  return customerNames().find((c) => oneEditApart(k, customerKey(c))) ?? '';
 }
 
 const HONORIFIC = /(님|책임|부장|차장|과장|대리|선임|수석|사원|주임|전임|매니저|팀장|이사|대표|프로)$/;
@@ -59,6 +77,37 @@ export function lintWorklog(text: string, file: WlFileContext | null, doc: WlDoc
 
   const cases = doc.blocks.filter((b) => b.kind === 'case');
   for (const b of cases) {
+    // 맨 앞 대괄호가 등록한 고객사 이름이 아니면 사안 글로 읽힌다 — 고객사를 적으려던 것인지 알린다
+    const bracket = b.client ? null : BRACKET_RE.exec(b.header.trim());
+    if (bracket) {
+      const written = bracket[1].trim();
+      const near = nearCustomer(written);
+      if (near) {
+        out.push({
+          line: b.startLine,
+          severity: 'warning',
+          code: 'tag-typo',
+          message: `[${written}]는 등록한 고객사 '${near}'와 한 글자 다릅니다 — 지금은 고객사 표지가 아니라 사안 글로 읽힙니다.`,
+          fixes: [{ label: `[${near}]로 고치기`, fix: { kind: 'replace-line', line: b.startLine, text: withCaseTag(`■ ${b.header.trim().slice(bracket[0].length)}`, near) } }],
+        });
+      } else {
+        let name = '';
+        try {
+          name = cleanCustomerName(written);
+        } catch {
+          // 고객사 이름으로 쓸 수 없는 글 — 그냥 사안 글이다
+        }
+        if (name) {
+          out.push({
+            line: b.startLine,
+            severity: 'info',
+            code: 'tag-unknown',
+            message: `[${written}]는 등록한 고객사가 아니어서 사안 글로 읽습니다 — 고객사 이름이면 등록하세요.`,
+            fixes: [{ label: `'${name}'를 고객사로 등록`, fix: { kind: 'add-customer', name } }],
+          });
+        }
+      }
+    }
     const names = b.source?.names.filter((n) => HONORIFIC.test(n.replace(/\s+/g, ''))) ?? [];
     if (names.length) {
       out.push({
@@ -80,9 +129,11 @@ export function lintWorklog(text: string, file: WlFileContext | null, doc: WlDoc
   for (const b of cases) {
     const key = caseKey(b);
     if (!key || b.calendar) continue;
-    const first = seen.get(key);
+    // 제목이 같아도 고객사가 다르면 다른 사안이다
+    const full = `${customerKey(caseTag(file?.folder ?? '', b.client))}\u0000${key}`;
+    const first = seen.get(full);
     if (!first) {
-      seen.set(key, b);
+      seen.set(full, b);
       continue;
     }
     const sameSource = !b.source || !first.source || b.source.raw.replace(/\s+/g, '') === first.source.raw.replace(/\s+/g, '');

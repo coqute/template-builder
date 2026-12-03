@@ -2,7 +2,7 @@
  * 달력 일정 분류 (설계 §5.4) — 일일 작업일지 루틴이 지난 일정에 쓰는 포함·제외 기준과 같게 둔다.
  * 한쪽을 바꾸면 다른 쪽도 고친다.
  */
-import { customerKey } from '../core/customer';
+import { detectCustomer } from '../core/customer';
 import { site } from '../core/site-config';
 import { addDays, localParts } from './dates';
 import { eventKey } from './ops';
@@ -50,8 +50,7 @@ const DROP_TYPES = new Set(['birthday', 'fromGmail']);
 
 /** 글에서 아는 고객사 표기를 찾아 표준 표기로 */
 export function detectClient(text: string): string {
-  const key = customerKey(text);
-  return site().customers.find((c) => key.includes(c.key))?.canonical ?? '';
+  return detectCustomer(text);
 }
 
 function placeOnly(title: string): boolean {

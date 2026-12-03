@@ -319,31 +319,47 @@ export async function readLog(dir: string, limit = 50): Promise<PlannerLogEntry[
 export const APP_INFO_NAME = 'app.json';
 
 /**
- * 앱이 알려 주는 정보 — 지금은 작업일지 폴더 하나.
+ * 앱이 알려 주는 정보 — 작업일지 폴더와 작업일지의 고객사 설정.
  * 명령줄·MCP 도구는 앱 데이터 폴더의 설정을 볼 수 없어(다른 프로그램이 띄운 프로세스는 그 폴더의 사본을 본다)
  * 작업일지가 어디 있는지 모른다. 앱이 작업일지 폴더를 읽을 때마다 여기에 적어 둔다.
+ * 고객사 설정(등록한 고객사·기본 고객사·고객사 일지 폴더)은 여기가 원본이다 — 앱과 도구가 같은 값을 읽는다.
  */
 export interface PlannerAppInfo {
   worklogRoot?: string;
+  /** 사용자가 등록한 고객사 이름 */
+  customers?: string[];
+  /** 기본 고객사 — 표지 없는 사안의 고객사 */
+  defaultCustomer?: string;
+  /** 고객사 일지 폴더의 이름 (작업일지 폴더 자체면 '') */
+  customerFolder?: string;
 }
 
 export async function readAppInfo(dir: string): Promise<PlannerAppInfo> {
   try {
     const raw = JSON.parse(((await readRaw(path.join(dir, APP_INFO_NAME))) ?? '{}').replace(/^﻿/, '')) as PlannerAppInfo | null;
-    return raw && typeof raw === 'object' ? { ...(typeof raw.worklogRoot === 'string' && raw.worklogRoot ? { worklogRoot: raw.worklogRoot } : {}) } : {};
+    if (!raw || typeof raw !== 'object') return {};
+    return {
+      ...(typeof raw.worklogRoot === 'string' && raw.worklogRoot ? { worklogRoot: raw.worklogRoot } : {}),
+      ...(Array.isArray(raw.customers) ? { customers: raw.customers.filter((x): x is string => typeof x === 'string') } : {}),
+      ...(typeof raw.defaultCustomer === 'string' ? { defaultCustomer: raw.defaultCustomer } : {}),
+      ...(typeof raw.customerFolder === 'string' ? { customerFolder: raw.customerFolder } : {}),
+    };
   } catch {
     return {};
   }
 }
 
-/** 바뀌었을 때만 쓴다 — 실패해도 앱 동작에는 영향이 없다 */
-export async function writeAppInfo(dir: string, info: PlannerAppInfo): Promise<void> {
+/** 준 칸만 바꾼다(나머지는 그대로). 바뀌었을 때만 쓴다 — 쓰지 못하면 false */
+export async function writeAppInfo(dir: string, info: PlannerAppInfo): Promise<boolean> {
   try {
     const cur = await readAppInfo(dir);
-    if (cur.worklogRoot === info.worklogRoot) return;
+    const next = { ...cur, ...info };
+    if (JSON.stringify(next) === JSON.stringify(cur)) return true;
     await fs.mkdir(dir, { recursive: true });
-    await write(path.join(dir, APP_INFO_NAME), JSON.stringify({ ...cur, ...info }, null, 1));
+    await write(path.join(dir, APP_INFO_NAME), JSON.stringify(next, null, 1));
+    return true;
   } catch {
-    // 도구가 작업일지 폴더를 못 찾을 뿐이다 — 그때는 환경 변수로 알려 준다
+    // 작업일지 폴더만 적을 때는 실패해도 도구가 폴더를 못 찾을 뿐이다 — 그때는 환경 변수로 알려 준다
+    return false;
   }
 }

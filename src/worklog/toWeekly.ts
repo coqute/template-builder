@@ -3,6 +3,7 @@
  * 규칙은 주간보고 루틴과 같다 — 2026-11-13에 루틴 쪽을 이 표에 맞췄다.
  * 한쪽을 바꾸면 다른 쪽도 고친다.
  *   ■ (요청자/채널) 사안      → @SUM [고객] (요청자/채널) 사안
+ *   ■ [고객사] (요청자/채널) 사안 → @SUM [고객사] (요청자/채널) 사안   (표지가 있으면 폴더의 고객 대신 그 고객사)
  *   ■ 사안 (요청자 없음)        → @SUM [고객] 사안            (현장·내부 작업)
  *   ■ 회의 (캘린더 일정)        → @SUM [고객] 회의 참석
  *   ※ 참고(■ 바로 아래)         → - 참고                      (회의록 출처 줄은 뺀다)
@@ -15,7 +16,8 @@
 import type { WorklogFileText } from '../../electron/worklog-types';
 import { addDays, isoOf, mondayOf } from '../lib/dates';
 import type { WeekReport } from '@core/index';
-import { canonicalClient, getWeekday } from '@core/index';
+import { canonicalClient, customerKey, getWeekday, sameCustomer } from '@core/index';
+import { folderDefaultClient } from './customers';
 import { caseKey, parseWorklog, type WlBlock } from './format';
 
 export interface WeeklyLearn {
@@ -79,13 +81,53 @@ export interface FolderMap {
   loc: string;
 }
 
-/** 폴더 기본값 — 가장 큰 폴더는 지난 보고에서 가장 많이 쓴 고객, 나머지는 사내 */
+/** 사안 줄의 표지로 든 고객사의 @CUS·@LOC */
+export interface ClientMap {
+  client: string;
+  cus: string;
+  loc: string;
+}
+
+/** 표지로 든 고객사의 기본값 — 지난 보고에서 그 고객사에 가장 많이 쓴 @CUS·@LOC, 처음 보는 고객사면 이름 그대로 */
+export function clientDefault(client: string, learn: WeeklyLearn): ClientMap {
+  const d = learn.clientDefaults.get(canonicalClient(client));
+  return { client, cus: d?.cus || client, loc: d?.loc || '' };
+}
+
+/** 사안의 표지 고객사 — 그 폴더의 고객 토큰과 다를 때만(같으면 표지 없는 사안과 같다) */
+function taggedClient(b: WlBlock, map: FolderMap): string {
+  return b.client && !sameCustomer(b.client, map.client) ? b.client : '';
+}
+
+/** 그 주(월~일) 일지에 표지로 든 고객사 — 폴더의 고객 토큰과 다른 것만, 처음 나온 순 */
+export function taggedClients(files: readonly WorklogFileText[], maps: readonly FolderMap[], prevStart: string): string[] {
+  const prevEnd = addDays(prevStart, 6);
+  const mapOf = new Map(maps.map((m) => [m.folder, m]));
+  const out: string[] = [];
+  for (const f of [...files].filter((x) => x.date >= prevStart && x.date <= prevEnd).sort((a, b) => a.date.localeCompare(b.date))) {
+    const map = mapOf.get(f.folder);
+    if (!map) continue;
+    for (const b of parseWorklog(f.text).blocks) {
+      const c = b.title.trim() ? taggedClient(b, map) : '';
+      if (c && !out.some((x) => sameCustomer(x, c))) out.push(c);
+    }
+  }
+  return out;
+}
+
+/**
+ * 폴더 기본값 — 고객사 일지 폴더는 기본 고객사(지난 보고에서 그 고객사에 쓴 @CUS·@LOC),
+ * 그 밖에는 가장 큰 폴더가 지난 보고에서 가장 많이 쓴 고객, 나머지는 사내
+ */
 export function defaultFolderMaps(folders: readonly string[], learn: WeeklyLearn, company: string): FolderMap[] {
   const clients = [...learn.clientDefaults.entries()].sort((a, b) => b[1].count - a[1].count);
   const main = clients.find(([k]) => k !== '사내');
   const inside = learn.clientDefaults.get('사내');
   const insideCus = inside?.cus || `사내 (${company || '회사'})`;
   return folders.map((folder, i) => {
+    const base = folderDefaultClient(folder);
+    const learned = base ? learn.clientDefaults.get(canonicalClient(base)) : undefined;
+    if (base && (learned || !main || i !== 0)) return { folder, client: base, cus: learned?.cus || base, loc: learned?.loc || '' };
     if (i === 0 && main) return { folder, client: main[0], cus: main[1].cus, loc: main[1].loc };
     return { folder, client: '사내', cus: insideCus, loc: inside?.loc || main?.[1].loc || '' };
   });
@@ -130,12 +172,12 @@ function headerOf(b: WlBlock, rawClient: string): string {
   return `@SUM [${client}] ${paren}${title}`;
 }
 
-function cusOf(b: WlBlock, map: FolderMap, learn: WeeklyLearn): string {
+function cusOf(b: WlBlock, fallback: string, learn: WeeklyLearn): string {
   for (const n of b.source?.names ?? []) {
     const hit = learn.contactCus.get(n);
     if (hit) return hit;
   }
-  return map.cus;
+  return fallback;
 }
 
 export interface BuildWeeklyOptions {
@@ -143,6 +185,8 @@ export interface BuildWeeklyOptions {
   author: string;
   files: readonly WorklogFileText[];
   maps: readonly FolderMap[];
+  /** 표지로 든 고객사의 @CUS·@LOC — 없는 고객사는 지난 보고에서 배운 값(clientDefault)을 쓴다 */
+  clients?: readonly ClientMap[];
   learn: WeeklyLearn;
   /** 지금 문서의 @PLAN 줄 (같은 주일 때 그대로 둔다) */
   plans?: readonly string[];
@@ -158,6 +202,7 @@ export function buildWeeklyMd(o: BuildWeeklyOptions): BuildWeeklyResult {
   const curStart = addDays(o.prevStart, 7);
   const curEnd = addDays(o.prevStart, 13);
   const mapOf = new Map(o.maps.map((m) => [m.folder, m]));
+  const clientOf = new Map((o.clients ?? []).map((c) => [customerKey(c.client), c]));
   const order = new Map(o.maps.map((m, i) => [m.folder, i]));
   const inWeek = o.files.filter((f) => f.date >= o.prevStart && f.date <= prevEnd);
   const unmapped = [...new Set(inWeek.filter((f) => !mapOf.has(f.folder)).map((f) => f.folder))];
@@ -182,14 +227,18 @@ export function buildWeeklyMd(o: BuildWeeklyOptions): BuildWeeklyResult {
         if (!b.title.trim()) continue;
         const { lines: body, skipped } = itemLines(b);
         skippedLines += skipped;
-        const key = `${map.client}\u0000${caseKey(b)}`;
+        // 사안 줄에 고객사 표지가 있으면 그 고객사의 항목이다 — @CUS·@LOC도 그 고객사의 값을 쓴다
+        const tagged = taggedClient(b, map);
+        const client = tagged || map.client;
+        const base = tagged ? (clientOf.get(customerKey(tagged)) ?? clientDefault(tagged, o.learn)) : map;
+        const key = `${customerKey(client)}\u0000${caseKey(b)}`;
         const same = dayItems.find((it) => it.key === key);
-        if (same && (b.followup || !body.length || same.header === headerOf(b, map.client))) {
+        if (same && (b.followup || !body.length || same.header === headerOf(b, client))) {
           same.lines.push(...body);
           merged++;
           continue;
         }
-        dayItems.push({ cus: cusOf(b, map, o.learn), loc: map.loc, key, header: headerOf(b, map.client), lines: body });
+        dayItems.push({ cus: cusOf(b, base.cus, o.learn), loc: base.loc, key, header: headerOf(b, client), lines: body });
       }
     }
     if (dayItems.length === 0) {

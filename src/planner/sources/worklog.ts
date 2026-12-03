@@ -3,10 +3,12 @@
  *
  * - 읽는 줄: ■ 아래 ※, ▶, `-`, `>`, 원문 없는 ※ 메모. 제목 줄과 전달물 원문은 읽지 않는다.
  * - 사안의 상태 = 사안 안에서 마지막으로 나온 상태 줄(status.ts — 줄 끝의 낱말만).
- * - 같은 사안(폴더 + 사안 키)이 뒤 날짜에 닫혔으면 후보가 아니다.
+ * - 같은 사안(폴더 + 사안 키 + 고객사 표지)이 뒤 날짜에 닫혔으면 후보가 아니다.
+ * - 고객사는 사안 줄의 표지 `[고객사]`, 표지가 없으면 폴더의 기본값이다.
  * - `(캘린더 일정)` 블록(지난 회의 기록)과 옛 번호식 블록은 뺀다.
  */
 import type { WorklogFileText } from '../../../electron/worklog-types';
+import { caseTag } from '../../worklog/customers';
 import { caseKey, parseWorklog, type WlBlock } from '../../worklog/format';
 import { anchorOf, caseGroupKey } from '../anchor';
 import { addDays, diffDays, resolveMonthDay } from '../dates';
@@ -45,7 +47,7 @@ export interface WorklogScan {
 export interface ScanOptions {
   today: string;
   lookbackDays: number;
-  /** 폴더의 고객사·구분 */
+  /** 폴더의 고객사·구분 — 표지 없는 사안에 쓴다 */
   clientOf(folder: string): string;
 }
 
@@ -91,8 +93,8 @@ function dueOf(text: string, fileDate: string): string | null {
   return m ? resolveMonthDay(Number(m[1]), Number(m[2]), fileDate) : null;
 }
 
-export function candidateKey(folder: string, key: string, date: string): string {
-  return `${caseGroupKey(folder, key)}@${date}`;
+export function candidateKey(folder: string, key: string, date: string, tag = ''): string {
+  return `${caseGroupKey(folder, key, tag)}@${date}`;
 }
 
 export function scanWorklogs(files: readonly WorklogFileText[], opts: ScanOptions): WorklogScan {
@@ -111,18 +113,19 @@ export function scanWorklogs(files: readonly WorklogFileText[], opts: ScanOption
       const hit = blockStatus(b);
       if (!hit) continue;
       const key = caseKey(b);
-      const group = caseGroupKey(f.folder, key);
+      const tag = caseTag(f.folder, b.client);
+      const group = caseGroupKey(f.folder, key, tag);
       const cls = hit.status.cls;
       const who = b.source?.names.join(', ') ?? '';
       const rec: Rec = {
         date: f.date,
         cls,
         candidate: {
-          key: candidateKey(f.folder, key, f.date),
+          key: candidateKey(f.folder, key, f.date, tag),
           source: 'worklog',
           cls: cls === 'wait' ? 'wait' : 'todo',
           title: b.title.trim(),
-          client: opts.clientOf(f.folder),
+          client: b.client || opts.clientOf(f.folder),
           who,
           phrase: hit.text.trim(),
           waitingOn: waitingOnOf(hit.text, hit.status),

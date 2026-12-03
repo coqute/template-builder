@@ -3,20 +3,29 @@
  * 기존 줄은 건드리지 않고 **파일 끝에만** 붙인다(일일 루틴과 같은 규칙). 저장은 작업일지 탭과 같은 통로라
  * "마지막으로 읽은 내용이 디스크와 같을 때만" 쓰이고, 그 사이 바뀌었으면 바뀐 내용 뒤에 다시 붙인다.
  */
+import { caseHead, caseTag, tagCases } from '../worklog/customers';
 import { appendBlockText, caseKey, newWorklogText, parseWorklog, toFileTitle } from '../worklog/format';
 import { followupHead } from './anchor';
 import type { PlannerApi } from './api';
 import type { HomeEvent } from './classify';
 import type { Task } from './types';
 
-/** 끝낸 할 일 → 일지 블록. 일지 사안에서 온 것은 그 사안의 후속으로 적는다 (`(M/D 문의 후속)` — 루틴 형식) */
-export function doneBlock(task: Pick<Task, 'title' | 'origin'>, today: string): string {
+/**
+ * 끝낸 할 일 → 일지 블록. 일지 사안에서 온 것은 그 사안의 후속으로 적는다 (`(M/D 문의 후속)` — 루틴 형식).
+ * `tag`는 손으로 넣은 할 일의 고객사 표지(caseTag의 결과) — 기본 고객사가 아닐 때만 `■ [고객사] …`로 적는다.
+ */
+export function doneBlock(task: Pick<Task, 'title' | 'origin'>, today: string, tag = ''): string {
   if (task.origin.kind === 'worklog') {
     const a = task.origin.anchor;
     const same = caseKey({ title: task.title }) === a.caseKey;
     return `${followupHead(a, today)}\n▶ ${same ? '처리' : task.title} 완료`;
   }
-  return `■ ${task.title}\n▶ 처리 완료`;
+  return `${caseHead({ tag, title: task.title })}\n▶ 처리 완료`;
+}
+
+/** 그 폴더에 적을 블록에 고객사 표지를 단다 — 그 폴더의 기본 고객사거나 모르는 고객사면 그대로 */
+export function tagForFolder(block: string, folder: string, client: string): string {
+  return tagCases(block, caseTag(folder, client));
 }
 
 /** 지난 달력 일정 → 일지의 회의 블록 초안. 회의는 `■ 제목 회의 (캘린더 일정)`, 그 밖은 `■ 제목 (캘린더 일정)` */
@@ -27,11 +36,11 @@ export function eventBlock(e: Pick<HomeEvent, 'title' | 'kind'>, note?: { db: st
   return note ? `${head}\n※ 회의록: Notion ${note.db ? `${note.db} > ` : ''}${note.title}` : head;
 }
 
-/** 그 일지에 같은 회의 블록이 이미 있는가 — 루틴과 같은 판정(캘린더 표시 + 같은 사안 키) */
+/** 그 일지에 같은 회의 블록이 이미 있는가 — 루틴과 같은 판정(캘린더 표시 + 같은 사안 키), 고객사 표지가 다르면 다른 회의 */
 export function hasEventBlock(text: string, block: string): boolean {
   const want = parseWorklog(block).blocks[0];
   if (!want) return false;
-  return parseWorklog(text).blocks.some((b) => b.calendar && caseKey(b) === caseKey(want));
+  return parseWorklog(text).blocks.some((b) => b.calendar && caseKey(b) === caseKey(want) && (b.client ?? '') === (want.client ?? ''));
 }
 
 export type AppendResult = { ok: true; name: string; created: boolean } | { ok: false; error: string; duplicate?: boolean };

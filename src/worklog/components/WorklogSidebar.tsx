@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, forwardRef, useImperativeHandle } from 'react';
-import { Search, X } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
+import { sameCustomer } from '@core/index';
 import type { WorklogEntry, WorklogFileText } from '../../../electron/worklog-types';
+import { customerNames, defaultCustomer, folderDefaultClient, isCustomerFolder } from '../customers';
 import { weekdayOf } from '../format';
-import { searchWorklogs, type SearchHit } from '../search';
+import { clientsByFile, fileKey, searchWorklogs, type FileClient, type SearchHit } from '../search';
+import { useCustomersVersion } from '../useCustomers';
 import { sameRef } from '../useWorklog';
 
 interface Props {
@@ -11,7 +14,14 @@ interface Props {
   current: WorklogEntry | null;
   dirty: boolean;
   onOpen: (entry: WorklogEntry, line?: number) => void;
+  /** 고객사 등록 창 열기 — 주면 칩 줄 끝에 [+ 고객사]가 보인다 */
+  onManage?: () => void;
 }
+
+/** 목록 거르기 — 전체 / 고객사(그 고객사의 사안이 있는 날) / 고객사 일지가 아닌 폴더(기타 등) */
+type Filter = { kind: 'all' } | { kind: 'client'; client: string } | { kind: 'folder'; folder: string };
+const ALL: Filter = { kind: 'all' };
+const filterKey = (f: Filter): string => (f.kind === 'all' ? '*' : f.kind === 'client' ? `c:${f.client}` : `f:${f.folder}`);
 
 export interface WorklogSidebarHandle {
   focusSearch(): void;
@@ -25,12 +35,12 @@ export function folderLabel(folder: string): string {
 
 /** 파일 목록(월별) + 전체 검색 — 검색어가 있으면 결과로 바뀐다 */
 export const WorklogSidebar = forwardRef<WorklogSidebarHandle, Props>(function WorklogSidebar(
-  { files, corpus, current, dirty, onOpen },
+  { files, corpus, current, dirty, onOpen, onManage },
   ref,
 ) {
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
-  const [folder, setFolder] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>(ALL);
   const inputRef = useRef<HTMLInputElement | null>(null);
   useImperativeHandle(ref, () => ({ focusSearch: () => inputRef.current?.focus() }), []);
 
@@ -39,16 +49,61 @@ export const WorklogSidebar = forwardRef<WorklogSidebarHandle, Props>(function W
     return () => window.clearTimeout(id);
   }, [query]);
 
+  // 고객사를 등록하거나 지우면 어느 대괄호가 표지인지가 달라진다 — 그때 다시 센다
+  const customers = useCustomersVersion();
   const folders = useMemo(() => [...new Set(files.map((f) => f.folder))], [files]);
-  const shown = useMemo(() => files.filter((f) => folder === null || f.folder === folder), [files, folder]);
+  /** 고객사 일지가 아닌 폴더(기타 등) — 폴더째로 거른다 */
+  const otherFolders = useMemo(() => folders.filter((f) => !isCustomerFolder(f)), [folders, customers]);
+  /** 아는 고객사 — 기본 고객사 먼저 */
+  const clients = useMemo(() => {
+    const base = defaultCustomer();
+    return [...customerNames()].sort((a, b) => Number(b === base) - Number(a === base));
+  }, [customers]);
+  const byFile = useMemo(() => clientsByFile(corpus), [corpus, customers]);
+  /** 그 파일(하루)에 든 고객사 — 본문을 아직 읽지 못했으면 폴더의 기본 고객사 */
+  const clientsOf = useMemo(
+    () =>
+      (f: { folder: string; name: string }): FileClient[] => {
+        const hit = byFile.get(fileKey(f));
+        if (hit) return hit;
+        const base = folderDefaultClient(f.folder);
+        return base ? [{ client: base, line: 1, count: 0 }] : [];
+      },
+    [byFile],
+  );
+  const match = useMemo(
+    () =>
+      (f: { folder: string; name: string }): boolean =>
+        filter.kind === 'all' || (filter.kind === 'folder' ? f.folder === filter.folder : clientsOf(f).some((c) => sameCustomer(c.client, filter.client))),
+    [filter, clientsOf],
+  );
+  // 고른 고객사를 지웠거나 그 폴더가 없어졌으면 전체로 돌아간다
+  useEffect(() => {
+    if (filter.kind === 'client' && !clients.some((c) => sameCustomer(c, filter.client))) setFilter(ALL);
+    if (filter.kind === 'folder' && !otherFolders.includes(filter.folder)) setFilter(ALL);
+  }, [filter, clients, otherFolders]);
+  const chips: Array<{ filter: Filter; label: string; hint: string }> = [
+    { filter: ALL, label: '전체', hint: '모든 일지' },
+    ...clients.map((c) => ({ filter: { kind: 'client' as const, client: c }, label: c, hint: `${c}의 사안이 있는 날${c === defaultCustomer() ? ' — 기본 고객사(표지 없는 사안)' : ` — ■ [${c}] 사안`}` })),
+    ...otherFolders.map((f) => ({ filter: { kind: 'folder' as const, folder: f }, label: folderLabel(f), hint: `${f || '작업일지 폴더'} 폴더` })),
+  ];
+  /** 가를 것이 둘 이상일 때만 칩과 줄의 표지를 보인다 */
+  const split = chips.length > 2;
+  const shown = useMemo(() => files.filter(match), [files, match]);
+  /** 고객사로 거른 목록에서 연 날 — 그 고객사의 사안이 다른 고객사 사안과 섞여 있으면 그 사안의 줄로 간다 */
+  const lineFor = (f: WorklogEntry): number | undefined => {
+    if (filter.kind !== 'client') return undefined;
+    const list = clientsOf(f);
+    return list.length > 1 ? list.find((c) => sameCustomer(c.client, filter.client))?.line : undefined;
+  };
   const months = useMemo(() => {
     const m = new Map<string, WorklogEntry[]>();
     for (const f of shown) m.set(f.date.slice(0, 7), [...(m.get(f.date.slice(0, 7)) ?? []), f]);
     return [...m.entries()];
   }, [shown]);
   const hits = useMemo<SearchHit[]>(
-    () => (debounced.trim() ? searchWorklogs(corpus.filter((f) => folder === null || f.folder === folder), debounced) : []),
-    [corpus, debounced, folder],
+    () => (debounced.trim() ? searchWorklogs(corpus.filter(match), debounced) : []),
+    [corpus, debounced, match],
   );
   const entryOf = (h: SearchHit) => files.find((f) => f.folder === h.folder && f.name === h.name);
 
@@ -78,24 +133,41 @@ export const WorklogSidebar = forwardRef<WorklogSidebarHandle, Props>(function W
             </button>
           )}
         </label>
-        {folders.length > 1 && (
-          <div className="mt-1.5 flex flex-wrap gap-1" role="radiogroup" aria-label="폴더">
-            {[null, ...folders].map((f) => (
+        {(split || onManage) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {split && (
+              <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="고객사">
+                {chips.map((c) => {
+                  const on = filterKey(filter) === filterKey(c.filter);
+                  return (
+                    <button
+                      key={filterKey(c.filter)}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setFilter(c.filter)}
+                      className={[
+                        'rounded-sharp border px-1.5 py-0.5 text-[10.5px] leading-none',
+                        on ? 'border-fg font-semibold text-fg' : 'border-rule text-fg-soft hover:text-fg',
+                      ].join(' ')}
+                      title={c.hint}
+                    >
+                      {c.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {onManage && (
               <button
-                key={f ?? '*'}
                 type="button"
-                role="radio"
-                aria-checked={folder === f}
-                onClick={() => setFolder(f)}
-                className={[
-                  'rounded-sharp border px-1.5 py-0.5 text-[10.5px] leading-none',
-                  folder === f ? 'border-fg font-semibold text-fg' : 'border-rule text-fg-soft hover:text-fg',
-                ].join(' ')}
-                title={f ?? '모든 폴더'}
+                onClick={onManage}
+                className="flex items-center gap-0.5 rounded-sharp border border-dashed border-rule px-1.5 py-0.5 text-[10.5px] leading-none text-fg-soft hover:border-fg hover:text-fg"
+                title="고객사 등록 · 기본 고객사 · 일지 폴더 이름"
               >
-                {f === null ? '전체' : folderLabel(f)}
+                <Plus size={10} aria-hidden="true" /> 고객사
               </button>
-            ))}
+            )}
           </div>
         )}
       </div>
@@ -157,7 +229,7 @@ export const WorklogSidebar = forwardRef<WorklogSidebarHandle, Props>(function W
                     <li key={`${f.folder}/${f.name}`}>
                       <button
                         type="button"
-                        onClick={() => onOpen(f)}
+                        onClick={() => onOpen(f, lineFor(f))}
                         aria-current={active ? 'true' : undefined}
                         className={[
                           'flex w-full items-baseline gap-1.5 px-3 py-1 text-left text-[12px]',
@@ -168,9 +240,7 @@ export const WorklogSidebar = forwardRef<WorklogSidebarHandle, Props>(function W
                         <span className="shrink-0 tabular-nums">
                           {f.date.slice(5)} {weekdayOf(f.date)}
                         </span>
-                        {folders.length > 1 && folder === null && (
-                          <span className="shrink-0 rounded-sharp border border-rule px-1 text-[9.5px] leading-tight text-fg-muted">{folderLabel(f.folder)}</span>
-                        )}
+                        {split && filter.kind === 'all' && <DayTags clients={clientsOf(f)} folder={f.folder} />}
                         <span className="min-w-0 flex-1 truncate">{f.title || '(제목 없음)'}</span>
                         {active && dirty && <span aria-label="저장 전">●</span>}
                       </button>
@@ -185,6 +255,23 @@ export const WorklogSidebar = forwardRef<WorklogSidebarHandle, Props>(function W
     </aside>
   );
 });
+
+/** 그날의 표지 — 든 고객사(둘까지, 나머지는 +n), 고객사가 없으면 폴더 이름 */
+function DayTags({ clients, folder }: { clients: FileClient[]; folder: string }) {
+  const cls = 'shrink-0 rounded-sharp border border-rule px-1 text-[9.5px] leading-tight text-fg-muted';
+  if (clients.length === 0) return <span className={cls}>{folderLabel(folder)}</span>;
+  const names = clients.map((c) => c.client);
+  return (
+    <span className="flex shrink-0 items-baseline gap-0.5" title={names.join(' · ')}>
+      {names.slice(0, 2).map((n) => (
+        <span key={n} className={cls}>
+          {n}
+        </span>
+      ))}
+      {names.length > 2 && <span className="text-[9.5px] text-fg-muted">+{names.length - 2}</span>}
+    </span>
+  );
+}
 
 /** 앞 공백을 뗀 만큼 일치 구간을 당긴다 */
 function shiftRanges(text: string, ranges: Array<[number, number]>): Array<[number, number]> {

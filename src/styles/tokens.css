@@ -333,6 +333,8 @@ html[data-theme] {
 /* 작업일지 — 줄 종류 강조 (■ 사안 · ▶ 수행 · - 사실 · > 부연 · ※ 참고/전달물 · 원문) */
 .wl-title { color: var(--tok-day); font-weight: 700; }
 .wl-case { color: var(--tok-client); font-weight: 700; }
+/* 사안 줄의 고객사 표지 `[고객사]` — 한 파일에 여러 고객사의 사안이 섞여도 어느 고객사 것인지 바로 읽히게 테두리를 두른다 */
+.wl-tag { padding: 0 2px; border: 1px solid currentColor; border-radius: var(--radius-sharp); background: var(--bg-sunken); }
 .wl-numbered { color: var(--tok-num); font-weight: 600; }
 .wl-act { color: var(--tok-out); font-weight: 600; }
 .wl-fact { color: var(--tok-dash); }

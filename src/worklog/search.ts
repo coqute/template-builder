@@ -1,5 +1,6 @@
 /** 작업일지 전체 검색·자동완성 어휘 — 수백 개 파일(수 MB)까지 메모리에서 바로 찾는다 */
 import type { WorklogFileText } from '../../electron/worklog-types';
+import { caseClient, folderDefaultClient } from './customers';
 import { parseWorklog } from './format';
 
 export interface SearchLine {
@@ -62,6 +63,42 @@ export function searchWorklogs(files: WorklogFileText[], query: string, limit = 
     if (hits.length >= limit) break;
   }
   return hits;
+}
+
+/** 한 파일(하루)에 든 고객사 하나 */
+export interface FileClient {
+  client: string;
+  /** 그 고객사의 첫 사안 줄 (1부터) */
+  line: number;
+  /** 그 고객사의 사안 수 */
+  count: number;
+}
+
+export function fileKey(f: { folder: string; name: string }): string {
+  return `${f.folder}/${f.name}`;
+}
+
+/**
+ * 파일마다 그날의 고객사 — 사안이 많은 순. 표지 없는 사안은 폴더의 기본 고객사로 센다.
+ * 고객사 없는 사안(기타 폴더의 표지 없는 사안)은 싣지 않는다. 고객사 일지 폴더의 ■ 없는 파일(옛 번호식)은 기본 고객사의 날로 둔다.
+ */
+export function clientsByFile(files: ReadonlyArray<{ folder: string; name: string; text: string }>): Map<string, FileClient[]> {
+  const out = new Map<string, FileClient[]>();
+  for (const f of files) {
+    const found = new Map<string, FileClient>();
+    for (const b of parseWorklog(f.text).blocks) {
+      if (b.kind !== 'case') continue;
+      const client = caseClient(f.folder, b);
+      if (!client) continue;
+      const hit = found.get(client);
+      if (hit) hit.count++;
+      else found.set(client, { client, line: b.startLine, count: 1 });
+    }
+    const base = folderDefaultClient(f.folder);
+    if (found.size === 0 && base) found.set(base, { client: base, line: 1, count: 0 });
+    out.set(fileKey(f), [...found.values()].sort((a, b) => b.count - a.count));
+  }
+  return out;
 }
 
 export interface Vocabulary {

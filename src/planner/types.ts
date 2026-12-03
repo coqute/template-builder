@@ -23,6 +23,8 @@ export interface WorklogAnchor {
   title: string;
   /** 출처 괄호 원문 `요청자/채널` (없으면 '') */
   source: string;
+  /** 사안 줄의 고객사 표지 — 그 폴더의 기본 고객사가 아닐 때만 있다 */
+  client?: string;
 }
 
 export type TaskState = 'todo' | 'waiting';
@@ -128,6 +130,8 @@ export type PlannerOp =
   | { type: 'title.hide'; title: string; hidden: boolean }
   | { type: 'link.set'; link: EventLink }
   | { type: 'link.remove'; ref: EventRef }
+  /** 작업일지 폴더의 이름이 바뀌었다 — 그 폴더의 사안을 가리키는 것(할 일·일정 이음·무시한 후보)을 새 이름으로 옮긴다 */
+  | { type: 'worklog.folder'; from: string; to: string }
   | { type: 'settings'; patch: Partial<PlannerSettings> };
 
 /** 바뀐 기록 한 줄 (planner-log.jsonl) */

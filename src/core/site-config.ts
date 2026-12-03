@@ -18,6 +18,8 @@ export interface CustomerAlias {
   pattern: RegExp;
   /** 표준 표기가 아닌 옛 표기 — 주간보고 검증 스크립트가 고치라고 알린다 */
   oldTokens: readonly string[];
+  /** 글(일정 제목·폴더 이름)에서 이 고객사를 찾는 식 — 사용자가 등록한 고객사에만 있다. 없으면 비교 키가 글에 들어 있는지로 본다 */
+  find?: RegExp;
 }
 
 export interface SiteConfig {
@@ -58,9 +60,14 @@ export const EXAMPLE_SITE: SiteConfig = {
 const REAL_SITE: SiteConfig = EXAMPLE_SITE;
 
 let current: SiteConfig = REAL_SITE;
+/** 사용자가 등록한 고객사 — 이 파일에 적힌 고객사 뒤에 붙는다 (작업일지의 사안 표지 `■ [고객사] …`에 쓴다) */
+let extras: readonly CustomerAlias[] = [];
+let merged: SiteConfig | null = null;
 
 export function site(): SiteConfig {
-  return current;
+  if (extras.length === 0) return current;
+  merged ??= { ...current, customers: [...current.customers, ...extras] };
+  return merged;
 }
 
 /** 실제 값 — 실제 값이 이 파일 밖으로 새지 않았는지 확인하는 테스트만 쓴다 */
@@ -71,4 +78,51 @@ export function realSite(): SiteConfig {
 /** 쓰는 값을 바꾼다 — 테스트 준비(tests/setup-site.ts)용 */
 export function setSiteConfig(next: SiteConfig): void {
   current = next;
+  merged = null;
+}
+
+/** 이 파일에 적힌 고객사(사용자가 등록한 것 제외) */
+export function builtinCustomers(): readonly CustomerAlias[] {
+  return current.customers;
+}
+
+/** 비교 키의 바탕 — 공백·슬래시·가운뎃점·점 제거, 소문자 (customer.ts customerKey의 첫 단계와 같다) */
+function plainKey(s: string): string {
+  return s.replace(/[\s/·.]/g, '').toLowerCase();
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 사용자가 등록한 고객사 이름들을 넣는다 — 이름 그대로가 표준 표기다(다른 표기를 묶지 않는다).
+ * 이미 아는 고객사(이 파일의 것·앞에 나온 것)와 같은 이름, 빈 이름은 버린다. 돌려주는 값은 실제로 들어간 이름.
+ */
+export function setExtraCustomers(names: readonly string[]): string[] {
+  const taken = new Set<string>();
+  const keyOf = (s: string): string => {
+    let k = plainKey(s);
+    for (const a of current.customers) {
+      a.pattern.lastIndex = 0;
+      k = k.replace(a.pattern, a.key);
+    }
+    return k;
+  };
+  for (const a of current.customers) taken.add(a.key);
+  const next: CustomerAlias[] = [];
+  for (const raw of names) {
+    const canonical = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+    const key = keyOf(canonical);
+    if (!key || taken.has(key)) continue;
+    taken.add(key);
+    // 글에서 찾을 때: 낱말 사이 공백은 있어도 없어도 되고, 영문·숫자로 시작하거나 끝나면 낱말 경계를 본다(`MX`가 `toolkit`에 걸리지 않게)
+    const body = canonical.split(/\s+/).map(escapeRe).join('\\s*');
+    const head = /^[a-z0-9]/i.test(canonical) ? '(?<![a-z0-9])' : '';
+    const tail = /[a-z0-9]$/i.test(canonical) ? '(?![a-z0-9])' : '';
+    next.push({ canonical, key, pattern: new RegExp(escapeRe(key), 'g'), oldTokens: [], find: new RegExp(`${head}${body}${tail}`, 'i') });
+  }
+  extras = next;
+  merged = null;
+  return next.map((a) => a.canonical);
 }

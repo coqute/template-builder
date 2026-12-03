@@ -60,6 +60,7 @@ function cleanAnchor(v: unknown): WorklogAnchor | null {
   const date = dateOrNull(a.date);
   const caseKey = typeof a.caseKey === 'string' ? a.caseKey.slice(0, MAX.id) : '';
   if (!name || !date || !caseKey || /[\\/]/.test(name)) return null;
+  const client = str(a.client, MAX.short);
   return {
     folder: typeof a.folder === 'string' ? a.folder : '',
     name,
@@ -69,6 +70,7 @@ function cleanAnchor(v: unknown): WorklogAnchor | null {
     line: Number.isInteger(a.line) && (a.line as number) > 0 ? (a.line as number) : 1,
     title: str(a.title, MAX.title),
     source: str(a.source, MAX.short * 2),
+    ...(client ? { client } : {}),
   };
 }
 
@@ -310,6 +312,18 @@ export function applyOp(state: PlannerState, op: PlannerOp, ctx: OpContext): { s
       if (!ref) throw new PlannerError('일정을 가리키는 값이 없습니다.');
       const before = state.links.find((l) => eventKey(l) === eventKey(ref));
       return { state: { ...state, rev, links: state.links.filter((l) => eventKey(l) !== eventKey(ref)) }, log: log({ before }) };
+    }
+    case 'worklog.folder': {
+      const from = typeof op.from === 'string' ? op.from : null;
+      const to = typeof op.to === 'string' ? op.to.trim() : '';
+      if (from === null || !to || from === to || /[\\/]/.test(to)) throw new PlannerError('옮길 폴더 이름이 맞지 않습니다.');
+      const move = (a: WorklogAnchor): WorklogAnchor => (a.folder === from ? { ...a, folder: to } : a);
+      const tasks = state.tasks.map((t) => (t.origin.kind === 'worklog' && t.origin.anchor.folder === from ? { ...t, origin: { kind: 'worklog' as const, anchor: move(t.origin.anchor) } } : t));
+      const links = state.links.map((l) => (l.anchor.folder === from ? { ...l, anchor: move(l.anchor) } : l));
+      // 무시한 후보의 키는 `폴더\u0000사안 키…@날짜` — 폴더 부분만 바꾼다
+      const head = `${from}\u0000`;
+      const hiddenCandidates = state.hiddenCandidates.map((k) => (k.startsWith(head) ? `${to}\u0000${k.slice(head.length)}` : k));
+      return { state: { ...state, rev, tasks, links, hiddenCandidates }, log: log({ after: { from, to } }) };
     }
     case 'settings': {
       const settings = cleanSettings({ ...state.settings, ...(op.patch ?? {}) }, state.settings);

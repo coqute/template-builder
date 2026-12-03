@@ -6,6 +6,7 @@ import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extens
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate, keymap } from '@codemirror/view';
 import { linter, type Diagnostic } from '@codemirror/lint';
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import { customerNames, defaultCustomer, leadingTag } from './customers';
 import { parseWorklog, type WlLineKind } from './format';
 import { lintWorklog, type WlFileContext, type WlFix } from './lint';
 import type { Vocabulary } from './search';
@@ -26,19 +27,41 @@ export function lineKinds(state: EditorState): WlLineKind[] {
   return parseWorklog(state.doc.toString()).lines.map((l) => l.kind);
 }
 
+const CASE_MARK_RE = /^■(?!■)\s*/;
+const TAG_MARK = Decoration.mark({ class: 'wl-tag' });
+
+/** ■ 줄의 고객사 표지 `[고객사]`가 있는 자리 — 줄 안의 [시작, 끝). 등록한 고객사 이름일 때만 */
+export function tagRange(lineText: string): { from: number; to: number; client: string } | null {
+  const m = CASE_MARK_RE.exec(lineText);
+  if (!m) return null;
+  const tag = leadingTag(lineText.slice(m[0].length));
+  if (!tag) return null;
+  const close = lineText.indexOf(']', m[0].length);
+  return { from: m[0].length, to: close + 1, client: tag.client };
+}
+
 function buildDecorations(view: EditorView, kinds: WlLineKind[]): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
     while (pos <= to) {
       const line = view.state.doc.lineAt(pos);
-      const cls = LINE_CLASS[kinds[line.number - 1]];
+      const kind = kinds[line.number - 1];
+      const cls = LINE_CLASS[kind];
       if (cls) builder.add(line.from, line.from, Decoration.line({ class: cls }));
+      if (kind === 'case') {
+        // 고객사 표지는 따로 눈에 띄게 — 한 파일에 여러 고객사의 사안이 섞여도 어느 고객사 것인지 바로 읽힌다
+        const tag = tagRange(line.text);
+        if (tag) builder.add(line.from + tag.from, line.from + tag.to, TAG_MARK);
+      }
       pos = line.to + 1;
     }
   }
   return builder.finish();
 }
+
+/** 고객사 설정이 바뀌었다 — 표지 강조를 다시 그린다(본문은 그대로다) */
+export const customersChanged = StateEffect.define<null>();
 
 export const worklogHighlight = ViewPlugin.fromClass(
   class {
@@ -49,8 +72,9 @@ export const worklogHighlight = ViewPlugin.fromClass(
       this.decorations = buildDecorations(view, this.kinds);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged) this.kinds = lineKinds(u.state);
-      if (u.docChanged || u.viewportChanged) this.decorations = buildDecorations(u.view, this.kinds);
+      const again = u.transactions.some((tr) => tr.effects.some((e) => e.is(customersChanged)));
+      if (u.docChanged || again) this.kinds = lineKinds(u.state);
+      if (u.docChanged || u.viewportChanged || again) this.decorations = buildDecorations(u.view, this.kinds);
     }
   },
   { decorations: (v) => v.decorations },
@@ -115,11 +139,25 @@ export function worklogPins(onClick: (id: string) => void): Extension {
   });
 }
 
-/** `■ (` 뒤 요청자, `■ (이름/` 뒤 채널 */
+/** `■ [` 뒤 고객사, `■ (` 뒤 요청자, `■ (이름/` 뒤 채널 — 요청자·채널은 고객사 표지 뒤에서도 같다 */
 export function worklogCompletions(getVocab: () => Vocabulary) {
   return (ctx: CompletionContext): CompletionResult | null => {
     const line = ctx.state.doc.lineAt(ctx.pos);
-    const before = line.text.slice(0, ctx.pos - line.from);
+    const raw = line.text.slice(0, ctx.pos - line.from);
+    const tagging = /^■\s*\[([^[\]]*)$/.exec(raw);
+    if (tagging) {
+      const base = defaultCustomer();
+      const options: Completion[] = customerNames().map((name) => ({
+        label: name,
+        detail: name === base ? '기본 — 표지 없이 써도 됩니다' : undefined,
+        type: 'keyword',
+        apply: `${name}] `,
+      }));
+      return { from: ctx.pos - tagging[1].length, options, validFor: /^[^[\]]*$/ };
+    }
+    // 고객사 표지는 떼고 본다 — `■ [고객사] (` 뒤에서도 요청자를 권한다
+    const tag = tagRange(raw);
+    const before = tag ? `■ ${raw.slice(tag.to).replace(/^\s+/, '')}` : raw;
     const vocab = getVocab();
     const ch = /^■\s*\(([^()]*)\/([^()/]*)$/.exec(before);
     if (ch) {
@@ -197,6 +235,27 @@ export function setLineMarker(view: EditorView, kind: MarkerKind): boolean {
     selection: { anchor: line.from + next.length },
     scrollIntoView: true,
   });
+  view.focus();
+  return true;
+}
+
+/**
+ * 커서가 있는 사안의 고객사 표지를 바꾼다 — tag가 ''이면 뗀다. 커서 위쪽에 ■ 줄이 없으면 아무 일도 하지 않는다.
+ * 표지 자리만 바꿔서 커서는 쓰던 자리에 그대로 있다.
+ */
+export function setCaseTag(view: EditorView, tag: string): boolean {
+  const { state } = view;
+  let no = state.doc.lineAt(state.selection.main.head).number;
+  while (no >= 1 && !CASE_MARK_RE.test(state.doc.line(no).text)) no--;
+  if (no < 1) return false;
+  const line = state.doc.line(no);
+  const mark = CASE_MARK_RE.exec(line.text)![0];
+  const had = leadingTag(line.text.slice(mark.length));
+  const from = line.from + mark.length;
+  const lead = mark.length === 1 && tag ? ' ' : '';
+  const insert = tag ? `${lead}[${tag}] ` : '';
+  if (!had && !tag) return true;
+  view.dispatch({ changes: { from, to: from + (had?.length ?? 0), insert } });
   view.focus();
   return true;
 }

@@ -3,6 +3,7 @@
  *
  *   [YYYY-MM-DD] 제목                       ← 1행
  *   ■ (요청자/채널) 사안                     ← 사안(무엇을 해야 했는가). 회의는 `■ {회의} 회의 (캘린더 일정)`
+ *   ■ [고객사] (요청자/채널) 사안            ← 기본 고객사가 아닌 고객사의 사안 — 등록한 고객사 이름일 때만 표지다(customers.ts)
  *   ※ 배경·참고·상태                         ← ■ 바로 아래 한 줄(ⓐ)
  *   ▶ 내가 한 일                            ← 시간순
  *   - 확정된 사실
@@ -13,6 +14,7 @@
  */
 
 import { dowOf, isoOf } from '../lib/dates';
+import { leadingTag } from './customers';
 
 export type WlLineKind =
   | 'title'
@@ -70,8 +72,10 @@ export interface WlBlock {
   endLine: number;
   /** 마커 뒤 머리 원문 */
   header: string;
+  /** 사안 줄의 고객사 표지 `[고객사]` — 표준 표기. 표지가 없으면 없다(그 폴더의 기본 고객사) */
+  client?: string;
   source?: WlSource;
-  /** 출처 괄호·끝 표시((캘린더 일정)·(후속)·(회의록 보강))를 뗀 사안 */
+  /** 고객사 표지·출처 괄호·끝 표시((캘린더 일정)·(후속)·(회의록 보강))를 뗀 사안 */
   title: string;
   calendar: boolean;
   followup: boolean;
@@ -104,9 +108,12 @@ const NOTE_RE = /^※\s*/;
 const NUMBERED_RE = /^(\d{1,2})[.)]\s+/;
 const FLAG_RE = /\s*\((캘린더 일정|후속|회의록 보강)\)\s*$/;
 
-/** `■` 머리 → 출처·사안·표시 */
-export function parseCaseHeader(header: string): Pick<WlBlock, 'source' | 'title' | 'calendar' | 'followup'> {
+/** `■` 머리 → 고객사 표지·출처·사안·표시 */
+export function parseCaseHeader(header: string): Pick<WlBlock, 'client' | 'source' | 'title' | 'calendar' | 'followup'> {
   let rest = header.trim();
+  // 맨 앞 대괄호는 등록한 고객사 이름일 때만 표지다 — `[긴급] …` 같은 글은 사안으로 둔다
+  const tag = leadingTag(rest);
+  if (tag) rest = rest.slice(tag.length);
   let source: WlSource | undefined;
   const m = /^\(([^()]*)\)\s*/.exec(rest);
   if (m && m[1].trim() && m[1].trim() !== '캘린더 일정') {
@@ -128,7 +135,7 @@ export function parseCaseHeader(header: string): Pick<WlBlock, 'source' | 'title
     else followup = true;
     rest = rest.slice(0, f.index);
   }
-  return { source, title: rest.trim(), calendar, followup };
+  return { ...(tag ? { client: tag.client } : {}), source, title: rest.trim(), calendar, followup };
 }
 
 function newBlock(index: number, kind: WlBlock['kind'], line: number, header: string): WlBlock {
