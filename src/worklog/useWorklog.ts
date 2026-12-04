@@ -79,6 +79,8 @@ function writeDrafts(list: Draft[]): boolean {
 /** 작업일지 설정을 받았을 때 — 고객사 설정을 앱 전체(일지 읽기·고객사 표기 규칙)에 넣는다 */
 export function adoptWorklogConfig(c: WorklogConfig | null | undefined): void {
   if (c?.customers) applyCustomerSettings(c.customers);
+  // 없어진 폴더를 가리키던 홈의 이음을 main이 옮겼으면 알린다(그 읽기에 한 번만 온다)
+  if (c?.notice) toast.info(c.notice, { duration: 12000 });
 }
 
 /** 폴더 이름이 바뀌었을 때 — 앱 저장소에서 그 폴더 이름을 쓰는 것(보관본·마지막에 본 일지·주간보고 폴더 설정)을 새 이름으로 */

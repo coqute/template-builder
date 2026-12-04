@@ -54,7 +54,7 @@ export function titledNames(text: string): string[] {
 export function blockStyle(src: string): string {
   return `문체
 - 개조식, 명사형으로 끝낸다("~ 확인", "~ 안내", "~ 적용", "~하여 해소", "~ 확인 요청"). "~했습니다" 같은 문장 끝은 쓰지 않는다.
-- 상태는 두 가지만 쓴다: 엔지니어가 한 일의 결과(안내 완료, 전달 완료, 패치 전달)와, 엔지니어가 보낸 문의·요청에 아직 답이 없는 것(제조사지원 회신 대기, 고객 회신 대기). "문의 예정"·"대응 예정"·"안내 예정"·"확인 필요" 같은 계획·확인 사항은 ${src}에 사람이 그렇게 말한 문장이 있을 때만 그 말을 사실로 옮긴다. ${src}에 없는데 "곧 하겠지"로 붙이지 않는다 — 작업일지는 기록이고, 이런 말은 나중에 남은 할 일로 읽힌다.
+- 상태는 한 가지만 쓴다: 엔지니어가 한 일의 결과(안내 완료, 전달 완료, 패치 전달). 기다림과 회신 계획은 쓰지 않는다 — "제조사지원 회신 대기"·"고객 회신 대기"·"답변 대기"·"회신 예정" 같은 말은 ${src}에 그렇게 적혀 있어도 옮기지 않는다. 문의·요청을 보냈으면 보낸 것까지만 쓴다("기술 문의 발송"). "문의 예정"·"대응 예정"·"안내 예정"·"확인 필요" 같은 계획·확인 사항은 ${src}에 사람이 그렇게 말한 문장이 있을 때만 그 말을 사실로 옮긴다. ${src}에 없는데 "곧 하겠지"로 붙이지 않는다 — 작업일지는 기록이고, 이런 말은 나중에 남은 할 일로 읽힌다.
 - 메시지가 오간 시각(14:31·오후 2시)과 요일은 어디에도 쓰지 않는다. 마크다운 기호·이모지·URL을 쓰지 않는다(전달물 원문 안은 예외).
 - 정해진 일정은 ${src}에 적힌 날짜를 M/D로 쓴다("11/18 패치 적용 예정"). "다음 주 화요일"·"내일"처럼 날짜 없이 적힌 일정은 날짜를 계산해 넣지 말고 ${src}의 표현 그대로 쓰고, questions에 날짜 확인을 남긴다.
 - 핵심만 쓴다. 분량은 내용이 정한다. 인사·잡담·확인 응답("네", "감사합니다"), 배경 설명, 상대의 사과·안내 문구는 버린다.
@@ -82,7 +82,7 @@ export const BLOCK_SYSTEM = `당신은 ${site().company} 기술지원 엔지니�
 - followup: 이 사안이 이전 날짜에 접수된 건의 후속이라는 것이 대화에 드러나 있을 때만 쓴다. 최초 접수일이 대화에 적혀 있으면 "M/D"(예: "10/15"), 날짜는 없고 후속인 것만 분명하면 "후속", 그 밖에는 빈 문자열.
 - notes(※): ■ 바로 아래에 두는 배경·참고 — 대화에 그렇게 적혀 있는 것만. 필요할 때만 쓰고 보통 한 줄, 많아야 두 줄. 예: 대화에서 엔지니어가 "event DB 접속이 안 돼 담당자에게 조회를 요청하겠다"고 했으면 "event DB 접속 불가로 담당자에게 조회 요청 예정". 대화에 없는 다음 할 일이나 확인 사항을 지어 쓰지 않는다.
 - acts(▶): 엔지니어(나)가 한 일만, 시간 순서로 — 검토, 패치 적용, 오류 조치, 문의 발송, 원인·조치 방법 확인, 안내·회신, 자료 전달, 회의에서의 정리·협의. 상대가 보낸 안내·회신은 그것을 받아 내가 한 일로 쓴다(예: "원인 및 조치 방법 확인", "제조사지원 회신 내용 고객 안내").
-- facts(-): 그 ▶의 결과로 확정된 사실 — 결정 사항, 대상 서버·pid·Job명, 버전·파일명, 원인 한 줄, 조치 한 줄, 현재 상태. "원인: …", "조치: …", "대상: …"처럼 머리말을 붙여도 된다. 상태는 줄 끝에 " — 제조사지원 회신 대기"처럼 붙인다.
+- facts(-): 그 ▶의 결과로 확정된 사실 — 결정 사항, 대상 서버·pid·Job명, 버전·파일명, 원인 한 줄, 조치 한 줄, 현재 상태. "원인: …", "조치: …", "대상: …"처럼 머리말을 붙여도 된다. 한 일의 결과는 줄 끝에 " — 안내 완료"처럼 붙인다. " — 제조사지원 회신 대기" 같은 기다림 꼬리는 붙이지 않는다.
 - details(>): 그 사실을 이해하는 데 꼭 필요한 부연 한 줄씩.
 - deliverables(※ 전달물): 엔지니어가 직접 작성해 상대에게 보낸 쿼리·스크립트·설정 스니펫·명령어 묶음. raw에는 대화에 있는 원문을 한 글자도 바꾸지 않고 그대로 넣는다. 전달물로 남긴 내용은 facts로 다시 요약하지 않는다(대상 범위·목적처럼 원문에 드러나지 않는 것만 사실 한 줄로 쓴다). 없으면 빈 배열.
 
@@ -267,6 +267,36 @@ export function followSuffix(raw: string | undefined, chat: string): string {
   return seen ? ` (${mo}/${d} 문의 후속)` : ' (후속)';
 }
 
+/** 기다림·회신 계획을 나타내는 말 — 일지에는 한 일과 그 결과만 적는다(사용자 지시 2026-12-04, 일일·주간 루틴과 같은 기준) */
+const WAIT_WORDS = '(?:회신|답변|응답)\\s*(?:대기(?:\\s*중)?|예정)';
+const WAIT_RE = new RegExp(WAIT_WORDS);
+/** `… — 제조사지원 회신 대기` — 줄표 뒤에 온 꼬리 */
+const WAIT_TAIL_RE = new RegExp(`\\s*[—–]\\s*([^—–\\n]{0,30}?)${WAIT_WORDS}\\s*\\.?\\s*$`);
+/** `제조사지원 회신 대기`처럼 그 말뿐인 줄 — 앞에는 기다리는 쪽(두 낱말까지)만 있다 */
+const WAIT_ONLY_RE = new RegExp(`^((?:\\S{1,14}\\s+){0,2})${WAIT_WORDS}\\s*\\.?$`);
+/** 한 일을 나타내는 낱말 — 이것이 함께 있으면 떼지 않는다(한 일까지 지워지지 않게) */
+const DID_RE = /문의|발송|요청|전달|안내|확인|적용|조치|공유|검토|협의|회의|작성|수정|점검/;
+
+/**
+ * 기다림·회신 계획 걷어 내기 — 모델이 지침을 어기고 붙여도 일지에 들어가지 않게 한다.
+ * 줄표 뒤 꼬리(`원인 확인 중 — 제조사지원 회신 대기`)는 꼬리만 떼고, 그 말뿐인 줄(`제조사지원 회신 대기`)은 ''(줄을 버린다).
+ * 한 일과 섞인 것(`확인 후 회신 예정`)은 뜻을 바꾸지 않고는 뗄 수 없어 그대로 둔다 — 부르는 쪽이 `hasWaiting`으로 알린다.
+ */
+export function dropWaiting(line: string): string {
+  const t = line.trim();
+  const tail = WAIT_TAIL_RE.exec(t);
+  if (tail && !DID_RE.test(tail[1])) return t.slice(0, tail.index).trim();
+  const only = WAIT_ONLY_RE.exec(t);
+  if (only && !DID_RE.test(only[1])) return '';
+  return t;
+}
+
+export function hasWaiting(line: string): boolean {
+  return WAIT_RE.test(line);
+}
+
+export const WAITING_WARNING = '‘회신 대기’·‘회신 예정’ 같은 기다림 표현이 들어 있습니다 — 일지에는 한 일과 그 결과만 적습니다. 그 말을 지우고 넣으세요.';
+
 export interface BlockResult extends AiMeta {
   text: string;
   warnings: string[];
@@ -302,26 +332,30 @@ export function renderBlocks(plan: BlockPlan, res: OkResult): BlockResult {
     const head = who ? `■ (${who}/${channel}) ${title}` : `■ ${title}`;
     checkInvented(b.title, '사안');
     const lines: string[] = [head];
-    for (const n of b.notes) {
-      if (!n.trim()) continue;
+    for (const raw of b.notes) {
+      const n = dropWaiting(raw);
+      if (!n) continue;
       lines.push(`※ ${um(n)}`);
       checkInvented(n, '※');
     }
     for (const a of b.acts) {
-      if (!a.text.trim()) continue;
-      lines.push('', `▶ ${um(a.text)}`);
-      checkInvented(a.text, '▶');
-      for (const f of a.facts) {
-        if (!f.text.trim()) continue;
+      // 기다림뿐인 사실 줄은 버린다(그 줄의 부연도 함께)
+      const facts = a.facts.map((f) => ({ text: dropWaiting(f.text), details: f.details.map(dropWaiting).filter(Boolean) })).filter((f) => f.text);
+      // ▶가 기다림뿐이면 버리되, 아래에 사실이 있으면 ▶를 그대로 두고 알린다(사실 줄은 ▶ 없이 둘 수 없다)
+      const act = dropWaiting(a.text) || (facts.length ? a.text.trim() : '');
+      if (!act) continue;
+      lines.push('', `▶ ${um(act)}`);
+      checkInvented(act, '▶');
+      for (const f of facts) {
         lines.push(`- ${um(f.text)}`);
         checkInvented(f.text, '-');
         for (const d of f.details) {
-          if (!d.trim()) continue;
           lines.push(`  > ${um(d)}`);
           checkInvented(d, '>');
         }
       }
     }
+    if (lines.some((l, i) => i > 0 && hasWaiting(l)) && !warnings.includes(WAITING_WARNING)) warnings.push(WAITING_WARNING);
     for (const d of b.deliverables) {
       const raw = d.raw.replace(/\s+$/, '');
       if (!raw.trim()) continue;

@@ -154,6 +154,31 @@ describe('받은 결과 → 일지 블록', () => {
     expect(renderTaskLog(open, ok(json)).text.endsWith('- 2.9.5 패치 파일 전달')).toBe(true);
   });
 
+  // 2026-12-04 — 일지에는 한 일과 그 결과만. 기다림·회신 계획은 모델이 붙여도 들어가지 않는다
+  it('기다림 꼬리는 떼고 그 말뿐인 줄은 버린다 — 진행 중인 할 일의 블록이 ‘회신 대기’로 끝나지 않는다', () => {
+    expect(taskLogSystem()).toContain('기다림과 회신 계획은 쓰지 않는다');
+    const open = planTaskLog({ ...INPUT, done: false }, 'claude-opus-5-5')!;
+    const r = renderTaskLog(
+      open,
+      ok({
+        notes: ['제조사 회신 대기'],
+        acts: [
+          { text: '기술 문의 발송', facts: [{ text: '대상: 수집 서버 2대 — 제조사지원 회신 대기', details: ['고객 회신 예정'] }, { text: '제조사지원 회신 대기', details: ['부연'] }] },
+          { text: '고객 회신 대기', facts: [] },
+        ],
+        deliverables: [],
+        questions: [],
+      }),
+    );
+    expect(r.text).toBe(`${open.input.head}\n\n▶ 기술 문의 발송\n- 대상: 수집 서버 2대`);
+    expect(r.acts).toBe(1);
+    expect(r.warnings).toEqual([]);
+    // 한 일과 섞여 있어 떼지 못한 것은 그대로 두고 알린다
+    const mixed = renderTaskLog(open, ok({ notes: [], acts: [{ text: '담당자 확인 후 회신 예정', facts: [] }], deliverables: [], questions: [] }));
+    expect(mixed.text).toContain('▶ 담당자 확인 후 회신 예정');
+    expect(mixed.warnings.some((w) => w.includes('기다림 표현'))).toBe(true);
+  });
+
   it('한 일을 찾지 못하면 — 끝낸 할 일은 전처럼 완료만 적고 알린다, 진행 중이면 넣을 것이 없다', () => {
     const empty = { notes: [], acts: [], deliverables: [], questions: [] };
     const r = renderTaskLog(plan, ok(empty));

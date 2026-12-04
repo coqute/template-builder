@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AiCompleteResult } from '../electron/ai-types';
 import { Masker } from '../src/ai/mask';
-import { BLOCK_SCHEMA, BLOCK_SYSTEM, cleanRequester, followSuffix, maskNames, planBlockFromChat, renderBlocks, speakerNames, titledNames } from '../src/ai/worklogAi';
+import { BLOCK_SCHEMA, BLOCK_SYSTEM, cleanRequester, dropWaiting, followSuffix, hasWaiting, maskNames, planBlockFromChat, renderBlocks, speakerNames, titledNames } from '../src/ai/worklogAi';
 import { parseWorklog } from '../src/worklog/format';
 
 type Ok = Extract<AiCompleteResult, { ok: true }>;
@@ -77,16 +77,22 @@ describe('대화 → 블록', () => {
 // v0.13.2 — 요청 내용을 작업일지 루틴 형식(STEP 4·5)과 다시 대조
 describe('대화 → 블록: 요청 내용이 지금 일지 형식과 맞는다', () => {
   it('지침에 루틴의 상태 어휘·URL 금지·회의 모양·수행 불명 처리가 있다', () => {
-    for (const w of ['안내 완료', '전달 완료', '패치 전달', '제조사지원 회신 대기', '고객 회신 대기']) {
+    for (const w of ['안내 완료', '전달 완료', '패치 전달']) {
       expect(BLOCK_SYSTEM).toContain(w);
     }
     // 2026-11-24 — 루틴과 같이, 대화에 없는 계획·확인 사항을 상태로 지어 붙이지 않는다(홈이 남은 할 일로 읽는다)
-    expect(BLOCK_SYSTEM).toContain('상태는 두 가지만 쓴다');
+    // 2026-12-04 — 기다림·회신 계획(회신 대기·회신 예정)도 쓰지 않는다. 상태는 한 일의 결과 하나뿐
+    expect(BLOCK_SYSTEM).toContain('상태는 한 가지만 쓴다');
+    expect(BLOCK_SYSTEM).not.toContain('상태는 두 가지만 쓴다');
+    expect(BLOCK_SYSTEM).toContain('기다림과 회신 계획은 쓰지 않는다');
+    expect(BLOCK_SYSTEM).toContain('보낸 것까지만 쓴다');
+    expect(BLOCK_SYSTEM).not.toContain('아직 답이 없는 것(');
     expect(BLOCK_SYSTEM).toContain('acts와 notes를 비운다');
     expect(BLOCK_SYSTEM).toContain('지어 붙이지 않는다');
     expect(BLOCK_SYSTEM).not.toContain('notes에 상태만 쓴다');
     expect(BLOCK_SYSTEM).not.toContain('패치·설정 안내를 받았을 뿐이면 "현장 적용 여부 확인 필요"');
-    expect(BLOCK_SYSTEM).toContain(' — 제조사지원 회신 대기');
+    expect(BLOCK_SYSTEM).toContain('" — 안내 완료"처럼 붙인다');
+    expect(BLOCK_SYSTEM).toContain('기다림 꼬리는 붙이지 않는다');
     expect(BLOCK_SYSTEM).toMatch(/URL을 쓰지 않는다\(전달물 원문 안은 예외\)/);
     expect(BLOCK_SYSTEM).toContain('⟦URL1⟧은 전달물 원문에만 둔다');
     expect(BLOCK_SYSTEM).toContain('{회의명} 회의');
@@ -176,7 +182,8 @@ describe('대화 → 블록: 요청 내용이 지금 일지 형식과 맞는다'
         '※ 가이드대로 설정 후에도 동일 증상',
         '',
         '▶ 제조사지원 재문의',
-        '- 원인: 확인 중 — 제조사지원 회신 대기',
+        // 모델이 기다림 꼬리를 붙여도 일지에는 들어가지 않는다 (2026-12-04)
+        '- 원인: 확인 중',
         '',
         '▶ 임시 설정 안내',
         '- 대상: 로그 수집 에이전트',
@@ -224,5 +231,48 @@ describe('대화 → 블록: 요청 내용이 지금 일지 형식과 맞는다'
   it('수행 내용이 없으면 ■와 ※만 남는다', () => {
     const r = renderBlocks(plan2, ok({ blocks: [{ requester: P('홍길동'), title: '로그 수집 누락 문의', followup: '후속', notes: ['대응 예정'], acts: [], deliverables: [] }], questions: [] }));
     expect(r.text).toBe('■ (홍길동/메신저) 로그 수집 누락 문의 (후속)\n※ 대응 예정');
+  });
+});
+
+// 2026-12-04 — 사용자 지시: 일지에 '회신 예정'·'제조사지원 회신 대기' 같은 기다림을 적지 않는다(일일·주간 루틴과 같은 기준)
+describe('기다림·회신 계획은 일지에 넣지 않는다', () => {
+  it('줄표 뒤 꼬리는 꼬리만 떼고, 그 말뿐인 줄은 버린다', () => {
+    expect(dropWaiting('원인: 확인 중 — 제조사지원 회신 대기')).toBe('원인: 확인 중');
+    expect(dropWaiting('패치 파일 전달 – 고객 회신 대기 중.')).toBe('패치 파일 전달');
+    expect(dropWaiting('가이드 전달 — 회신 예정')).toBe('가이드 전달');
+    expect(dropWaiting('안내 완료 — 조치 방법 — 제조사 답변 대기')).toBe('안내 완료 — 조치 방법');
+    for (const only of ['제조사지원 회신 대기', '고객 회신 대기', '회신 대기', '제조사 담당자 회신 예정', '⟦P1⟧ 책임 답변 대기 중']) {
+      expect(dropWaiting(only), only).toBe('');
+    }
+  });
+
+  it('한 일과 섞인 것·기다림이 아닌 것은 건드리지 않는다 (뜻이 바뀌지 않게)', () => {
+    for (const keep of ['담당자 확인 후 회신 예정', '기술 문의 발송 후 회신 대기', '원인 확인 — 기술 문의 발송 후 회신 대기', '제조사지원 회신 내용 고객 안내', '회신 대기 건 3개 재확인', '11/18 패치 적용 예정', '안내 완료']) {
+      expect(dropWaiting(keep), keep).toBe(keep);
+    }
+    expect(hasWaiting('담당자 확인 후 회신 예정')).toBe(true);
+    expect(hasWaiting('제조사지원 회신 내용 고객 안내')).toBe(false);
+    expect(hasWaiting('11/18 패치 적용 예정')).toBe(false);
+  });
+
+  it('블록으로 만들 때 — 꼬리·그 말뿐인 ※·사실·부연·▶가 빠지고, 떼지 못한 것은 알린다', () => {
+    const plan = planBlockFromChat({ chat: '[홍길동] [오후 2:31] 수집이 안 됩니다\n[박민수] [오후 2:50] 제조사지원에 문의했습니다', channel: '메신저', requester: '홍길동', myName: '박민수', date: '2026-12-04', knownNames: [] }, 'claude-opus-5-5')!;
+    const block = (acts: unknown[], notes: string[] = []) => renderBlocks(plan, ok({ blocks: [{ requester: '', title: '수집 누락 문의', followup: '', notes, acts, deliverables: [] }], questions: [] }));
+    const r = block(
+      [
+        { text: '기술 문의 발송 — 제조사지원 회신 대기', facts: [{ text: '대상: 수집 서버 — 고객 회신 대기', details: ['회신 예정', '로그 첨부'] }, { text: '제조사지원 회신 대기', details: ['버려지는 부연'] }] },
+        { text: '제조사지원 회신 대기', facts: [] },
+      ],
+      ['고객 회신 대기', '가이드대로 설정 후에도 동일 증상'],
+    );
+    expect(r.text).toBe(['■ (홍길동/메신저) 수집 누락 문의', '※ 가이드대로 설정 후에도 동일 증상', '', '▶ 기술 문의 발송', '- 대상: 수집 서버', '  > 로그 첨부'].join('\n'));
+    expect(r.warnings).toEqual([]);
+    expect(parseWorklog(r.text).blocks[0].acts).toHaveLength(1);
+    // ▶가 기다림뿐인데 아래에 사실이 있으면 ▶를 두고 알린다 — 사실 줄을 ▶ 없이 두지 않는다
+    const kept = block([{ text: '제조사지원 회신 대기', facts: [{ text: '문의 번호 전달', details: [] }] }]);
+    expect(kept.text).toContain('▶ 제조사지원 회신 대기\n- 문의 번호 전달');
+    expect(kept.warnings.filter((w) => w.includes('기다림 표현'))).toHaveLength(1);
+    const mixed = block([{ text: '담당자 확인 후 회신 예정', facts: [] }]);
+    expect(mixed.warnings.filter((w) => w.includes('기다림 표현'))).toHaveLength(1);
   });
 });

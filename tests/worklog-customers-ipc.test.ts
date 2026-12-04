@@ -5,7 +5,7 @@
  * 값은 모두 합성 값이다.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { WorklogConfig, WorklogCustomersResult, WorklogFolderRenameResult } from '../electron/worklog-types';
@@ -19,7 +19,7 @@ vi.mock('electron', () => ({
   shell: {},
 }));
 
-import { applyToStore, readAppInfo, readStore, writeAppInfo } from '../electron/planner-store';
+import { applyToStore, readAppInfo, readLog, readStore, writeAppInfo } from '../electron/planner-store';
 import { registerWorklogIpc } from '../electron/worklog';
 import { applyCustomerSettings, folderDefaultClient } from '../src/worklog/customers';
 
@@ -147,6 +147,17 @@ describe('일지 폴더 이름 바꾸기', () => {
     expect((await readAppInfo(dir)).customerFolder).toBe(OLD);
   });
 
+  it('홈 저장소를 읽지 못하면 폴더 이름을 바꾸지 않는다 — "가리키는 것이 없다"로 보고 지나가지 않는다', async () => {
+    await call('worklog:config');
+    // 저장 파일 자리에 폴더가 있으면 읽기가 오류로 끝난다(잠김·권한 오류와 같은 갈래)
+    await mkdir(path.join(dir, 'planner.json'), { recursive: true });
+    const r = await call<WorklogFolderRenameResult>('worklog:rename-folder', { from: OLD, to: NEW });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toContain('폴더 이름을 바꾸지 않았습니다');
+    expect((await readdir(root)).sort()).toEqual([OLD, ETC].sort());
+    expect((await readAppInfo(dir)).customerFolder).toBe(OLD);
+  });
+
   it('같은 이름이 있거나 쓸 수 없는 이름이면 아무것도 바꾸지 않는다', async () => {
     await call('worklog:config');
     for (const to of [ETC, '주간보고서', 'a/b', '']) {
@@ -156,5 +167,85 @@ describe('일지 폴더 이름 바꾸기', () => {
     expect(await call<WorklogFolderRenameResult>('worklog:rename-folder', { from: '../밖', to: NEW })).toEqual({ ok: false, error: '허용되지 않는 폴더입니다.' });
     expect((await readdir(root)).sort()).toEqual([OLD, ETC].sort());
     expect((await readAppInfo(dir)).customerFolder).toBe(OLD);
+  });
+});
+
+describe('없어진 폴더를 가리키는 홈의 이음 바로잡기 (v0.30.1)', () => {
+  const anchor = (folder: string, name: string) => ({ folder, name, date: name.slice(1, 11), caseKey: '접속오류문의', nth: 0, line: 3, title: '접속 오류 문의', source: '홍길동/메신저' });
+  const A = '[2026-12-01] 접속 오류 문의.txt';
+  const B = '[2026-12-02] 정기 점검.txt';
+  const E = '[2026-12-01] 사내 자료.txt';
+  const foldersOf = async () => {
+    const s = await readStore(dir);
+    return s.ok ? [...s.state.tasks.map((t) => (t.origin.kind === 'worklog' ? t.origin.anchor.folder : '')), ...s.state.links.map((l) => l.anchor.folder)] : [];
+  };
+  const revOf = async () => {
+    const s = await readStore(dir);
+    return s.ok ? s.state.rev : -1;
+  };
+  const seed = async () => {
+    await call('worklog:config');
+    await applyToStore(dir, { type: 'task.add', draft: { title: '접속 오류 문의', origin: { kind: 'worklog', anchor: anchor(OLD, A) } } }, 'app');
+    await applyToStore(dir, { type: 'task.add', draft: { title: '정기 점검', origin: { kind: 'worklog', anchor: anchor(OLD, B) } } }, 'app');
+    await applyToStore(dir, { type: 'task.add', draft: { title: '사내 자료', origin: { kind: 'worklog', anchor: anchor(ETC, E) } } }, 'app');
+    await applyToStore(dir, { type: 'link.set', link: { calendarId: 'primary', eventId: 'evt-1', anchor: anchor(OLD, A) } }, 'app');
+  };
+
+  it('앱 밖에서 폴더 이름을 바꿨어도 설정을 읽을 때 할 일·일정 이음이 따라간다 — 바뀐 기록에 남는다', async () => {
+    await seed();
+    await rename(path.join(root, OLD), path.join(root, NEW));
+    const c = await call<WorklogConfig>('worklog:config');
+    expect(c.customers?.folder).toBe(NEW);
+    expect(c.notice).toContain(`'${OLD}'`);
+    expect(c.notice).toContain(`'${NEW}'`);
+    expect(c.notice).toContain('3건');
+    expect(await foldersOf()).toEqual([NEW, NEW, ETC, NEW]);
+    const log = await readLog(dir, 1);
+    expect(log[0]).toMatchObject({ op: 'worklog.folder', by: 'app', after: { from: OLD, to: NEW } });
+    // 다시 읽으면 더 옮길 것이 없다 — 안내도 저장도 없다
+    const rev = await revOf();
+    const again = await call<WorklogConfig>('worklog:config');
+    expect(again.notice).toBeUndefined();
+    expect(await revOf()).toBe(rev);
+  });
+
+  it('가리키는 폴더가 그대로 있으면 건드리지 않는다', async () => {
+    await seed();
+    const rev = await revOf();
+    const c = await call<WorklogConfig>('worklog:config');
+    expect(c.notice).toBeUndefined();
+    expect(await revOf()).toBe(rev);
+    expect(await foldersOf()).toEqual([OLD, OLD, ETC, OLD]);
+  });
+
+  it('그 일지 파일이 어느 폴더에도 없으면 옮기지 않는다', async () => {
+    await seed();
+    await rm(path.join(root, OLD), { recursive: true, force: true });
+    const rev = await revOf();
+    const c = await call<WorklogConfig>('worklog:config');
+    expect(c.notice).toBeUndefined();
+    expect(await revOf()).toBe(rev);
+    expect(await foldersOf()).toEqual([OLD, OLD, ETC, OLD]);
+  });
+
+  it('파일이 두 폴더에 갈라져 있어 어느 폴더인지 가를 수 없으면 옮기지 않는다', async () => {
+    await seed();
+    await mkdir(path.join(root, '새 폴더'), { recursive: true });
+    await rename(path.join(root, OLD, A), path.join(root, '새 폴더', A));
+    await rename(path.join(root, OLD, B), path.join(root, ETC, B));
+    await rm(path.join(root, OLD), { recursive: true, force: true });
+    const rev = await revOf();
+    const c = await call<WorklogConfig>('worklog:config');
+    expect(c.notice).toBeUndefined();
+    expect(await revOf()).toBe(rev);
+  });
+
+  it('같은 이름의 파일이 다른 폴더에도 있어도, 한 폴더가 전부 갖고 있으면 그 폴더로 옮긴다', async () => {
+    await seed();
+    await rename(path.join(root, OLD), path.join(root, NEW));
+    await writeFile(path.join(root, ETC, A), '[2026-12-01] 접속 오류 문의\n\n■ 다른 글\n');
+    const c = await call<WorklogConfig>('worklog:config');
+    expect(c.notice).toContain(`'${NEW}'`);
+    expect(await foldersOf()).toEqual([NEW, NEW, ETC, NEW]);
   });
 });
