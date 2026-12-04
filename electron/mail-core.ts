@@ -4,6 +4,7 @@
  *
  * - 두 단계로 읽는다: ① 사람·날짜로 찾아 **제목·보낸 사람·날짜만**(format=metadata) ② 사용자가 고른 스레드만 본문(format=full).
  *   찾은 메일을 모두 읽지 않는다 — 호출 수와 읽는 내용을 줄인다.
+ *   ①의 스레드 머리글은 요청 하나에 실어 받는다(Gmail의 묶음 요청) — 스레드마다 따로 부르지 않는다.
  * - 본문 뽑기와 인용 걷어내기는 메일을 읽는 도구의 Gmail 읽기와 같은 규칙이다: text/plain 우선, 없으면 HTML에서 태그를 걷고,
  *   인용된 이전 회신(머리글 블록·`>` 묶음·"… 님이 작성:" 아래)은 버린다. 전달(FW) 메일의 본문은 지킨다.
  * - 본문은 메일을 거르는 도구(sanitizer — mail-sanitize.ts)를 거친 것만 돌려준다. 거르지 못하면 읽지 않은 것으로 한다.
@@ -18,6 +19,10 @@ import { FetchNetworkError, session, type CalendarDeps, type Send } from './cale
 export type MailDeps = CalendarDeps;
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+/** 묶음 요청(batch)을 받는 주소 — 호출 여럿을 multipart 본문 하나에 실어 보낸다 */
+const BATCH_URL = 'https://gmail.googleapis.com/batch/gmail/v1';
+/** 스레드에서 받는 것 — 머리글 다섯 가지뿐(본문은 받지 않는다) */
+const META_QUERY = 'format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Date';
 const SCOPE_PREFIX = 'https://www.googleapis.com/auth/';
 const READ_SCOPES = new Set(['gmail.readonly', 'gmail.modify', 'https://mail.google.com/']);
 
@@ -29,7 +34,10 @@ const WHO_MAX = 3;
 export const THREAD_MAX_MESSAGES = 12;
 /** 메일 하나에서 받는 본문 길이 */
 export const MESSAGE_MAX_CHARS = 6000;
+/** 하나씩 부를 때(묶음 요청을 쓰지 못했거나 일부만 다시 부를 때) 한꺼번에 부르는 수 */
 const PARALLEL = 4;
+/** 한도에 걸린 스레드를 다시 부르기 전에 쉬는 시간 */
+const RETRY_WAIT_MS = 300;
 
 /** 토큰의 범위 문자열로 메일을 읽을 수 있는지 — 범위 이름을 통째로 견준다. 범위 정보가 없으면 시도한다(REST가 알려 준다) */
 export function canReadMail(scope?: string): boolean {
@@ -157,6 +165,7 @@ export type MailSearchCore = { ok: true; threads: MailThreadInfo[]; query: strin
 /**
  * 조건에 맞는 스레드를 최근 것부터 — 스레드마다 제목·보낸 사람·날짜·메일 수만 받는다(본문은 받지 않는다).
  * 읽지 못한 스레드(그 사이 지워짐 등)는 빼고 나머지를 돌려준다.
+ * 호출은 둘이다: 스레드 목록 → 그 스레드들의 머리글을 묶음 요청 하나로(전에는 스레드마다 한 번씩, 4개씩 불렀다).
  */
 export async function searchThreads(deps: MailDeps, req: MailSearchRequest): Promise<MailSearchCore> {
   const query = mailQuery(req);
@@ -167,16 +176,24 @@ export async function searchThreads(deps: MailDeps, req: MailSearchRequest): Pro
     if (!list.ok) return failure(list);
     const json = await readJson(list);
     const ids = (Array.isArray(json.threads) ? (json.threads as Array<{ id?: unknown }>) : []).map((t) => t.id).filter((id): id is string => typeof id === 'string' && !!id);
-    const infos = await mapLimit(ids, PARALLEL, (id) => threadInfo(send, id));
+    const infos = await threadInfos(send, ids);
     const threads = infos.filter((t): t is MailThreadInfo & { at: number } => t !== null).sort((a, b) => b.at - a.at);
     return { ok: true, threads: threads.map(({ at: _at, ...t }) => t), query, more: typeof json.nextPageToken === 'string' && !!json.nextPageToken };
   });
 }
 
-async function threadInfo(send: Send, id: string): Promise<(MailThreadInfo & { at: number }) | null> {
-  const res = await send('GET', `${API}/threads/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Date`);
+type ThreadRow = MailThreadInfo & { at: number };
+
+/** 스레드 하나를 따로 부른다 — 묶음 요청을 쓰지 못했을 때와 일부만 다시 부를 때 */
+async function threadInfo(send: Send, id: string): Promise<ThreadRow | null> {
+  const res = await send('GET', `${API}/threads/${encodeURIComponent(id)}?${META_QUERY}`);
   if (!res.ok) return null;
-  const messages = ((await readJson(res)).messages ?? []) as GMessage[];
+  return toThreadRow(id, await readJson(res));
+}
+
+/** 스레드 응답(메일마다 머리글) → 목록의 한 줄. 메일이 없으면 null */
+function toThreadRow(id: string, json: Record<string, unknown>): ThreadRow | null {
+  const messages = (json.messages ?? []) as GMessage[];
   if (!Array.isArray(messages) || messages.length === 0) return null;
   const first = messages[0];
   const last = messages[messages.length - 1];
@@ -198,6 +215,91 @@ async function threadInfo(send: Send, id: string): Promise<(MailThreadInfo & { a
     mine: messages.some(isMine),
     at: Number(last.internalDate) || 0,
   };
+}
+
+/** 묶음 응답의 한 부분 — 그 호출의 상태 코드와 본문 */
+export interface BatchPart {
+  status: number;
+  json: Record<string, unknown>;
+}
+
+const BLANK_LINE = /\r?\n\r?\n/;
+
+/**
+ * 묶음 요청의 응답(multipart/mixed)을 부분으로 나눈다 — 요청 때 붙인 번호(`Content-ID: <tN>` → 응답의 `<response-tN>`)로 찾는다.
+ * 응답의 순서에 기대지 않는다(서버는 호출을 아무 순서로나 처리할 수 있다). 모양이 다른 부분은 없는 것으로 둔다 — 부르는 쪽이 따로 다시 부른다.
+ */
+export function parseBatch(contentType: string, text: string): Map<number, BatchPart> {
+  const out = new Map<number, BatchPart>();
+  const boundary = /boundary=("?)([^";\s]+)\1/i.exec(contentType)?.[2];
+  if (!boundary) return out;
+  for (const chunk of text.split(`--${boundary}`).slice(1)) {
+    if (chunk.startsWith('--')) break; // 끝 표시
+    const part = chunk.replace(/^\r?\n/, '');
+    const cut = part.search(BLANK_LINE);
+    if (cut < 0) continue;
+    const n = /^content-id:\s*<response-t(\d+)>/im.exec(part.slice(0, cut));
+    const inner = part.slice(cut).replace(BLANK_LINE, '');
+    const status = /^HTTP\/\d(?:\.\d)?\s+(\d{3})/.exec(inner);
+    if (!n || !status) continue;
+    const bodyAt = inner.search(BLANK_LINE);
+    let json: Record<string, unknown> = {};
+    if (bodyAt >= 0) {
+      try {
+        const v = JSON.parse(inner.slice(bodyAt).trim()) as unknown;
+        if (v && typeof v === 'object') json = v as Record<string, unknown>;
+      } catch {
+        // 본문이 JSON이 아니다 — 상태 코드만 쓴다
+      }
+    }
+    out.set(Number(n[1]), { status: Number(status[1]), json });
+  }
+  return out;
+}
+
+/** 스레드들의 머리글을 묶음 요청 하나로. 요청 자체가 거절되면 null — 부르는 쪽이 하나씩 부른다 */
+async function batchThreads(send: Send, ids: string[]): Promise<Map<number, BatchPart> | null> {
+  const boundary = `tb_batch_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const base = new URL(API).pathname;
+  const text =
+    ids.map((id, i) => `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <t${i}>\r\n\r\nGET ${base}/threads/${encodeURIComponent(id)}?${META_QUERY}\r\n\r\n`).join('') +
+    `--${boundary}--\r\n`;
+  const res = await send('POST', BATCH_URL, undefined, { contentType: `multipart/mixed; boundary=${boundary}`, text });
+  if (!res.ok) return null;
+  return parseBatch(res.headers.get('content-type') ?? '', await res.text());
+}
+
+/** 한도에 걸린 부분인가 — Gmail은 429뿐 아니라 403(rateLimitExceeded)으로도 알린다 */
+function rateLimited(part: BatchPart): boolean {
+  return part.status === 429 || (part.status === 403 && /rateLimitExceeded/i.test(JSON.stringify(part.json)));
+}
+
+/**
+ * 스레드들의 머리글 — 묶음 요청 하나로 받고, 그 가운데 한도(429)·서버 오류(5xx)에 걸렸거나 응답에 빠진 것만 따로 한 번 다시 부른다.
+ * 전에는 스레드마다 한 번씩(4개씩) 불렀고, 받지 못한 스레드는 까닭을 가리지 않고 말없이 빠졌다
+ * (실측: 스레드 20개 1.8~2.0초 → 0.7~0.95초. 20개를 따로 한꺼번에 부르면 가끔 한 건이 2초쯤 멈춘다).
+ * 그 사이 지워진 스레드(404)는 뺀다. 묶음 요청을 쓰지 못하면 전처럼 하나씩 부른다.
+ */
+async function threadInfos(send: Send, ids: string[]): Promise<Array<ThreadRow | null>> {
+  if (ids.length === 0) return [];
+  const parts = ids.length > 1 ? await batchThreads(send, ids) : null;
+  if (!parts) return mapLimit(ids, PARALLEL, (id) => threadInfo(send, id));
+  const out = ids.map((id, i) => {
+    const part = parts.get(i);
+    return part && part.status === 200 ? toThreadRow(id, part.json) : null;
+  });
+  const again = ids.map((_, i) => i).filter((i) => {
+    const part = parts.get(i);
+    return !part || part.status >= 500 || rateLimited(part);
+  });
+  if (again.length > 0) {
+    if (again.some((i) => parts.get(i) && rateLimited(parts.get(i) as BatchPart))) await new Promise((r) => setTimeout(r, RETRY_WAIT_MS));
+    const got = await mapLimit(again, PARALLEL, (i) => threadInfo(send, ids[i]));
+    again.forEach((i, k) => {
+      out[i] = got[k];
+    });
+  }
+  return out;
 }
 
 // ── ② 고른 스레드 읽기 ──────────────────────────────────────────────────────

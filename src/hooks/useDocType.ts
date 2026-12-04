@@ -1,25 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { safeSetItem } from '../lib/storage';
+import { DOC_TYPE_KEY as KEY, HOME_ID, loadStartMode } from '../lib/startMode';
+
+// 시작 화면 설정은 lib/startMode.ts에 있다(창이 뜨기 전의 preload도 같은 값을 읽는다) — 여기서는 그대로 내보낸다
+export { HOME_ID, loadStartMode, saveStartMode, type StartMode } from '../lib/startMode';
 
 /** 문서 타입 id — doctypes 레지스트리의 모듈 id (플러그인 개방형이라 string) */
 export type DocType = string;
-
-const KEY = 'tb:doc-type';
-/** 시작 화면 — 'home'(기본: 켤 때 늘 홈) · 'last'(마지막으로 보던 화면) */
-const START_KEY = 'tb:start:v1';
-/** 홈 화면의 id — 탭 줄에는 없고 로고가 이 화면으로 간다 */
-export const HOME_ID = 'home';
-
-export type StartMode = 'home' | 'last';
-
-export function loadStartMode(): StartMode {
-  if (typeof localStorage === 'undefined') return 'home';
-  return localStorage.getItem(START_KEY) === 'last' ? 'last' : 'home';
-}
-
-export function saveStartMode(mode: StartMode): void {
-  safeSetItem(START_KEY, mode);
-}
 
 export function useDocType(validIds: readonly string[]): {
   docType: DocType;

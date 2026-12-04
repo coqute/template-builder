@@ -40,6 +40,7 @@ import type {
   MailStatus,
   MailThreadResult,
 } from '../src/planner/types';
+import { startsAtHome } from '../src/lib/startMode';
 
 type SaveKind = 'md' | 'html' | 'json';
 
@@ -187,5 +188,14 @@ const api = {
 };
 
 contextBridge.exposeInMainWorld('reportApi', api);
+
+// 켤 때 미리 읽기 — 이번 실행이 홈으로 열리면, 화면 코드가 뜨기 전에(여기가 가장 이른 때다) main에 알린다.
+// main은 그때 달력·Notion을 읽기 시작해 기억해 두고, 홈의 첫 요청은 그것을 받는다(electron/planner.ts).
+// "마지막으로 보던 화면"으로 여는 설정이고 그 화면이 홈이 아니면 알리지 않는다 — 쓰지 않을 것을 읽지 않는다.
+try {
+  if (startsAtHome((key) => window.localStorage.getItem(key))) ipcRenderer.send('planner:warm');
+} catch {
+  // 저장된 설정을 읽지 못하면 미리 읽지 않는다 — 화면이 평소대로 읽는다
+}
 
 export type ReportApi = typeof api;

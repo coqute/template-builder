@@ -14,7 +14,7 @@ import { lineStatus } from '../planner/status';
 import type { MailMessage } from '../planner/types';
 import { Masker, tokensOf } from './mask';
 import { aiMeta, inventedIn, type AiMeta, type OkResult } from './result';
-import { blockStyle, cleanRequester, dropWaiting, hasWaiting, maskNames, titledNames, WAITING_WARNING } from './worklogAi';
+import { blockStyle, cleanRequester, dropWaiting, hasWaiting, maskNames, plainEnding, titledNames, WAITING_WARNING } from './worklogAi';
 
 /** 거르는 도구가 남기는 표식 — 일지에 쓰지 않는다 */
 export const SANITIZED_MARK_RE = /\[(?:IP주소|IPv6|MAC주소|사용자|전화번호|호스트명|호스트|내부URL|프로젝트코드|라이선스키|UUID|MASKED|API키|ARN|접속문자열|주민번호|사업자번호|개인키블록)\]/;
@@ -40,7 +40,7 @@ export function taskLogSystem(company = site().company): string {
 
 칸의 뜻
 - acts(▶): 이전 기록 뒤에 엔지니어(나)가 한 일만, 시간 순서로. 메모에 적힌 일을 중심으로 쓰고, 메일에서 [나]가 보낸 문의·회신·안내·자료 전달은 한 일로 쓴다. [상대]가 보낸 메일은 그것을 받아 내가 한 일로 쓴다(예: "제조사지원 회신 내용 확인", "원인 및 조치 방법 고객 안내").
-- facts(-): 그 ▶의 결과로 확정된 사실 — 원인 한 줄, 조치 한 줄, 대상·버전·파일명·설정값, 결정 사항, 현재 상태. 메모의 줄임말은 메일·이전 기록에 적힌 정확한 이름·버전·수치로 풀어 쓴다. 상태는 줄 끝에 " — 안내 완료"처럼 붙인다.
+- facts(-): 그 ▶의 결과로 확정된 사실 — 원인 한 줄, 조치 한 줄, 대상·버전·파일명·설정값, 결정 사항, 현재 상태. 메모의 줄임말은 메일·이전 기록에 적힌 정확한 이름·버전·수치로 풀어 쓴다. 줄 끝에 " — 안내 완료" 같은 상태 꼬리를 붙이지 않는다 — 이전 기록에 그런 꼬리가 있어도 따라 쓰지 않는다.
 - details(>): 그 사실을 이해하는 데 꼭 필요한 부연 한 줄씩.
 - notes(※): 머리줄 바로 아래에 두는 배경·참고 — 메모·메일에 그렇게 적혀 있는 것만. 필요할 때만, 많아야 두 줄.
 - deliverables(※ 전달물): 엔지니어가 직접 작성해 상대에게 보낸 쿼리·스크립트·설정 스니펫·명령어 묶음. raw에는 메모나 [나]의 메일에 있는 원문을 한 글자도 바꾸지 않고 그대로 넣는다. 없으면 빈 배열.
@@ -51,7 +51,7 @@ export function taskLogSystem(company = site().company): string {
 - 메모에는 있는데 메일·이전 기록에 없는 일은 메모 그대로 쓴다. 엔지니어가 직접 적은 것이므로 사실로 본다.
 - 메모와 메일이 어긋나면(메모는 "적용 완료"인데 메일은 "적용 예정") 지어 맞추지 말고 메모대로 쓰고, 어긋난 점을 questions에 쓴다.
 - 메일이 이 할 일과 다른 사안으로 보이면 메일의 내용을 쓰지 말고 questions에 그렇게 쓴다.
-- 상태가 "끝냄"이면 마지막 ▶ 묶음의 끝 사실에 결과를 드러내는 상태를 붙인다(" — 안내 완료", " — 적용 완료", " — 해소"). 메모·메일로 무엇이 끝났는지 알 수 없으면 붙이지 않는다.
+- 상태가 "끝냄"이면 마지막 ▶ 묶음의 끝 줄을 무엇으로 끝났는지 드러나는 낱말로 끝낸다 — 알린 것이면 "… 안내"·"… 전달"·"… 회신", 작업이면 "… 적용 완료"·"… 해소". 메모·메일로 무엇이 끝났는지 알 수 없으면 지어 쓰지 않는다.
 - 메모가 비어 있고 메일·이전 기록으로도 이번에 한 일을 알 수 없으면 acts를 비운다.
 
 ${blockStyle('메모·메일')}
@@ -284,8 +284,9 @@ export function renderTaskLog(plan: TaskLogPlan, res: OkResult): TaskLogResult {
   let closed = false;
   for (const a of res.json.acts) {
     // 기다림·회신 계획은 일지에 적지 않는다 — 꼬리는 떼고, 그 말뿐인 줄은 버린다(대화 → 블록과 같은 처리)
-    const facts = (a.facts ?? []).map((f) => ({ text: dropWaiting(f.text), details: (f.details ?? []).map(dropWaiting).filter(Boolean) })).filter((f) => f.text);
-    const act = dropWaiting(a.text) || (facts.length ? a.text.trim() : '');
+    const facts = (a.facts ?? []).map((f) => ({ text: plainEnding(dropWaiting(f.text)), details: (f.details ?? []).map(dropWaiting).filter(Boolean) })).filter((f) => f.text);
+    // 끝맺음은 한 모양으로 — 줄표 꼬리와 알리는 일의 '완료'를 떼고 넣는다(이전 기록의 옛 표기를 모델이 따라 쓰는 일이 있다)
+    const act = plainEnding(dropWaiting(a.text) || (facts.length ? a.text.trim() : ''));
     if (!act) continue;
     acts++;
     lines.push('', `▶ ${um(act)}`);

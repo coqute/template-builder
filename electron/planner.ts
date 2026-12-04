@@ -4,14 +4,40 @@
  *
  * - renderer가 저장소를 고치는 길은 `planner:apply`(동작 하나)뿐이다. 경로를 받지 않으므로 밖으로 나갈 길이 없다.
  * - 바깥에서 파일이 바뀌었는지는 renderer가 `planner:stat`으로 파일 시각을 보고 안다.
+ * - 켤 때 미리 읽기(`planner:warm`): 홈으로 여는 실행이면 preload가 창이 뜨기 전에 알린다. 그때 달력·Notion을 읽기 시작해
+ *   main의 5분 기억에 채워 둔다 — 화면이 뜨는 동안(실측 약 0.8초) 읽어 두면 홈이 처음 요청할 때 기다릴 것이 거의 없다.
  */
 import { ipcMain, shell } from 'electron';
 import { errMsg } from './util';
 import { promises as fs } from 'node:fs';
 import { applyToStore, plannerDir, readLog, readStore, statStore } from './planner-store';
+import { warmCalendar } from './calendar';
+import { warmNotion } from './notion';
+import { todayIso } from '../src/planner/dates';
 import type { PlannerLogResult, PlannerOp, PlannerResult, PlannerStatResult } from '../src/planner/types';
 
+/** 미리 읽기는 실행마다 한 번 — 창을 다시 읽어도(새로 고침) 또 부르지 않는다 */
+let warmed = false;
+
+/** 홈이 읽을 것을 설정대로 미리 읽는다. 무엇을 읽을지는 화면과 같은 함수가 정한다(src/planner/remote.ts) */
+async function warmRemote(): Promise<void> {
+  try {
+    const store = await readStore(plannerDir());
+    if (!store.ok) return;
+    const day = todayIso();
+    await Promise.all([warmCalendar(store.state.settings, day), warmNotion(store.state.settings, day)]);
+  } catch {
+    // 미리 읽지 못해도 화면이 평소대로 읽는다
+  }
+}
+
 export function registerPlannerIpc(): void {
+  ipcMain.on('planner:warm', () => {
+    if (warmed) return;
+    warmed = true;
+    void warmRemote();
+  });
+
   ipcMain.handle('planner:get', (): Promise<PlannerResult> => readStore(plannerDir()));
 
   ipcMain.handle('planner:apply', (_evt, op: PlannerOp): Promise<PlannerResult> => applyToStore(plannerDir(), op, 'app'));
