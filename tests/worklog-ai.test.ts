@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AiCompleteResult } from '../electron/ai-types';
 import { Masker } from '../src/ai/mask';
-import { BLOCK_SCHEMA, BLOCK_SYSTEM, cleanRequester, dropWaiting, followSuffix, hasWaiting, maskNames, planBlockFromChat, renderBlocks, speakerNames, titledNames } from '../src/ai/worklogAi';
+import { BLOCK_SCHEMA, BLOCK_SYSTEM, cleanRequester, dropWaiting, followSuffix, hasWaiting, maskNames, planBlockFromChat, plainEnding, renderBlocks, speakerNames, titledNames } from '../src/ai/worklogAi';
 import { parseWorklog } from '../src/worklog/format';
 
 type Ok = Extract<AiCompleteResult, { ok: true }>;
@@ -77,12 +77,23 @@ describe('대화 → 블록', () => {
 // v0.13.2 — 요청 내용을 작업일지 루틴 형식(STEP 4·5)과 다시 대조
 describe('대화 → 블록: 요청 내용이 지금 일지 형식과 맞는다', () => {
   it('지침에 루틴의 상태 어휘·URL 금지·회의 모양·수행 불명 처리가 있다', () => {
-    for (const w of ['안내 완료', '전달 완료', '패치 전달']) {
+    // 2026-12-04 — 끝맺음은 팀 기준 보고서를 따른다: 알린 일은 그 낱말로 끝내고(… 안내·… 전달), 알리는 일에 '완료'를 붙이거나 줄표 꼬리를 달지 않는다
+    expect(BLOCK_SYSTEM).toContain('한 일 줄은 한 일을 가리키는 낱말로 끝낸다');
+    for (const w of ['"… 안내"·"… 전달"·"… 회신"·"… 공유"', '"… 요청"·"… 확인 요청"', '"… 적용 완료"·"… 패치 완료"']) {
       expect(BLOCK_SYSTEM).toContain(w);
     }
+    expect(BLOCK_SYSTEM).toContain('알리는 일에 "완료"를 붙이지 않는다');
+    expect(BLOCK_SYSTEM).toContain('상태 꼬리를 달지 않는다');
+    expect(BLOCK_SYSTEM).toContain('"문의 발송"이라고 쓰지 않는다');
+    expect(BLOCK_SYSTEM).toContain('"제조사지원 리마인드"로 쓴다');
+    expect(BLOCK_SYSTEM).toContain('"전달"로 끝낸다');
+    // 전의 상태 어휘(안내 완료·전달 완료·패치 전달)를 쓰라는 말과 꼬리를 붙이라는 말이 남아 있지 않다
+    expect(BLOCK_SYSTEM).not.toContain('상태는 한 가지만 쓴다');
+    expect(BLOCK_SYSTEM).not.toContain('안내 완료, 전달 완료, 패치 전달');
+    expect(BLOCK_SYSTEM).not.toContain('처럼 붙인다');
+    expect(BLOCK_SYSTEM).not.toContain('문의 발송, 원인');
     // 2026-11-24 — 루틴과 같이, 대화에 없는 계획·확인 사항을 상태로 지어 붙이지 않는다(홈이 남은 할 일로 읽는다)
-    // 2026-12-04 — 기다림·회신 계획(회신 대기·회신 예정)도 쓰지 않는다. 상태는 한 일의 결과 하나뿐
-    expect(BLOCK_SYSTEM).toContain('상태는 한 가지만 쓴다');
+    // 2026-12-04 — 기다림·회신 계획(회신 대기·회신 예정)도 쓰지 않는다
     expect(BLOCK_SYSTEM).not.toContain('상태는 두 가지만 쓴다');
     expect(BLOCK_SYSTEM).toContain('기다림과 회신 계획은 쓰지 않는다');
     expect(BLOCK_SYSTEM).toContain('보낸 것까지만 쓴다');
@@ -91,13 +102,19 @@ describe('대화 → 블록: 요청 내용이 지금 일지 형식과 맞는다'
     expect(BLOCK_SYSTEM).toContain('지어 붙이지 않는다');
     expect(BLOCK_SYSTEM).not.toContain('notes에 상태만 쓴다');
     expect(BLOCK_SYSTEM).not.toContain('패치·설정 안내를 받았을 뿐이면 "현장 적용 여부 확인 필요"');
-    expect(BLOCK_SYSTEM).toContain('" — 안내 완료"처럼 붙인다');
-    expect(BLOCK_SYSTEM).toContain('기다림 꼬리는 붙이지 않는다');
+    expect(BLOCK_SYSTEM).toContain('" — 안내 완료"·" — 제조사지원 회신 대기" 같은 꼬리를 붙이지 않는다');
     expect(BLOCK_SYSTEM).toMatch(/URL을 쓰지 않는다\(전달물 원문 안은 예외\)/);
     expect(BLOCK_SYSTEM).toContain('⟦URL1⟧은 전달물 원문에만 둔다');
     expect(BLOCK_SYSTEM).toContain('{회의명} 회의');
     expect(BLOCK_SYSTEM).toContain('전달물로 남긴 내용은 facts로 다시 요약하지 않는다');
     expect(BLOCK_SYSTEM).toContain('원인 한 줄과 조치 한 줄');
+    // v0.30.2 — 루틴의 "받기만 하고 내가 한 일이 없는 사안은 ■ 한 줄만"을 대화에도: 받은 안내에 "확인했습니다"라고 답한 것은 한 일이 아니다
+    expect(BLOCK_SYSTEM).toContain('받기만 한 것은 한 일이 아니다');
+    expect(BLOCK_SYSTEM).toContain('"안내 확인"·"적용 방법 확인"으로 쓰지 않는다');
+    expect(BLOCK_SYSTEM).toContain('안내에 든 설정·명령도 옮기지 않는다');
+    // 문의의 답으로 받은 것은 전처럼 내가 한 일로 쓴다(제조사지원 회신 확인 같은 것)
+    expect(BLOCK_SYSTEM).toContain('내가 문의했거나 다루던 문제의 답으로 받은 안내·회신은 그것을 받아 내가 한 일로 쓴다');
+    expect(BLOCK_SYSTEM).toContain('셋 이상 받았어도 둘까지만');
     // 실제 일지(2026-09 이후 28개)에는 시각·요일이 없고 일정은 M/D로 적혀 있다
     expect(BLOCK_SYSTEM).toContain('날짜를 M/D로 쓴다');
     expect(BLOCK_SYSTEM).toContain('날짜를 계산해 넣지 말고');
@@ -265,7 +282,7 @@ describe('기다림·회신 계획은 일지에 넣지 않는다', () => {
       ],
       ['고객 회신 대기', '가이드대로 설정 후에도 동일 증상'],
     );
-    expect(r.text).toBe(['■ (홍길동/메신저) 수집 누락 문의', '※ 가이드대로 설정 후에도 동일 증상', '', '▶ 기술 문의 발송', '- 대상: 수집 서버', '  > 로그 첨부'].join('\n'));
+    expect(r.text).toBe(['■ (홍길동/메신저) 수집 누락 문의', '※ 가이드대로 설정 후에도 동일 증상', '', '▶ 기술 문의', '- 대상: 수집 서버', '  > 로그 첨부'].join('\n'));
     expect(r.warnings).toEqual([]);
     expect(parseWorklog(r.text).blocks[0].acts).toHaveLength(1);
     // ▶가 기다림뿐인데 아래에 사실이 있으면 ▶를 두고 알린다 — 사실 줄을 ▶ 없이 두지 않는다
@@ -274,5 +291,58 @@ describe('기다림·회신 계획은 일지에 넣지 않는다', () => {
     expect(kept.warnings.filter((w) => w.includes('기다림 표현'))).toHaveLength(1);
     const mixed = block([{ text: '담당자 확인 후 회신 예정', facts: [] }]);
     expect(mixed.warnings.filter((w) => w.includes('기다림 표현'))).toHaveLength(1);
+  });
+});
+
+// 2026-12-04 — 끝맺음 어휘를 팀 기준 보고서에 맞춘다: 그 보고서 38주에 '안내 완료'·'전달 완료'·줄표 꼬리·'문의 발송'이 한 번도 없다
+describe('한 일 줄은 한 일의 낱말로 끝낸다 — 상태 꼬리와 알리는 일의 완료를 뗀다', () => {
+  it('알리는 일에 붙은 완료를 떼고, 문의 발송은 문의로 쓴다', () => {
+    expect(plainEnding('조치 방법 고객 안내 완료')).toBe('조치 방법 고객 안내');
+    expect(plainEnding('2.9.5 패치파일 전달완료.')).toBe('2.9.5 패치파일 전달');
+    expect(plainEnding('진행 상황 공유 완료')).toBe('진행 상황 공유');
+    expect(plainEnding('고객 문의 회신 완료')).toBe('고객 문의 회신');
+    expect(plainEnding('기술 문의 발송')).toBe('기술 문의');
+    expect(plainEnding('제조사지원 추가 문의 발송.')).toBe('제조사지원 추가 문의');
+  });
+
+  it('줄 끝의 상태 꼬리는 줄표를 떼어 한 줄로 잇는다 — 같은 말의 되풀이면 꼬리만 뗀다', () => {
+    expect(plainEnding('원인: 수집 스레드 멈춤 — 안내 완료')).toBe('원인: 수집 스레드 멈춤 안내');
+    expect(plainEnding('대상: 수집 서버 2대 — 고객 안내 완료')).toBe('대상: 수집 서버 2대 고객 안내');
+    expect(plainEnding('수집 서버 2대 — 적용 완료')).toBe('수집 서버 2대 적용 완료');
+    expect(plainEnding('수집 누락 증상 – 해소.')).toBe('수집 누락 증상 해소');
+    // 본문이 이미 '전달'로 끝났다 — '전달 안내'로 잇지 않는다
+    expect(plainEnding('2.9.5 패치 파일 전달 — 안내 완료')).toBe('2.9.5 패치 파일 전달');
+    expect(plainEnding('조치 방법 고객 안내 — 전달 완료')).toBe('조치 방법 고객 안내');
+  });
+
+  it('끝난 작업의 완료·줄 가운데의 줄표·그 밖의 줄은 그대로 둔다', () => {
+    for (const keep of ['2.9.5 패치 적용 완료', '처리 완료', '안내 완료 후 추가 문의 접수', '원인 — 설정 누락으로 수집 중단', '11/18 패치 적용 예정', '제조사지원 회신 내용 고객 안내', '메일 발송', '문의 발송 건 3개 정리', '설정값 확인 필요']) {
+      expect(plainEnding(keep), keep).toBe(keep);
+    }
+  });
+
+  it('블록으로 만들 때 — ▶와 사실 줄에 적용되고, 전달물 원문과 ■ 제목은 건드리지 않는다', () => {
+    const chat = '[홍길동] [오후 2:31] 수집이 안 됩니다\n[박민수] [오후 2:50] 원인 안내드리고 패치 파일 전달했습니다 — 안내 완료';
+    const plan = planBlockFromChat({ chat, channel: '메신저', requester: '홍길동', myName: '박민수', date: '2026-12-04', knownNames: [] }, 'claude-opus-5-5')!;
+    const r = renderBlocks(
+      plan,
+      ok({
+        blocks: [
+          {
+            requester: '',
+            title: '수집 누락 문의 — 안내 완료',
+            followup: '',
+            notes: [],
+            acts: [
+              { text: '원인 및 조치 방법 고객 안내 완료', facts: [{ text: '패치 파일 전달 — 안내 완료', details: [] }] },
+              { text: '기술 문의 발송', facts: [{ text: '대상: 수집 서버 — 전달 완료', details: [] }] },
+            ],
+            deliverables: [],
+          },
+        ],
+        questions: [],
+      }),
+    );
+    expect(r.text).toBe(['■ (홍길동/메신저) 수집 누락 문의 — 안내 완료', '', '▶ 원인 및 조치 방법 고객 안내', '- 패치 파일 전달', '', '▶ 기술 문의', '- 대상: 수집 서버 전달'].join('\n'));
   });
 });

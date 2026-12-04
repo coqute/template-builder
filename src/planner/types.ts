@@ -232,6 +232,8 @@ export interface CalendarEventsRequest {
   /** YYYY-MM-DD (포함) */
   to: string;
   calendars: string[];
+  /** 구독 중인 공휴일 달력도 함께 읽는다 — 그 달력의 ID는 main이 달력 목록에서 찾는다(화면이 목록을 먼저 부르지 않는다) */
+  holidays?: boolean;
   /** 5분 기억을 건너뛰고 다시 읽는다 */
   force?: boolean;
 }
@@ -240,6 +242,8 @@ export type CalendarEventsResult =
   | {
       ok: true;
       events: RawEvent[];
+      /** 읽은 달력의 ID — 고른 달력 + (`holidays`면) main이 달력 목록에서 찾은 공휴일 달력 */
+      calendars?: string[];
       /** 읽은 시각 (ms) */
       readAt: number;
       /** 5분 기억에서 돌려준 것인가 */

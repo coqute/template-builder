@@ -38,6 +38,28 @@ describe('상태 낱말 (status.ts)', () => {
     expect(lineStatus('설정 변경 안내 완료')?.word).toBe('안내 완료');
   });
 
+  // 2026-12-04 — 루틴과 앱 지침이 알리는 일을 '… 안내 완료' 대신 '… 안내'로 끝낸다(팀 기준 보고서의 끝맺음). 그 줄도 닫는 줄로 읽는다
+  it('알린 일로 끝난 줄(… 안내·… 전달·… 회신·… 공유)은 닫힘이다 — 청하는 줄·계획·뒤집힌 말은 아니다', () => {
+    for (const [line, word] of [
+      ['원인 및 조치 방법 고객 안내', '안내'],
+      ['2.9.5 패치파일 전달.', '전달'],
+      ['고객 문의 메일 회신', '회신'],
+      ['진행 상황 공유', '공유'],
+    ] as const) {
+      expect(lineStatus(line), line).toMatchObject({ cls: 'done', word });
+    }
+    // 끝이 그 낱말이 아니면 닫힘이 아니다 — 상대에게 청한 일, 계획, 서술
+    for (const open of ['패치 파일 전달 요청', '로그 공유 요청', '안내 메일 초안 작성', '회신 내용 정리 중']) {
+      expect(lineStatus(open), open).toBeNull();
+    }
+    expect(lineStatus('11/18 고객 안내 예정')?.cls).toBe('todo');
+    expect(lineStatus('고객 회신 대기')?.cls).toBe('wait');
+    // '미'가 붙어 뜻이 뒤집힌 말은 닫힘으로 읽지 않는다
+    for (const not of ['패치 파일 미전달', '고객 미안내', '설치 미완료']) {
+      expect(lineStatus(not), not).toBeNull();
+    }
+  });
+
   it('기다리는 대상은 줄표 뒤나 줄머리의 한 낱말만', () => {
     const at = (t: string) => waitingOnOf(t, lineStatus(t)!);
     expect(at('원인 확인 중 — 고객 회신 대기')).toBe('고객');
@@ -69,6 +91,21 @@ describe('작업일지 → 후보 (scanWorklogs)', () => {
     ]);
     expect(r.candidates).toEqual([]);
     expect([...r.closed.values()]).toEqual(['2026-11-17']);
+  });
+
+  // 2026-12-04 — 새 끝맺음(꼬리 없이 '… 안내'·'… 전달')으로 쓴 후속 블록도 앞 날짜의 열린 후보를 닫는다
+  it('뒤 날짜의 블록이 알린 일로 끝나면(… 안내·… 전달) 닫힌다 — 문의만 보낸 블록은 닫지 않는다', () => {
+    const r = scan([
+      file('2026-11-10', '■ (홍길동/메일) 수집 누락 원인 문의\n▶ 문의\n- 제조사 회신 대기'),
+      file('2026-11-17', '■ (홍길동/메일) 수집 누락 원인 문의 (11/10 문의 후속)\n▶ 제조사 회신 내용 고객 안내\n- 2.9.5 패치파일 전달'),
+    ]);
+    expect(r.candidates).toEqual([]);
+    expect([...r.closed.values()]).toEqual(['2026-11-17']);
+    const still = scan([
+      file('2026-11-10', '■ (담당A/메신저) 웹훅 연동 설정 전수 확인\n※ 담당B 대리님에게 조회 요청 예정'),
+      file('2026-11-17', '■ (담당A/메신저) 웹훅 연동 설정 전수 확인 (11/10 문의 후속)\n▶ 제조사 문의\n- 대상: 수집 서버 2대'),
+    ]);
+    expect(still.candidates.map((c) => c.date)).toEqual(['2026-11-10']);
   });
 
   it('닫힌 뒤 다시 열리면 다시 후보다', () => {

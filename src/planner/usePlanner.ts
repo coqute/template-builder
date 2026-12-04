@@ -11,8 +11,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { plannerApi, plannerApiSource, type PlannerApi } from './api';
 import { classifyEvents, detectClient, diffEvents, sortEvents, type EventChange, type HomeEvent } from './classify';
-import { addDays, mondayOf, todayIso } from './dates';
+import { addDays, todayIso } from './dates';
 import { agendaDays, buildStrip, closedInWorklog, groupTasks, recentPastEvents, summarize, visibleCandidates } from './model';
+import { calendarRequest, notionFrom, notionRequest } from './remote';
 import { linkMeetingNotes, notionByDate, sourcesToRead } from './sources/notion';
 import { scanWorklogs, type Candidate, type WorklogScan } from './sources/worklog';
 import { DEFAULT_NOTION, DEFAULT_SETTINGS, undoOps } from './ops';
@@ -29,13 +30,10 @@ export const CHECK_MS = 60 * 1000;
 const STORE_POLL_MS = 3000;
 /** Claude가 고친 할 일을 마지막으로 확인한 시각 (ISO) */
 const SEEN_KEY = 'tb:home:seen-claude:v1';
-/** 달력을 읽는 범위 — 지난주 월요일(지난 일정 → 일지)부터 4주 뒤까지 */
-const PAST_DAYS = 7;
-const AHEAD_DAYS = 28;
 /** 설정 화면이 Notion 키를 넣거나 지웠을 때 창에 띄우는 이벤트 이름 */
 export const NOTION_CHANGED = 'tb:notion-changed';
-/** Notion을 보이는 범위 — 지난 주 월요일부터 오늘까지(띠의 지난 주 줄과 같다) */
-export const notionFrom = (today: string): string => addDays(mondayOf(today), -7);
+// 달력·Notion을 읽는 범위와 요청은 remote.ts에 있다(main의 "켤 때 미리 읽기"가 같은 요청을 만든다)
+export { notionFrom } from './remote';
 /** 후보의 "더 오래된 것"을 세려고 읽는 일지 범위 */
 const WORKLOG_DAYS = 365;
 
@@ -183,23 +181,25 @@ export function usePlanner() {
         setCal({ status, calendars: [], raw: [], baseline: null, readAt: null, error: null });
         return null;
       }
-      // 읽을 달력 = 설정에서 고른 것 + (켜 두었으면) 구독 중인 공휴일 달력
-      let calendars = settings.calendars;
-      if (settings.holidays && status.canList) {
-        const list = await api.calendarList({ force });
-        if (!alive.current) return null;
-        if (list.ok) calendars = [...new Set([...calendars, ...list.calendars.filter((c) => c.holiday).map((c) => c.id)])];
-      }
-      const day = todayIso();
-      const r = await api.calendarEvents({ from: addDays(mondayOf(day), -PAST_DAYS), to: addDays(day, AHEAD_DAYS), calendars, force });
+      // 읽을 달력 = 설정에서 고른 것 + (켜 두었으면) 구독 중인 공휴일 달력. 공휴일 달력의 ID는 main이 달력 목록에서 찾는다 —
+      // 전에는 여기서 목록을 먼저 받고 나서야 일정을 불렀다(목록을 기다리는 만큼 늦었다). 요청은 main의 "켤 때 미리 읽기"와
+      // 같은 함수로 만든다: 미리 읽어 둔 것을 그대로 받는다.
+      const r = await api.calendarEvents({ ...calendarRequest(settings, todayIso(), status.canList), force });
       if (!alive.current) return null;
       // main이 기억해 둔 것을 돌려줬으면 readAt은 그때의 시각이다 — 그 시각에서 5분이 지나면 다시 읽을 때다
       keep.calAt = r.ok ? r.readAt : Date.now();
       if (r.ok) {
-        setCal({ status, calendars, raw: r.events, baseline: r.baseline, readAt: r.readAt, error: null });
+        setCal({ status, calendars: r.calendars ?? settings.calendars, raw: r.events, baseline: r.baseline, readAt: r.readAt, error: null });
         return { raw: r.events, baseline: r.baseline };
       }
-      setCal((prev) => ({ status, calendars, raw: r.cached?.events ?? prev.raw, baseline: null, readAt: r.cached?.readAt ?? prev.readAt, error: r.message }));
+      setCal((prev) => ({
+        status,
+        calendars: prev.calendars.length ? prev.calendars : settings.calendars,
+        raw: r.cached?.events ?? prev.raw,
+        baseline: null,
+        readAt: r.cached?.readAt ?? prev.readAt,
+        error: r.message,
+      }));
       return null;
     },
     [api, keep],
@@ -238,15 +238,14 @@ export function usePlanner() {
       try {
         const status = await api.notionStatus();
         if (!alive.current) return;
-        const want = settings.notion ?? DEFAULT_NOTION;
-        const sources = sourcesToRead(want);
-        if (!status?.connected || sources.length === 0) {
+        // 요청은 main의 "켤 때 미리 읽기"와 같은 함수로 만든다 — 미리 읽어 둔 것을 그대로 받는다
+        const req = notionRequest(settings, todayIso());
+        if (!status?.connected || !req) {
           keep.notionAt = Date.now();
           setNotion({ status, pages: [], failed: [], readAt: null, error: null });
           return;
         }
-        const since = new Date(`${notionFrom(todayIso())}T00:00:00`).toISOString();
-        const r = await api.notionRecent({ sources, since, loose: want.loose, force });
+        const r = await api.notionRecent({ ...req, force });
         if (!alive.current) return;
         keep.notionAt = r.ok ? r.readAt : Date.now();
         if (r.ok) setNotion({ status, pages: r.pages, failed: r.failed, readAt: r.readAt, error: null });

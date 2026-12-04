@@ -161,7 +161,8 @@ async function healFolderAnchors(root: string, folders: readonly WorklogFolder[]
     const to = await findMovedFolder(root, ref.names, existing);
     if (!to) continue;
     const moved = await applyToStore(dir, { type: 'worklog.folder', from, to }, 'app');
-    if (moved.ok) notes.push(`홈의 할 일·일정 ${ref.count}건이 가리키던 일지 폴더 '${from}'가 없어져, 그 일지가 있는 '${to}' 폴더로 옮겼습니다.`);
+    // 폴더 이름 뒤에 조사를 바로 붙이지 않는다 — 받침에 따라 어색해진다('…작업'가)
+    if (moved.ok) notes.push(`홈의 할 일·일정 ${ref.count}건이 가리키던 일지 폴더('${from}')가 없어져, 그 일지가 있는 폴더('${to}')로 옮겼습니다.`);
   }
   return notes.length > 0 ? notes.join(' ') : undefined;
 }

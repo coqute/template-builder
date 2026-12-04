@@ -12,6 +12,7 @@ import {
   hexColor,
   listCalendars,
   listEvents,
+  listEventsWithList,
   localRfc3339,
   patchEvent,
   type CalendarDeps,
@@ -190,6 +191,17 @@ describe('createCalendarListMemo — 달력 목록의 기억 (홈을 열 때마�
     expect(x).toMatchObject({ ok: true });
     expect(y).toMatchObject({ ok: true });
     expect(calls).toHaveLength(1);
+  });
+
+  it('마지막으로 읽은 목록은 오래돼도 꺼내 볼 수 있다 — 일정을 읽기 시작할 때 새 목록을 기다리지 않으려고', async () => {
+    let now = 1_000_000;
+    const { deps, calls } = fake(list);
+    const memo = createCalendarListMemo(() => now);
+    expect(memo.peek()).toBeUndefined(); // 읽은 적이 없다
+    await memo.get(deps, 5 * MIN);
+    now += 60 * MIN;
+    expect(memo.peek()).toMatchObject([{ id: 'me@example.com', primary: true }]);
+    expect(calls).toHaveLength(1); // 꺼내 보는 것은 부르지 않는다
   });
 });
 
@@ -515,6 +527,128 @@ describe('listEvents — 달력 하나가 실패할 때', () => {
   });
 });
 
+describe('listEvents — 달력들을 한꺼번에 읽는다 (v0.30.3)', () => {
+  it('앞 달력의 응답을 기다리지 않고 모두 부른다 — 결과의 순서는 달력을 준 순서 그대로', async () => {
+    let open = 0;
+    let most = 0;
+    const gates: Array<() => void> = [];
+    const { deps, calls } = fake(async (url) => {
+      most = Math.max(most, ++open);
+      await new Promise<void>((release) => gates.push(release));
+      open--;
+      return jsonRes(200, { items: [{ id: `e-${calOf(url)}`, start: { date: '2026-11-24' }, end: { date: '2026-11-25' } }] });
+    });
+    const ids = ['primary', TEAM, HOLIDAY];
+    const reading = listEvents(deps, { ...RANGE, calendars: ids });
+    // 응답이 하나도 오지 않았는데 세 달력을 모두 불렀다(전에는 하나가 끝나야 다음을 불렀다)
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    expect(most).toBe(3);
+    // 늦게 부른 달력이 먼저 답해도 순서는 달력을 준 순서다
+    [...gates].reverse().forEach((release) => release());
+    const r = await reading;
+    expect(r.ok && r.events.map((e) => e.calendarId)).toEqual(ids);
+  });
+
+  it('토큰은 한 번만 받는다', async () => {
+    const getToken = vi.fn(async () => 'tok');
+    const { deps } = fake(() => jsonRes(200, { items: [] }));
+    await listEvents({ ...deps, getToken }, { ...RANGE, calendars: ['primary', TEAM, HOLIDAY] });
+    expect(getToken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('listEventsWithList — 달력 목록을 기다리지 않는 읽기 (v0.30.3)', () => {
+  const ME = 'me@example.com';
+  const item = (id: string, accessRole: string, primary = false) => ({ id, summary: id === TEAM ? '담당A' : id === HOLIDAY ? '휴일' : '홍길동', accessRole, ...(primary ? { primary } : {}) });
+  const LIST = [item(ME, 'owner', true), item(TEAM, 'reader'), item(HOLIDAY, 'reader')];
+  const info = (id: string, o: Partial<CalendarInfo> = {}): CalendarInfo => ({ id, summary: id === TEAM ? '담당A' : id === HOLIDAY ? '휴일' : '홍길동', primary: false, canWrite: false, holiday: false, mine: false, ...o });
+  const KNOWN: CalendarInfo[] = [info(ME, { primary: true, canWrite: true, mine: true }), info(TEAM), info(HOLIDAY, { holiday: true })];
+  const one = (id: string) => [{ id: `e-${id}`, start: { date: '2026-12-25' }, end: { date: '2026-12-26' } }];
+  const isList = (url: URL) => url.pathname.endsWith('/calendarList');
+  /** 목록 응답을 붙잡아 둘 수 있는 가짜 서버 */
+  function server(list: unknown[] | number = LIST) {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => (release = r));
+    let hold = false;
+    const f = fake(async (url) => {
+      if (!isList(url)) return jsonRes(200, { items: one(calOf(url)) });
+      if (hold) await held;
+      return typeof list === 'number' ? new Response('backend error', { status: list }) : jsonRes(200, { items: list });
+    });
+    return { ...f, readList: () => listCalendars(f.deps), holdList: () => (hold = true), release: () => release() };
+  }
+  const req = { ...RANGE, calendars: ['primary', TEAM], holidays: true };
+
+  it('처음(지난번 목록이 없다)에는 목록을 먼저 읽고, 그 목록의 공휴일 달력을 더해 읽는다', async () => {
+    const s = server();
+    const r = await listEventsWithList(s.deps, req, { readList: s.readList });
+    expect(isList(s.calls[0].url)).toBe(true);
+    expect(r).toMatchObject({ ok: true, calendars: ['primary', TEAM, HOLIDAY] });
+    expect(r.ok && r.events.map((e) => [e.calendarId, e.canWrite, e.holiday])).toEqual([
+      ['primary', true, false],
+      [TEAM, false, false],
+      [HOLIDAY, false, true],
+    ]);
+    expect(s.calls).toHaveLength(4);
+  });
+
+  it('지난번 목록이 있으면 새 목록을 기다리지 않고 일정을 읽는다 — 목록이 그대로면 다시 읽지 않는다', async () => {
+    const s = server();
+    s.holdList();
+    const reading = listEventsWithList(s.deps, req, { known: KNOWN, readList: s.readList });
+    // 목록 응답이 오지 않았는데 일정 세 달력(공휴일 달력 포함)을 이미 불렀다
+    await vi.waitFor(() => expect(s.calls.filter((c) => !isList(c.url))).toHaveLength(3));
+    s.release();
+    const r = await reading;
+    expect(r).toMatchObject({ ok: true, calendars: ['primary', TEAM, HOLIDAY] });
+    expect(s.calls).toHaveLength(4); // 목록 1 + 일정 3 — 다시 읽지 않았다
+  });
+
+  it('새 목록에서 읽는 달력의 값이 달라졌으면 새 목록으로 다시 읽는다 — 결과는 늘 새 목록과 맞는다', async () => {
+    // 공휴일 달력을 새로 구독했다
+    const added = server();
+    const a = await listEventsWithList(added.deps, req, { known: KNOWN.filter((c) => !c.holiday), readList: added.readList });
+    expect(a).toMatchObject({ ok: true, calendars: ['primary', TEAM, HOLIDAY] });
+    expect(a.ok && a.events.some((e) => e.holiday)).toBe(true);
+    expect(added.calls).toHaveLength(2 + 1 + 3);
+
+    // 동료 달력에 쓸 수 있던 권한이 읽기만으로 바뀌었다
+    const demoted = server();
+    const stale = KNOWN.map((c) => (c.id === TEAM ? { ...c, canWrite: true } : c));
+    const d = await listEventsWithList(demoted.deps, req, { known: stale, readList: demoted.readList });
+    expect(d.ok && d.events.find((e) => e.calendarId === TEAM)?.canWrite).toBe(false);
+
+    // 읽지 않는 달력이 목록에 늘어난 것은 다시 읽을 까닭이 아니다
+    const extra = server([...LIST, item('other@example.com', 'reader')]);
+    await listEventsWithList(extra.deps, req, { known: KNOWN, readList: extra.readList });
+    expect(extra.calls).toHaveLength(4);
+  });
+
+  it('새 목록을 읽지 못하면 지난번 목록으로 읽은 것을 그대로 준다', async () => {
+    const s = server(500);
+    const r = await listEventsWithList(s.deps, req, { known: KNOWN, readList: s.readList });
+    expect(r).toMatchObject({ ok: true, calendars: ['primary', TEAM, HOLIDAY] });
+    expect(r.ok && r.events.find((e) => e.calendarId === HOLIDAY)?.holiday).toBe(true);
+  });
+
+  it('공휴일을 켜지 않았으면 공휴일 달력을 더하지 않고, 목록을 읽을 수 없으면 목록을 부르지 않는다', async () => {
+    const off = server();
+    expect(await listEventsWithList(off.deps, { ...req, holidays: false }, { known: KNOWN, readList: off.readList })).toMatchObject({ ok: true, calendars: ['primary', TEAM] });
+
+    const noList = server();
+    const r = await listEventsWithList(noList.deps, req, {});
+    expect(r).toMatchObject({ ok: true, calendars: ['primary', TEAM] });
+    expect(noList.calls.some((c) => isList(c.url))).toBe(false);
+    // 달력을 주지 않으면 본인 달력
+    expect(await listEventsWithList(noList.deps, { ...RANGE, calendars: [] }, {})).toMatchObject({ ok: true, calendars: ['primary'] });
+  });
+
+  it('일정을 읽지 못하면 그 실패를 그대로 돌려준다', async () => {
+    const f = fake((url) => (isList(url) ? jsonRes(200, { items: LIST }) : new Response('backend error', { status: 500 })));
+    expect(await listEventsWithList(f.deps, req, { known: KNOWN, readList: () => listCalendars(f.deps) })).toMatchObject({ ok: false, code: 'api-error' });
+  });
+});
+
 describe('401 재시도 · 오류 분류', () => {
   const req = { ...RANGE, calendars: ['primary'] };
 
@@ -530,10 +664,22 @@ describe('401 재시도 · 오류 분류', () => {
 
   it('갱신한 토큰은 같은 작업의 뒤 호출에도 쓴다', async () => {
     const getToken = vi.fn().mockResolvedValueOnce('stale').mockResolvedValueOnce('fresh');
-    const { deps, calls } = fake((_url, n) => (n === 1 ? jsonRes(401, {}) : jsonRes(200, { items: [] })));
-    await listEvents({ ...deps, getToken }, { ...RANGE, calendars: ['primary', TEAM] });
+    // 첫 호출만 401 — 다시 부른 첫 쪽에 다음 쪽 표가 있어 한 번 더 부른다
+    const { deps, calls } = fake((_url, n) => (n === 1 ? jsonRes(401, {}) : jsonRes(200, n === 2 ? { items: [], nextPageToken: 'p2' } : { items: [] })));
+    await listEvents({ ...deps, getToken }, req);
     expect(calls.map((c) => c.headers.Authorization)).toEqual(['Bearer stale', 'Bearer fresh', 'Bearer fresh']);
     expect(getToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('함께 나간 호출들이 같이 401을 받으면 토큰은 한 번만 새로 받는다', async () => {
+    // 달력들을 한꺼번에 읽으므로 묵은 토큰으로 셋이 함께 나간다 — 셋이 저마다 새로 받으면 갱신을 세 번 부르게 된다
+    const getToken = vi.fn().mockResolvedValueOnce('stale').mockResolvedValueOnce('fresh');
+    const { deps, calls } = fake((_url, n) => (n <= 3 ? jsonRes(401, {}) : jsonRes(200, { items: [] })));
+    const r = await listEvents({ ...deps, getToken }, { ...RANGE, calendars: ['primary', TEAM, HOLIDAY] });
+    expect(r.ok).toBe(true);
+    expect(getToken).toHaveBeenCalledTimes(2); // 처음 한 번 + 새로 받기 한 번
+    expect(getToken).toHaveBeenNthCalledWith(2, true);
+    expect(calls.map((c) => c.headers.Authorization)).toEqual([...Array(3).fill('Bearer stale'), ...Array(3).fill('Bearer fresh')]);
   });
 
   it('다시 불러도 401이면 refresh-failed', async () => {

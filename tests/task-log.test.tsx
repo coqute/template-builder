@@ -138,7 +138,8 @@ describe('받은 결과 → 일지 블록', () => {
         '  > 조치: 2.9.5 적용 + collect_retry=3',
         '',
         '▶ 홍길동 책임님에게 원인 및 조치 방법 안내',
-        '- 2.9.5 패치 파일 전달 — 안내 완료',
+        // 2026-12-04 — 모델이 붙인 ' — 안내 완료' 꼬리는 뗀다(줄이 이미 '전달'로 끝난다). 끝낸 할 일이지만 '전달'이 닫는 낱말이라 '- 처리 완료'도 붙지 않는다
+        '- 2.9.5 패치 파일 전달',
       ].join('\n'),
     );
     expect(r.warnings).toEqual([]);
@@ -148,10 +149,25 @@ describe('받은 결과 → 일지 블록', () => {
   });
 
   it('끝낸 할 일인데 닫는 상태로 끝나지 않으면 한 줄을 붙인다 — 진행 중이면 붙이지 않는다', () => {
-    const json = { notes: [], acts: [{ text: '원인 안내', facts: [{ text: '2.9.5 패치 파일 전달', details: [] }] }], deliverables: [], questions: [] };
-    expect(renderTaskLog(plan, ok(json)).text.endsWith('- 2.9.5 패치 파일 전달\n- 처리 완료')).toBe(true);
+    const json = { notes: [], acts: [{ text: '원인 확인', facts: [{ text: '원인: 에이전트 2.9.4의 수집 스레드 멈춤', details: [] }] }], deliverables: [], questions: [] };
+    expect(renderTaskLog(plan, ok(json)).text.endsWith('- 원인: 에이전트 2.9.4의 수집 스레드 멈춤\n- 처리 완료')).toBe(true);
     const open = planTaskLog({ ...INPUT, done: false }, 'claude-opus-5-5')!;
-    expect(renderTaskLog(open, ok(json)).text.endsWith('- 2.9.5 패치 파일 전달')).toBe(true);
+    expect(renderTaskLog(open, ok(json)).text.endsWith('- 원인: 에이전트 2.9.4의 수집 스레드 멈춤')).toBe(true);
+  });
+
+  // 2026-12-04 — 알린 일로 끝난 줄(… 안내·… 전달)이 닫는 줄이다. '안내 완료' 꼬리가 없어도 '- 처리 완료'를 덧붙이지 않는다
+  it('끝낸 할 일의 블록이 알린 일로 끝나면 그대로 닫힌 것으로 본다 — 꼬리도 처리 완료도 붙지 않는다', () => {
+    const told = (text: string, fact: string) => renderTaskLog(plan, ok({ notes: [], acts: [{ text, facts: fact ? [{ text: fact, details: [] }] : [] }], deliverables: [], questions: [] })).text;
+    expect(told('원인 안내', '2.9.5 패치 파일 전달').endsWith('▶ 원인 안내\n- 2.9.5 패치 파일 전달')).toBe(true);
+    expect(told('원인 및 조치 방법 고객 안내', '').endsWith('▶ 원인 및 조치 방법 고객 안내')).toBe(true);
+    expect(told('고객 문의 회신', '').endsWith('▶ 고객 문의 회신')).toBe(true);
+    // 모델이 옛 표기로 써도 같은 모양으로 들어간다
+    expect(told('원인 고객 안내 완료', '2.9.5 패치 파일 전달 — 안내 완료').endsWith('▶ 원인 고객 안내\n- 2.9.5 패치 파일 전달')).toBe(true);
+    expect(told('패치 적용', '수집 서버 2대 — 적용 완료').endsWith('▶ 패치 적용\n- 수집 서버 2대 적용 완료')).toBe(true);
+    expect(taskLogSystem()).toContain('무엇으로 끝났는지 드러나는 낱말로 끝낸다');
+    expect(taskLogSystem()).toContain('상태 꼬리를 붙이지 않는다');
+    expect(taskLogSystem()).not.toContain('처럼 붙인다');
+    expect(taskLogSystem()).not.toContain('상태를 붙인다(');
   });
 
   // 2026-12-04 — 일지에는 한 일과 그 결과만. 기다림·회신 계획은 모델이 붙여도 들어가지 않는다
@@ -170,7 +186,8 @@ describe('받은 결과 → 일지 블록', () => {
         questions: [],
       }),
     );
-    expect(r.text).toBe(`${open.input.head}\n\n▶ 기술 문의 발송\n- 대상: 수집 서버 2대`);
+    // '문의 발송'은 '문의'로 쓴다(2026-12-04)
+    expect(r.text).toBe(`${open.input.head}\n\n▶ 기술 문의\n- 대상: 수집 서버 2대`);
     expect(r.acts).toBe(1);
     expect(r.warnings).toEqual([]);
     // 한 일과 섞여 있어 떼지 못한 것은 그대로 두고 알린다
@@ -316,10 +333,11 @@ describe('할 일 → 오늘 일지 창', () => {
     expect(screen.getByText(/▶ 1줄/)).toBeTruthy();
     expect(screen.getByText('· 적용 일정 확인')).toBeTruthy();
     const box = screen.getByRole('textbox') as HTMLTextAreaElement;
-    expect(box.value).toBe(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달 — 안내 완료`);
+    // 모델이 붙인 ' — 안내 완료' 꼬리는 창에 보이기 전에 뗀다(2026-12-04)
+    expect(box.value).toBe(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달`);
     fireEvent.change(box, { target: { value: `${box.value}\n- 적용은 다음 주` } });
     await act(async () => screen.getByRole('button', { name: '오늘 일지 끝에 넣기' }).click());
-    expect(t.onAppend).toHaveBeenCalledWith(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달 — 안내 완료\n- 적용은 다음 주`);
+    expect(t.onAppend).toHaveBeenCalledWith(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달\n- 적용은 다음 주`);
     expect(t.onClose).toHaveBeenCalled();
   });
 
