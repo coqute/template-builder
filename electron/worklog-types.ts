@@ -16,6 +16,8 @@ export interface WorklogConfig {
   /** 고객사 설정 — 등록한 고객사·기본 고객사·고객사 일지 폴더 (src/worklog/customers.ts) */
   customers?: CustomerSettings;
   error?: string;
+  /** 설정을 읽으며 바로잡은 것의 안내 — 없어진 폴더를 가리키던 홈의 이음을 옮겼을 때 (한 번만 온다) */
+  notice?: string;
 }
 
 /** 고객사 등록·기본 고객사 바꾸기 — 준 칸만 바꾼다 */

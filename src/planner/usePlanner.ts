@@ -211,6 +211,8 @@ export function usePlanner() {
       if (!alive.current) return;
       // 등록한 고객사·기본 고객사 — 일지를 읽기 전에 넣어야 사안 줄의 표지를 알아본다
       if (config.customers) applyCustomerSettings(config.customers);
+      // 없어진 폴더를 가리키던 할 일·일정 이음을 main이 옮겼다 — 저장소는 곧 다시 읽힌다(바뀐 시각을 보고)
+      if (config.notice) toast.info(config.notice, { duration: 12000 });
       if (!config.root || config.error) {
         setWl({ ready: false, folders: [], scan: null, error: config.error ?? null });
         return;

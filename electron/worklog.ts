@@ -36,7 +36,7 @@ import {
 } from './worklog-types';
 import { decodeWorklog, encodeWorklog, type DiskText } from './worklog-codec';
 import { applyToStore, plannerDir, readAppInfo, readStore, writeAppInfo, type PlannerAppInfo } from './planner-store';
-import { renameFolder, WEEKLY_DIR_NAME } from './worklog-folders';
+import { findMovedFolder, renameFolder, WEEKLY_DIR_NAME } from './worklog-folders';
 import { customerKey, knownCustomer } from '../src/core/customer';
 import { applyCustomerSettings, cleanCustomerName, MAX_CUSTOMERS, resolveCustomerFolder, type CustomerSettings } from '../src/worklog/customers';
 
@@ -133,6 +133,37 @@ async function readConfig(): Promise<WorklogConfig> {
   } catch (err) {
     return { root, folders: [], error: errMsg(err) };
   }
+}
+
+/**
+ * 없어진 일지 폴더를 가리키는 홈의 이음 바로잡기 — 폴더 이름이 바뀌었는데 홈의 할 일·일정 이음이 따라가지 못한 경우.
+ * (앱 밖에서 이름을 바꿨거나, 앱에서 바꿀 때 저장소를 옮기지 못했을 때. 2026-12-03에 실제로 할 일 10건이 옛 폴더를 가리킨 채 남았다.)
+ * 이음이 가리키는 폴더가 작업일지 폴더 아래에 없고, 그 이음들의 일지 파일이 지금 있는 폴더 한 곳에 있으면 그 폴더로 옮긴다.
+ * 옮긴 것은 바뀐 기록에 남아 되돌릴 수 있다. 돌려주는 값은 사용자에게 보일 안내(옮긴 것이 없으면 undefined).
+ */
+async function healFolderAnchors(root: string, folders: readonly WorklogFolder[]): Promise<string | undefined> {
+  const dir = plannerDir();
+  const store = await readStore(dir);
+  if (!store.ok) return undefined;
+  const refs = new Map<string, { names: string[]; count: number }>();
+  const note = (a: { folder: string; name: string }): void => {
+    const r = refs.get(a.folder) ?? { names: [], count: 0 };
+    r.names.push(a.name);
+    r.count++;
+    refs.set(a.folder, r);
+  };
+  for (const t of store.state.tasks) if (t.origin.kind === 'worklog') note(t.origin.anchor);
+  for (const l of store.state.links) note(l.anchor);
+  const existing = folders.map((f) => f.name);
+  const notes: string[] = [];
+  for (const [from, ref] of refs) {
+    if (!from || existing.includes(from) || (await isDir(path.join(root, from)))) continue;
+    const to = await findMovedFolder(root, ref.names, existing);
+    if (!to) continue;
+    const moved = await applyToStore(dir, { type: 'worklog.folder', from, to }, 'app');
+    if (moved.ok) notes.push(`홈의 할 일·일정 ${ref.count}건이 가리키던 일지 폴더 '${from}'가 없어져, 그 일지가 있는 '${to}' 폴더로 옮겼습니다.`);
+  }
+  return notes.length > 0 ? notes.join(' ') : undefined;
 }
 
 function checkFolderName(folder: unknown): string {
@@ -236,7 +267,16 @@ function cleanTitle(title: unknown): string {
 }
 
 export function registerWorklogIpc(getWindow: () => BrowserWindow | null): void {
-  ipcMain.handle('worklog:config', () => readConfig());
+  ipcMain.handle('worklog:config', async (): Promise<WorklogConfig> => {
+    const cfg = await readConfig();
+    if (!cfg.root || cfg.error) return cfg;
+    try {
+      const notice = await healFolderAnchors(cfg.root, cfg.folders);
+      return notice ? { ...cfg, notice } : cfg;
+    } catch {
+      return cfg; // 이음을 바로잡지 못해도 설정 읽기는 그대로 돌려준다
+    }
+  });
 
   ipcMain.handle('worklog:pick-root', async (): Promise<WorklogConfig> => {
     const win = getWindow();
@@ -302,16 +342,15 @@ export function registerWorklogIpc(getWindow: () => BrowserWindow | null): void 
         (store.state.tasks.some((t) => t.origin.kind === 'worklog' && t.origin.anchor.folder === from) ||
           store.state.links.some((l) => l.anchor.folder === from) ||
           store.state.hiddenCandidates.some((k) => k.startsWith(head)));
-      if (used) {
-        const moved = await applyToStore(dir, { type: 'worklog.folder', from, to }, 'app');
-        if (!moved.ok) {
-          try {
-            await renameFolder(root, to, from);
-          } catch {
-            warning = `폴더 이름은 바꿨지만 홈의 할 일·일정이 가리키는 폴더 이름을 옮기지 못했습니다(${moved.error}) — 홈에서 그 사안을 열 수 없으면 폴더 이름을 '${from}'으로 되돌리세요.`;
-          }
-          if (!warning) return { ok: false, error: `홈의 할 일·일정이 가리키는 폴더 이름을 옮기지 못해 폴더 이름을 바꾸지 않았습니다: ${moved.error}` };
+      // 저장소를 읽지 못했으면 "가리키는 것이 없다"로 보지 않는다 — 전에는 그대로 지나가 이음이 옛 폴더에 남을 수 있었다
+      const moved = !store.ok ? store : used ? await applyToStore(dir, { type: 'worklog.folder', from, to }, 'app') : null;
+      if (moved && !moved.ok) {
+        try {
+          await renameFolder(root, to, from);
+        } catch {
+          warning = `폴더 이름은 바꿨지만 홈의 할 일·일정이 가리키는 폴더 이름을 옮기지 못했습니다(${moved.error}) — 앱을 다시 열면 다시 옮깁니다. 그래도 홈에서 그 사안을 열 수 없으면 폴더 이름을 '${from}'으로 되돌리세요.`;
         }
+        if (!warning) return { ok: false, error: `홈의 할 일·일정이 가리키는 폴더 이름을 옮기지 못해 폴더 이름을 바꾸지 않았습니다: ${moved.error}` };
       }
       if (wasCustomer) await writeAppInfo(dir, { customerFolder: to });
       return { ok: true, config: await readConfig(), ...(warning ? { warning } : {}) };

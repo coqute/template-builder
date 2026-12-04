@@ -14,7 +14,7 @@ import { lineStatus } from '../planner/status';
 import type { MailMessage } from '../planner/types';
 import { Masker, tokensOf } from './mask';
 import { aiMeta, inventedIn, type AiMeta, type OkResult } from './result';
-import { blockStyle, cleanRequester, maskNames, titledNames } from './worklogAi';
+import { blockStyle, cleanRequester, dropWaiting, hasWaiting, maskNames, titledNames, WAITING_WARNING } from './worklogAi';
 
 /** 거르는 도구가 남기는 표식 — 일지에 쓰지 않는다 */
 export const SANITIZED_MARK_RE = /\[(?:IP주소|IPv6|MAC주소|사용자|전화번호|호스트명|호스트|내부URL|프로젝트코드|라이선스키|UUID|MASKED|API키|ARN|접속문자열|주민번호|사업자번호|개인키블록)\]/;
@@ -274,31 +274,34 @@ export function renderTaskLog(plan: TaskLogPlan, res: OkResult): TaskLogResult {
     }
   };
   const lines: string[] = [input.head];
-  for (const n of res.json.notes) {
-    if (!n.trim()) continue;
+  for (const raw of res.json.notes) {
+    const n = dropWaiting(raw);
+    if (!n) continue;
     lines.push(`※ ${um(n)}`);
     check(n, '※');
   }
   let acts = 0;
   let closed = false;
   for (const a of res.json.acts) {
-    if (!a.text.trim()) continue;
+    // 기다림·회신 계획은 일지에 적지 않는다 — 꼬리는 떼고, 그 말뿐인 줄은 버린다(대화 → 블록과 같은 처리)
+    const facts = (a.facts ?? []).map((f) => ({ text: dropWaiting(f.text), details: (f.details ?? []).map(dropWaiting).filter(Boolean) })).filter((f) => f.text);
+    const act = dropWaiting(a.text) || (facts.length ? a.text.trim() : '');
+    if (!act) continue;
     acts++;
-    lines.push('', `▶ ${um(a.text)}`);
-    check(a.text, '▶');
-    closed = lineStatus(um(a.text))?.cls === 'done';
-    for (const f of a.facts ?? []) {
-      if (!f.text.trim()) continue;
+    lines.push('', `▶ ${um(act)}`);
+    check(act, '▶');
+    closed = lineStatus(um(act))?.cls === 'done';
+    for (const f of facts) {
       lines.push(`- ${um(f.text)}`);
       check(f.text, '-');
       closed = lineStatus(um(f.text))?.cls === 'done';
-      for (const d of f.details ?? []) {
-        if (!d.trim()) continue;
+      for (const d of f.details) {
         lines.push(`  > ${um(d)}`);
         check(d, '>');
       }
     }
   }
+  if (lines.some((l, i) => i > 0 && hasWaiting(l))) warnings.push(WAITING_WARNING);
   if (acts === 0 && input.done) {
     // 한 일을 찾지 못했다 — 끝낸 할 일이면 전과 같이 완료만 적는다
     lines.push('', '▶ 처리 완료');

@@ -27,6 +27,32 @@ export function cleanFolderName(raw: unknown): string {
 }
 
 /**
+ * 없어진 폴더에 있던 일지 파일들이 지금 어느 폴더에 있는지 — 이름이 바뀐 폴더를 찾는 데 쓴다.
+ * `names`(파일 이름) 가운데 하나라도 든 폴더가 한 곳이면 그 폴더. 여러 곳이면 가장 많이 든 폴더가
+ * 나머지 폴더에서 찾은 파일을 모두 갖고 있을 때만 그 폴더(같은 이름의 파일이 두 폴더에 있어 가를 수 없으면 null).
+ */
+export async function findMovedFolder(root: string, names: readonly string[], folders: readonly string[]): Promise<string | null> {
+  const want = [...new Set(names.filter(Boolean))];
+  if (want.length === 0) return null;
+  const hits: Array<{ folder: string; found: Set<string> }> = [];
+  for (const folder of folders) {
+    if (!folder) continue; // 작업일지 폴더 자체는 "옮겨 간 폴더"가 될 수 없다(이음은 폴더 이름을 가리킨다)
+    try {
+      const have = new Set(await fs.readdir(path.join(root, folder)));
+      const found = new Set(want.filter((n) => have.has(n)));
+      if (found.size > 0) hits.push({ folder, found });
+    } catch {
+      // 읽을 수 없는 폴더는 후보가 아니다
+    }
+  }
+  if (hits.length === 0) return null;
+  hits.sort((a, b) => b.found.size - a.found.size);
+  const [top, ...rest] = hits;
+  if (rest.some((h) => h.found.size === top.found.size || [...h.found].some((n) => !top.found.has(n)))) return null;
+  return top.folder;
+}
+
+/**
  * 일지 폴더의 이름을 바꾼다 — 같은 이름(대소문자 무시)이 이미 있으면 바꾸지 않는다(합치지 않는다).
  * 돌려주는 값은 새 이름. 안의 파일은 건드리지 않는다.
  */
