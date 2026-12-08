@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { DocTypeSwitch } from '../src/components/DocTypeSwitch';
+import { AppSidebar } from '../src/components/AppSidebar';
 import { OpenSplitButton } from '../src/components/ToolbarButton';
 import { DOC_TYPE_MODULES, getDocTypeModule } from '../src/doctypes';
 
@@ -8,23 +8,21 @@ import { DOC_TYPE_MODULES, getDocTypeModule } from '../src/doctypes';
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('DocTypeSwitch', () => {
-  const options = [
-    { id: 'weekly', label: '주간보고서' },
-    { id: 'email', label: '이메일' },
-  ];
+describe('AppSidebar — 화면 줄', () => {
+  const noop = () => undefined;
+  const props = { top: [], write: [{ id: 'weekly', label: '주간보고서' }, { id: 'email', label: '이메일' }], onCollapse: noop, onToggleHelp: noop, theme: 'paper' as const, activeLog: null, onOpenLog: noop };
 
-  it('옵션 렌더 + 활성 표시(aria-checked)', () => {
-    render(<DocTypeSwitch options={options} docType="email" onChange={() => {}} />);
-    expect(screen.getByRole('radio', { name: /이메일/ }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('radio', { name: /주간보고서/ }).getAttribute('aria-checked')).toBe('false');
+  it('줄 렌더 + 켜진 줄 표시(aria-current)', () => {
+    render(<AppSidebar {...props} active="email" onNavigate={noop} />);
+    expect(screen.getByRole('button', { name: /^이메일/ }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: /^주간보고서/ }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('클릭 시 onChange(id)', () => {
-    const onChange = vi.fn();
-    render(<DocTypeSwitch options={options} docType="weekly" onChange={onChange} />);
-    fireEvent.click(screen.getByRole('radio', { name: /이메일/ }));
-    expect(onChange).toHaveBeenCalledWith('email');
+  it('클릭 시 onNavigate(id)', () => {
+    const onNavigate = vi.fn();
+    render(<AppSidebar {...props} active="weekly" onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button', { name: /^이메일/ }));
+    expect(onNavigate).toHaveBeenCalledWith('email');
   });
 });
 
@@ -65,16 +63,11 @@ describe('doctypes 레지스트리', () => {
   });
 });
 
-describe('MoreMenu (⋯ 더보기)', () => {
-  it('열면 항목이 보이고, 누르면 실행 후 닫힌다', async () => {
-    const { MoreMenu } = await import('../src/components/ToolbarButton');
-    const run = vi.fn();
-    render(<MoreMenu items={[{ label: 'Gmail 본문 가져오기', shortcut: 'Ctrl+Shift+I', onClick: run }]} />);
-    expect(screen.queryByRole('menu')).toBeNull();
-    fireEvent.click(screen.getByLabelText('더보기'));
-    fireEvent.click(screen.getByRole('menuitem', { name: /Gmail 본문 가져오기/ }));
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('menu')).toBeNull();
+describe('⋯ 더보기는 없다 (v0.32.0)', () => {
+  it('머리 줄 단추 모듈은 ⋯ 메뉴를 내보내지 않는다 — 그 자리는 아이콘 띠(IconBar)다 (tests/motion-icons)', async () => {
+    const mod = (await import('../src/components/ToolbarButton')) as Record<string, unknown>;
+    expect(mod.MoreMenu).toBeUndefined();
+    expect(typeof mod.IconBar).toBe('function');
   });
 });
 

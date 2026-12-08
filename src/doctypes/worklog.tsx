@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Allotment } from 'allotment';
 import 'allotment/dist/style.css';
-import { Building2, CalendarCheck, CalendarPlus, FileDown, FolderOpen, FolderSearch, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarPlus, FileDown, FolderCog, FolderSearch, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { Btn, MoreMenu } from '../components/ToolbarButton';
+import { Btn, IconBar } from '../components/ToolbarButton';
 import { WorklogEditor, type WorklogEditorHandle } from '../components/WorklogEditor';
 import { sameRef, useWorklog } from '../worklog/useWorklog';
 import { WorklogSidebar, type WorklogSidebarHandle } from '../worklog/components/WorklogSidebar';
@@ -38,10 +38,12 @@ const MARKER_BUTTONS: Array<{ kind: MarkerKind; label: string; hint: string }> =
 ];
 
 function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
-  const { toolbarSlot, navigate, intent, clearIntent } = useDocTypeHost();
+  const { toolbarSlot, navigate, intent, clearIntent, reportLog } = useDocTypeHost();
   // 홈에서 "이 사안 열기"로 넘어왔으면 오늘 일지 대신 그 파일을 먼저 연다
   const openAnchor = intent?.kind === 'worklog-open' ? intent.anchor : null;
-  const wl = useWorklog({ initial: openAnchor ? { folder: openAnchor.folder, name: openAnchor.name } : null });
+  // 사이드바의 폴더 나무에서 일지를 눌러 넘어왔으면 그 파일을 연다
+  const openFile = intent?.kind === 'worklog-file' ? intent.ref : null;
+  const wl = useWorklog({ initial: openAnchor ? { folder: openAnchor.folder, name: openAnchor.name } : openFile });
   const editorRef = useRef<WorklogEditorHandle | null>(null);
   const sidebarRef = useRef<WorklogSidebarHandle | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -122,6 +124,32 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     // wl.open은 열린 파일이 바뀔 때만 다시 본다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAnchor, wl.files, wl.current, doc, clearIntent]);
+
+  // 사이드바에서 누른 일지 — 목록에 없으면(방금 생긴 파일) 목록을 한 번 다시 읽고 찾는다
+  useEffect(() => {
+    if (!openFile || !wl.current) return; // 처음 여는 중이면 그때 연다(initial)
+    let alive = true;
+    void (async () => {
+      const target = wl.files.find((f) => sameRef(f, openFile)) ?? (await wl.refreshList()).find((f) => sameRef(f, openFile));
+      if (!alive) return;
+      clearIntent();
+      if (!target) return void toast.info('그 일지 파일을 찾지 못했습니다 — 이름이 바뀌었거나 지워졌습니다.');
+      await wl.open(target);
+    })();
+    return () => {
+      alive = false;
+    };
+    // wl.open·wl.refreshList는 누른 파일이 바뀔 때만 다시 본다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openFile, !wl.current]);
+
+  // 지금 연 일지를 앱 틀에 알린다 — 사이드바의 폴더 나무가 그 줄을 켠다
+  const curFolder = wl.current?.folder;
+  const curName = wl.current?.name;
+  useEffect(() => {
+    reportLog(curName === undefined ? null : { folder: curFolder ?? '', name: curName });
+    return () => reportLog(null);
+  }, [curFolder, curName, reportLog]);
 
   /** 이 일지의 ■ 줄에 붙일 표지 — 그 사안에 달린 할 일·달력 일정 */
   const pins = useMemo((): LinePin[] => {
@@ -290,17 +318,19 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
               disabled={!wl.current}
               onClick={openLink}
             />
-            <MoreMenu
+            <IconBar
+              label="일지 · 폴더"
               items={[
-                { label: '새 일지 (날짜 고르기)', icon: <NotebookPen size={13} />, onClick: () => setCreateOpen(true) },
-                { label: '목록 새로 고침', icon: <RefreshCw size={13} />, onClick: () => void wl.refreshList().then(() => wl.refreshCorpus()) },
-                { label: '고객사 등록 · 폴더 이름', icon: <Building2 size={13} />, hint: '사안 줄의 표지 ■ [고객사]로 가릅니다', onClick: () => setCustomersOpen(true) },
+                { label: '새 일지 (날짜 고르기)', icon: <NotebookPen size={15} />, hint: '오늘이 아닌 날의 일지를 만듭니다', onClick: () => setCreateOpen(true) },
+                { label: '목록 새로 고침', icon: <RefreshCw size={15} />, hint: '폴더의 일지 목록을 다시 읽습니다', onClick: () => void wl.refreshList().then(() => wl.refreshCorpus()) },
+                { label: '고객사 등록 · 폴더 이름', icon: <Building2 size={15} />, hint: '사안 줄의 표지 ■ [고객사]로 가릅니다', gap: true, onClick: () => setCustomersOpen(true) },
                 {
                   label: '탐색기에서 보기',
-                  icon: <FolderSearch size={13} />,
+                  icon: <FolderSearch size={15} />,
+                  hint: '지금 연 일지가 있는 자리를 엽니다',
                   onClick: () => void window.reportApi?.worklogReveal(wl.current ?? undefined),
                 },
-                { label: '작업일지 폴더 바꾸기', icon: <FolderOpen size={13} />, hint: wl.config?.root, onClick: () => void wl.pickRoot() },
+                { label: '작업일지 폴더 바꾸기', icon: <FolderCog size={15} />, hint: wl.config?.root, onClick: () => void wl.pickRoot() },
               ]}
             />
           </>,
@@ -485,5 +515,6 @@ export const worklogModule: DocTypeModule = {
   label: '작업일지',
   switchIcon: <NotebookPen size={12} />,
   switchHint: '작업일지 .txt — 루틴과 함께 쓰는 일일 기록',
+  nav: 'top',
   Workspace: WorklogWorkspace,
 };

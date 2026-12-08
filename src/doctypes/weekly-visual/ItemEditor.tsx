@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { ClientItem, ContentBlock, DialogTurn } from '@core/index';
+import { foldAway, unfoldIn } from '../../lib/motion';
 import {
   MAX_INDENT,
   NOTE_PREFIX,
@@ -210,6 +211,14 @@ export function ItemEditor({
   onLineToTurn,
 }: ItemEditorProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // 접고 펴기 — 접을 때는 본문이 접혀 들어간 뒤 떼고, 펼 때는 끼운 뒤 아래로 펼친다
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const wasCollapsed = useRef(collapsed);
+  useLayoutEffect(() => {
+    if (wasCollapsed.current && !collapsed) unfoldIn(bodyRef.current);
+    wasCollapsed.current = collapsed;
+  }, [collapsed]);
+  const toggleFold = () => (collapsed ? onToggleCollapse() : foldAway(bodyRef.current, onToggleCollapse));
   // 턴 추가·이동·분할 직후 포커스 — 렌더 후 대상 textarea를 찾아 포커스
   const turnRefs = useRef(new Map<string, HTMLTextAreaElement>());
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -393,7 +402,7 @@ export function ItemEditor({
               </div>
             )}
           </span>
-          <IconBtn title={collapsed ? '펼치기' : '접기'} onClick={onToggleCollapse}>
+          <IconBtn title={collapsed ? '펼치기' : '접기'} onClick={toggleFold}>
             {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
           </IconBtn>
           <IconBtn title="위로 이동" disabled={!canMoveUp} onClick={() => onMove(-1)}>
@@ -428,7 +437,7 @@ export function ItemEditor({
             className="vx-title"
           />
           {collapsed && (
-            <button type="button" className="vx-foldsum" onClick={onToggleCollapse} aria-expanded={false}>
+            <button type="button" className="vx-foldsum" onClick={toggleFold} aria-expanded={false}>
               턴 {turns}
               {pending > 0 && <span className="vx-foldsum-pending">미결 {pending}</span>}
               <ChevronRight size={12} aria-hidden="true" />
@@ -437,7 +446,7 @@ export function ItemEditor({
         </div>
 
         {!collapsed && (
-          <div className="vx-body">
+          <div className="vx-body" ref={bodyRef}>
             {item.content.length === 0 ? (
               // 본문이 없을 때만 — 무엇을 쓸 수 있는지 그 자리에서 고른다
               <div className="vx-empty">

@@ -3,6 +3,8 @@
  * 줄을 누르면 그 줄 아래로 상자가 펼쳐져 칸을 고친다. 입력칸은 모두 테두리 있는 상자다.
  */
 import { useEffect, useRef, useState } from 'react';
+import { StickyNote } from 'lucide-react';
+import { canAnimate, foldAway } from '../../lib/motion';
 import { mdw, relDay } from '../dates';
 import { BUCKETS, WAIT_NUDGE_DAYS, waitingDays, type Bucket, type TaskGroups } from '../model';
 import { candidateAge, type Candidate } from '../sources/worklog';
@@ -37,7 +39,21 @@ interface Props {
   /** Claude가 고친 뒤 아직 확인하지 않은 할 일 */
   changed?: Set<string>;
   showDone: boolean;
+  /** 저장된 할 일을 읽어 왔는가 — 읽어 온 뒤에 끼어드는 줄만 펼쳐지며 나타난다(기본 true) */
+  ready?: boolean;
   actions: TaskActions;
+}
+
+/** 체크 표시가 바뀐 모습을 이만큼 보인 뒤 줄을 접는다 */
+const CHECK_SHOW_MS = 170;
+/** 접은 뒤 이만큼 지나도 줄이 남아 있으면(저장하지 못함) 되돌린다 — 저장은 파일에 쓰고 돌아온다 */
+const CHECK_STAY_MS = 2500;
+/** 메모 표시에 올렸을 때 보이는 앞부분 */
+const MEMO_PEEK = 160;
+
+function memoPeek(note: string): string {
+  const text = note.trim();
+  return text.length > MEMO_PEEK ? `${text.slice(0, MEMO_PEEK)}…` : text;
 }
 
 function originLabel(origin: TaskOrigin): string {
@@ -50,7 +66,7 @@ function originLabel(origin: TaskOrigin): string {
 
 function OriginTag({ origin, onOpen }: { origin: TaskOrigin; onOpen(o: TaskOrigin): void }) {
   if (origin.kind === 'manual') return <span className="hm-org is-self">직접 입력</span>;
-  const title = origin.kind === 'worklog' ? `작업일지 탭에서 ${origin.anchor.name}의 그 사안을 엽니다` : '주간보고 탭으로 갑니다';
+  const title = origin.kind === 'worklog' ? `작업일지 화면에서 ${origin.anchor.name}의 그 사안을 엽니다` : '주간보고 화면으로 갑니다';
   return (
     <button type="button" className="hm-org" title={title} onClick={() => onOpen(origin)}>
       {originLabel(origin)} ↗
@@ -171,16 +187,33 @@ function TaskEditor({ task, actions, onClose }: { task: Task; actions: TaskActio
   );
 }
 
-export function TaskList({ today, groups, candidates, olderCandidates, lookbackDays, closed, focus, flash, changed, showDone, actions }: Props) {
+export function TaskList({ today, groups, candidates, olderCandidates, lookbackDays, closed, focus, flash, changed, showDone, ready = true, actions }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (id: string) => setOpen((cur) => (cur === id ? null : id));
+  // 목록이 한 번 그려진 뒤에 끼어드는 줄만 펼쳐지며 나타난다(새 할 일·묶음을 옮긴 것·끝낸 일 펴기) — 화면을 열 때는 바로 놓인다
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (ready) setLive(true);
+  }, [ready]);
+
+  /**
+   * 체크 — 표시가 먼저 바뀌고, 줄이 접혀 들어간 뒤 옮긴다(끝냄 ↔ 끝냄 취소). 누른 것이 어디로 갔는지 보이게.
+   * 움직일 수 없으면(테스트·움직임 줄이기) 바로 옮긴다.
+   */
+  const check = (t: Task, from: HTMLElement) => {
+    const item = from.closest<HTMLElement>('.hm-item');
+    if (!canAnimate(item)) return actions.toggleDone(t);
+    const mark = t.doneAt ? 'is-unchecking' : 'is-checking';
+    item.classList.add(mark);
+    foldAway(item, () => actions.toggleDone(t), { delay: CHECK_SHOW_MS, stay: CHECK_STAY_MS, onStay: () => item.classList.remove(mark) });
+  };
 
   const taskRow = (t: Task, bucket: Bucket | 'waiting' | 'done') => {
     const dim = !!focus && t.due !== focus;
     const closedOn = closed.get(t.id);
     const days = bucket === 'waiting' ? waitingDays(t, today) : 0;
     return (
-      <div key={t.id}>
+      <div key={t.id} className="hm-item">
         <div className={cx('hm-row', bucket === 'done' && 'is-done', dim && 'is-dim', flash === t.id && 'is-flash')} data-task={t.id}>
           {/* 기다리는 중도 체크해서 끝낸다 — 전에는 이 자리가 누를 수 없는 표지(…)라, 회신을 받아도 '내 차례'로 바꾼 뒤에야 끝낼 수 있었다(v0.29.2) */}
           <button
@@ -189,13 +222,19 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
             aria-pressed={!!t.doneAt}
             aria-label={`${t.title} — ${t.doneAt ? '끝냄 취소' : '끝냄으로'}`}
             title={bucket === 'waiting' ? '기다리는 중 — 회신을 받았으면 체크해 끝냅니다' : undefined}
-            onClick={() => actions.toggleDone(t)}
+            onClick={(e) => check(t, e.currentTarget)}
           />
           <button type="button" className="hm-ttl" aria-expanded={open === t.id} title={`${t.title} — 눌러서 고치기`} onClick={() => toggle(t.id)}>
             {t.title}
           </button>
+          {/* 메모가 있는 줄 — 끝낸 일도 같다. 올리면 앞부분이 보이고, 누르면 아래로 펼친다 */}
+          {t.note.trim() && (
+            <button type="button" className="hm-memo" aria-label={`${t.title} — 메모 보기`} aria-expanded={open === t.id} title={`메모 — ${memoPeek(t.note)}`} onClick={() => toggle(t.id)}>
+              <StickyNote size={13} aria-hidden="true" />
+            </button>
+          )}
           {changed?.has(t.id) && (
-            <span className="hm-tag" title="Claude가 고쳤습니다 — ⋯ 바뀐 기록에서 되돌릴 수 있습니다">
+            <span className="hm-tag" title="Claude가 고쳤습니다 — 머리 줄의 [바뀐 기록]에서 되돌릴 수 있습니다">
               바뀜
             </span>
           )}
@@ -229,7 +268,7 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
   };
 
   return (
-    <div data-testid="home-tasks">
+    <div data-testid="home-tasks" data-live={live ? '' : undefined}>
       {BUCKETS.map(({ id, label }) =>
         groups.buckets[id].length === 0 ? null : (
           <section key={id} data-bucket={id}>

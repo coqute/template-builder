@@ -115,7 +115,7 @@ function fakeApi(o: FakeOptions = {}) {
 function renderHome(api: unknown, intent: DocIntent | null = null, toolbarSlot: HTMLElement | null = null) {
   (window as unknown as { reportApi: unknown }).reportApi = api;
   const navigate = vi.fn();
-  const host: DocTypeHostValue = { toolbarSlot, registerHandlers: () => () => undefined, navigate, intent, clearIntent: vi.fn() };
+  const host: DocTypeHostValue = { toolbarSlot, registerHandlers: () => () => undefined, navigate, intent, clearIntent: vi.fn(), reportLog: vi.fn() };
   const Workspace = homeModule.Workspace;
   render(
     <DocTypeHostProvider value={host}>
@@ -1101,5 +1101,71 @@ describe('시작 화면 (useDocType)', () => {
   it('홈이 없는 목록에서는 예전 규칙 그대로', () => {
     store.set('tb:doc-type', 'email');
     expect(renderHook(() => useDocType(['weekly', 'email'])).result.current.docType).toBe('email');
+  });
+});
+
+describe('홈 화면 — 아이콘 띠 · 끝낸 일 · 메모 표시 (v0.32.0)', () => {
+  let slot: HTMLElement;
+  beforeEach(() => {
+    store.clear();
+    slot = document.createElement('div');
+    document.body.append(slot);
+  });
+  afterEach(() => {
+    cleanup();
+    slot.remove();
+    (window as unknown as { reportApi: unknown }).reportApi = undefined;
+  });
+
+  it('머리 줄에 ⋯ 메뉴가 없고, 그 안에 있던 기능이 아이콘 단추로 늘 보인다 — 숨긴 것이 없으면 까닭을 알린다', async () => {
+    const { api } = fakeApi({ tasks: [{ title: '오늘 할 일', due: TODAY }] });
+    renderHome(api, null, slot);
+    await screen.findByText('오늘 할 일', { selector: 'button' });
+    const labels = [...slot.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+    expect(labels).toEqual(['할 일 추가', '새로 고침', '무시한 후보·숨긴 일정', '바뀐 기록', 'Google 달력 열기', '저장 폴더 열기']);
+    expect(within(slot).queryByLabelText('더보기')).toBeNull();
+    const hidden = within(slot).getByRole('button', { name: '무시한 후보·숨긴 일정' });
+    expect(hidden.getAttribute('aria-disabled')).toBe('true');
+    expect(hidden.title).toContain('숨긴 것이 없습니다');
+    fireEvent.click(hidden);
+    expect(screen.queryByRole('dialog', { name: /숨긴/ })).toBeNull();
+    // 바뀐 기록은 한 번에 열린다(전에는 ⋯ → 바뀐 기록)
+    fireEvent.click(within(slot).getByRole('button', { name: '바뀐 기록' }));
+    expect(within(await screen.findByRole('dialog')).getByText('바뀐 기록')).toBeTruthy();
+  });
+
+  it('[끝낸 일]은 할 일 구역의 머리에 있다 — 켜면 끝낸 일과 메모 표시가 보이고, 켜 둔 것이 남는다', async () => {
+    const { api, state, outside } = fakeApi({ tasks: [{ title: '남은 일', due: TODAY }, { title: '끝낸 일감', note: '주기를 30초로 바꿈.\n하루 지켜봄.' }] });
+    outside({ type: 'task.done', id: state().tasks[1].id, done: true });
+    renderHome(api, null, slot);
+    await screen.findByText('남은 일', { selector: 'button' });
+    const section = screen.getByRole('region', { name: '할 일' });
+    const toggle = within(section).getByRole('button', { name: '끝낸 일 보기' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.textContent).toBe('끝낸 일 1');
+    expect(tasksBox().querySelector('[data-bucket="done"]')).toBeNull();
+    expect(within(tasksBox()).queryByText('끝낸 일감')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    const done = tasksBox().querySelector('[data-bucket="done"]') as HTMLElement;
+    expect(within(done).getByText('끝낸 일감')).toBeTruthy();
+    // 메모가 있는 줄에만 표시가 붙는다 — 올리면 앞부분이 보이고(title), 누르면 아래로 펼쳐 전부 보인다
+    const memo = within(done).getByRole('button', { name: '끝낸 일감 — 메모 보기' });
+    expect(memo.title).toBe('메모 — 주기를 30초로 바꿈.\n하루 지켜봄.');
+    expect(tasksBox().querySelectorAll('.hm-memo')).toHaveLength(1);
+    fireEvent.click(memo);
+    expect((within(done).getByRole('textbox', { name: /메모/ }) as HTMLTextAreaElement).value).toBe('주기를 30초로 바꿈.\n하루 지켜봄.');
+
+    // 화면을 떠났다 돌아와도 켜져 있다
+    cleanup();
+    renderHome(api, null, slot);
+    await screen.findByText('남은 일', { selector: 'button' });
+    expect(within(screen.getByRole('region', { name: '할 일' })).getByRole('button', { name: '끝낸 일 보기' }).getAttribute('aria-pressed')).toBe('true');
+    expect(await within(tasksBox()).findByText('끝낸 일감')).toBeTruthy();
+    // 다시 누르면 접히고, 그것도 남는다
+    fireEvent.click(within(screen.getByRole('region', { name: '할 일' })).getByRole('button', { name: '끝낸 일 보기' }));
+    expect(within(tasksBox()).queryByText('끝낸 일감')).toBeNull();
+    expect(store.get('tb:home-done')).toBe('0');
   });
 });

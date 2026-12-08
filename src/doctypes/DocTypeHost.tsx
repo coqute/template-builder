@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type MutableRefObject } from 'react';
+import type { WorklogFileRef } from '../../electron/worklog-types';
 import type { WorklogAnchor } from '../planner/types';
 
 /**
@@ -22,6 +23,8 @@ export interface DocTypeHandlers {
 export type DocIntent =
   /** 작업일지 탭: 그 파일의 그 사안 */
   | { kind: 'worklog-open'; anchor: WorklogAnchor }
+  /** 작업일지 탭: 그 일지 파일 (사이드바의 폴더 나무에서 누른 것) */
+  | { kind: 'worklog-file'; ref: WorklogFileRef }
   /** 홈: 그 할 일·일정을 눈에 띄게 */
   | { kind: 'home-focus'; taskId?: string; eventKey?: string };
 
@@ -36,6 +39,8 @@ export interface DocTypeHostValue {
   intent: DocIntent | null;
   /** 전달받은 것을 처리했다 */
   clearIntent: () => void;
+  /** 작업일지 화면이 지금 연 일지를 알린다(없으면 null) — 사이드바의 폴더 나무가 그 줄을 켠다 */
+  reportLog: (ref: WorklogFileRef | null) => void;
 }
 
 const Ctx = createContext<DocTypeHostValue | null>(null);

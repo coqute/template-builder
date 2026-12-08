@@ -308,6 +308,7 @@ function mountWorklog() {
   document.body.appendChild(slot);
   let handlers: MutableRefObject<DocTypeHandlers> | null = null;
   const host: DocTypeHostValue = {
+    reportLog: vi.fn(),
     toolbarSlot: slot,
     registerHandlers: (ref) => {
       handlers = ref;

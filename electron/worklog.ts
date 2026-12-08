@@ -65,8 +65,8 @@ function configFile(): string {
   return path.join(app.getPath('userData'), 'worklog.json');
 }
 
-/** 저장된 작업일지 폴더 — 처음이면 기본 폴더가 있을 때 그것을 쓴다 */
-async function getRoot(): Promise<string> {
+/** 저장된 작업일지 폴더 — 처음이면 기본 폴더가 있을 때 그것을 쓴다 (사이드바의 폴더 나무도 이 값을 맨 위에 둔다) */
+export async function getRoot(): Promise<string> {
   try {
     const raw = JSON.parse(await fs.readFile(configFile(), 'utf8')) as { root?: unknown };
     if (typeof raw.root === 'string') return raw.root;

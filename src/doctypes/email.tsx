@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { UNDO_MS } from '../lib/undo';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { ClipboardCopy, FileDown, FileText, Mail, Mails, RotateCcw, ScrollText } from 'lucide-react';
+import { ClipboardCopy, FileDown, FolderOpen, Mail, Mails, RotateCcw, ScrollText } from 'lucide-react';
 import { EmailWorkspace } from '../email/components/EmailWorkspace';
 import { EmailStatusBar } from '../email/components/EmailStatusBar';
 import { ComposeFromTextDialog } from '../email/components/ComposeFromTextDialog';
@@ -10,7 +10,7 @@ import { useEmailDoc } from '../email/useEmailDoc';
 import { useEmailState } from '../email/useEmailState';
 import { useEmailExport } from '../email/useEmailExport';
 import { getTemplates } from '../email/templates';
-import { Btn, MoreMenu } from '../components/ToolbarButton';
+import { Btn, IconBar } from '../components/ToolbarButton';
 import { composeNames } from '../ai/emailCompose';
 import type { EmailDocState } from '../email/types';
 import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
@@ -159,25 +159,29 @@ function EmailModuleWorkspace({
               disabled={draftDisabled}
               onClick={() => void emailExport.createDraft()}
             />
-            <MoreMenu
+            <IconBar
+              label="새로 쓰기 · 입력값"
               items={[
                 {
                   label: '새 이메일',
                   shortcut: 'Ctrl+N',
-                  icon: <RotateCcw size={13} />,
-                  hint: '현재 템플릿의 기본값으로 초기화 (되돌리기 가능)',
+                  icon: <RotateCcw size={15} />,
+                  hint: '지금 서식의 기본값으로 비웁니다 · 되돌리기 가능',
                   onClick: resetWithUndo,
                 },
                 {
-                  label: '입력값 열기 (.json)',
+                  label: '입력값 열기',
                   shortcut: 'Ctrl+O',
-                  icon: <FileText size={13} />,
+                  icon: <FolderOpen size={15} />,
+                  hint: '저장해 둔 입력값(.json)을 불러옵니다',
+                  gap: true,
                   onClick: () => void emailExport.openEmail(),
                 },
                 {
-                  label: '입력값 저장 (.json)',
+                  label: '입력값 저장',
                   shortcut: 'Ctrl+S',
-                  icon: <FileDown size={13} />,
+                  icon: <FileDown size={15} />,
+                  hint: '칸에 적은 값을 .json 파일로 남깁니다',
                   onClick: () => void emailExport.saveEmail(),
                 },
               ]}

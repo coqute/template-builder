@@ -1,5 +1,6 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { UNDO_MS } from '../../lib/undo';
+import { foldAway, unfoldIn } from '../../lib/motion';
 import {
   CalendarPlus,
   ChevronDown,
@@ -340,13 +341,29 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
   const missing = missingDates(report);
   const h = history.current;
 
-  const toggleDay = (date: string) =>
-    setCollapsedDays((s) => {
-      const n = new Set(s);
-      if (n.has(date)) n.delete(date);
-      else n.add(date);
-      return n;
-    });
+  /** 방금 편 날 — 그려진 뒤 그 묶음이 아래로 펼쳐진다 */
+  const dayOpened = useRef<string | null>(null);
+  const dayBody = (date: string) => document.getElementById(`vday-${date}`)?.querySelector<HTMLElement>(':scope > [data-fold]') ?? null;
+  const toggleDay = (date: string) => {
+    const flip = () =>
+      setCollapsedDays((s) => {
+        const n = new Set(s);
+        if (n.has(date)) n.delete(date);
+        else n.add(date);
+        return n;
+      });
+    // 접을 때는 묶음이 접혀 들어간 뒤 뗀다. 펼 때는 끼운 뒤 펼친다(아래의 효과)
+    if (collapsedDays.has(date)) {
+      dayOpened.current = date;
+      flip();
+    } else foldAway(dayBody(date), flip);
+  };
+  useLayoutEffect(() => {
+    const date = dayOpened.current;
+    if (!date) return;
+    dayOpened.current = null;
+    unfoldIn(dayBody(date));
+  }, [collapsedDays]);
   const toggleItem = (key: string) =>
     setCollapsedItems((s) => {
       const n = new Set(s);
@@ -575,7 +592,7 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
                   />
                 </div>
               ) : dayCollapsed ? null : (
-                <div>
+                <div data-fold="">
                   {day.partial && (
                     <div className="vx-dayline">
                       <Chip

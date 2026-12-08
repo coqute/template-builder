@@ -105,7 +105,7 @@ export function Agenda({ today, days, past, cal, changes, linked, notes, focus, 
               </button>
             ))}
             {linked.has(e.key) && (
-              <button type="button" className="hm-org" aria-label={`이어진 일지 사안 열기 — ${e.title}`} title="작업일지 탭에서 이어진 사안을 엽니다" onClick={() => actions.openCase(e)}>
+              <button type="button" className="hm-org" aria-label={`이어진 일지 사안 열기 — ${e.title}`} title="작업일지 화면에서 이어진 사안을 엽니다" onClick={() => actions.openCase(e)}>
                 일지 ↗
               </button>
             )}

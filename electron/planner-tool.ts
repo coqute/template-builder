@@ -216,7 +216,7 @@ async function worklogRoot(env: ToolEnv): Promise<string> {
   applyCustomerSettings({ names: info.customers ?? [], defaultCustomer: info.defaultCustomer ?? '', folder: info.customerFolder ?? null });
   const root = env.worklogRoot ?? (process.env.TB_WORKLOG_ROOT?.trim() || info.worklogRoot || '');
   if (!root) {
-    throw new ToolError('작업일지 폴더를 모릅니다 — 앱에서 작업일지 탭을 한 번 열거나, 환경 변수 TB_WORKLOG_ROOT에 폴더 경로를 넣으세요.');
+    throw new ToolError('작업일지 폴더를 모릅니다 — 앱에서 작업일지 화면을 한 번 열거나, 환경 변수 TB_WORKLOG_ROOT에 폴더 경로를 넣으세요.');
   }
   if (!(await isDir(root))) throw new ToolError(`작업일지 폴더가 없습니다: ${root}`);
   return root;
@@ -664,7 +664,7 @@ async function undo(env: ToolEnv, args: Args): Promise<unknown> {
   if (typeof args.rev !== 'number' || !Number.isInteger(args.rev)) throw new ToolError('rev(되돌릴 기록의 번호)가 필요합니다 — planner_changes로 확인하세요.');
   const entry = (await readLog(env.dir, 500)).find((e) => e.rev === args.rev);
   if (!entry) throw new ToolError(`기록 ${args.rev}번을 찾지 못했습니다(최근 500줄만 남습니다).`);
-  if (entry.by !== env.by) throw new ToolError('앱에서 사용자가 고친 기록입니다 — 도구는 자기가 고친 것만 되돌립니다. 앱의 ⋯ → 바뀐 기록에서 되돌리세요.');
+  if (entry.by !== env.by) throw new ToolError('앱에서 사용자가 고친 기록입니다 — 도구는 자기가 고친 것만 되돌립니다. 앱 홈 머리 줄의 [바뀐 기록]에서 되돌리세요.');
   const ops = undoOps(entry);
   if (!ops) throw new ToolError('되돌릴 수 없는 기록입니다.');
   // 그 뒤에 다시 바뀐 할 일은 되돌리지 않는다 — 나중에 고친 것까지 함께 돌아가기 때문이다

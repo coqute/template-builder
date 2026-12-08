@@ -318,6 +318,29 @@ export function HelpDrawer({
             <ThemeToggle theme={theme} onChange={onThemeChange} />
           </section>
 
+          <section className="mb-3 rounded-card border border-rule bg-bg p-3">
+            <h3 className="mb-2 text-xs font-semibold text-fg">{isMono ? '$ sidebar' : '사이드바 · 폴더'}</h3>
+            <ul className="space-y-1 text-[11px] text-fg-soft">
+              <li>
+                왼쪽 사이드바에서 화면을 오갑니다(로고는 홈). <span className="kbd">Ctrl+\</span>로 접고 폅니다 — 창이 좁으면 접힌 채로 시작합니다.
+              </li>
+              <li>
+                <b>폴더</b>에는 작업일지 폴더가 늘 맨 위에 있고, <b>폴더 붙이기</b>로 다른 폴더를 더합니다. 폴더는 지금 자리에 그대로 둡니다 — 떼어도 디스크의 폴더는 지워지지 않습니다.
+              </li>
+              <li>일지는 작업일지 화면에서, 그 밖의 파일은 그 종류의 기본 프로그램에서 열립니다. 실행 파일·바로 가기는 열지 않습니다(줄 끝의 탐색기에서 보기로).</li>
+              <li>날짜가 붙은 파일은 새것부터 놓이고 많으면 달로 묶입니다. 폴더 머리의 새로 고침으로 펴 둔 폴더를 다시 읽습니다.</li>
+            </ul>
+          </section>
+
+          <section className="mb-3 rounded-card border border-rule bg-bg p-3">
+            <h3 className="mb-2 text-xs font-semibold text-fg">{isMono ? '$ icons' : '머리 줄의 아이콘'}</h3>
+            <ul className="space-y-1 text-[11px] text-fg-soft">
+              <li>머리 줄 오른쪽의 아이콘은 그 화면의 나머지 기능입니다 — 메뉴에 넣지 않고 모두 늘 보입니다. 올려 두면 이름과 하는 일·단축키가 말풍선으로 뜹니다(Tab으로 옮겨도 뜹니다).</li>
+              <li>지금 쓸 수 없는 기능은 흐리게 보이고, 말풍선이 까닭을 알려 줍니다. 켜고 끄는 기능은 켜져 있는 동안 테두리가 생깁니다.</li>
+              <li>접고 펴기·줄이 접히는 움직임은 Windows 설정의 애니메이션 효과를 끄면 함께 꺼집니다.</li>
+            </ul>
+          </section>
+
           {/* AI(Claude API) — 모든 탭 공통 (키·모델) */}
           <AiSettings mono={isMono} open={open} />
 
@@ -340,7 +363,7 @@ export function HelpDrawer({
                   <li>5. <b>임시보관함</b>(Ctrl+Enter) → Gmail 초안(이미지 인라인 포함) → Gmail에서 검토 후 발송</li>
                 </ul>
                 <p className="mt-2 text-[11px] leading-relaxed text-fg-muted">
-                  본문 없는 서식(라이선스 전달 등)은 <b>HTML 복사</b>도 제공합니다. 입력값 .json 열기·저장은 툴바 ⋯ 메뉴에 있습니다.
+                  본문 없는 서식(라이선스 전달 등)은 <b>HTML 복사</b>도 제공합니다. 입력값 .json 열기·저장은 머리 줄 오른쪽의 아이콘에 있습니다.
                 </p>
               </section>
 
@@ -458,7 +481,7 @@ export function HelpDrawer({
                   <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">O</kbd> / <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">S</kbd> &nbsp;열기 / 저장</li>
                   <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Shift</kbd>+<kbd className="kbd">C</kbd> &nbsp;HTML 복사 (합본 포함)</li>
                   <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Enter</kbd> &nbsp;임시보관함 (받는사람·참조는 위 설정)</li>
-                  <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Shift</kbd>+<kbd className="kbd">I</kbd> &nbsp;Gmail 본문 가져오기 (툴바 ⋯)</li>
+                  <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Shift</kbd>+<kbd className="kbd">I</kbd> &nbsp;Gmail 본문 가져오기 (머리 줄의 아이콘)</li>
                   <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Z</kbd> / <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Shift</kbd>+<kbd className="kbd">Z</kbd> &nbsp;되돌리기 / 다시 실행 (비주얼은 문서 단위)</li>
                   <li><kbd className="kbd">Tab</kbd> / <kbd className="kbd">Shift</kbd>+<kbd className="kbd">Tab</kbd> &nbsp;텍스트 모드 들여쓰기 / 내어쓰기</li>
                   <li><kbd className="kbd">F1</kbd> &nbsp;설정 · 도움말</li>
@@ -512,7 +535,7 @@ function WorklogGuide({ mono }: { mono: boolean }) {
         <h3 className="mb-2 text-xs font-semibold text-fg">{mono ? '$ customers' : '여러 고객사'}</h3>
         <ul className="space-y-1 text-[11px] leading-relaxed text-fg-soft">
           <li>모든 고객사의 일지를 <b>한 폴더에 하루 한 파일</b>로 씁니다 — 고객사는 사안 줄의 표지 <b>■ [고객사]</b>로 가릅니다(기타 폴더는 그대로 따로).</li>
-          <li>목록 위 <b>[+ 고객사]</b>(또는 ⋯ 메뉴)에서 고객사를 등록하고 기본 고객사를 고릅니다. 등록한 이름일 때만 표지로 읽습니다 — [긴급] 같은 대괄호는 사안 글 그대로입니다.</li>
+          <li>목록 위 <b>[+ 고객사]</b>(또는 머리 줄의 고객사 아이콘)에서 고객사를 등록하고 기본 고객사를 고릅니다. 등록한 이름일 때만 표지로 읽습니다 — [긴급] 같은 대괄호는 사안 글 그대로입니다.</li>
           <li>편집기 머리 줄의 <b>고객사</b>에서 커서가 있는 사안의 고객사를 바꾸면 표지가 달리거나 떼어집니다. 목록의 고객사 칩은 그 고객사의 사안이 있는 날만 보입니다.</li>
           <li>홈의 후보·할 일, [대화 → 블록], 주간보고 가져오기(@SUM [고객사]·@CUS)가 표지를 따릅니다. 고객사 일지 폴더의 이름도 같은 창에서 바꿉니다.</li>
         </ul>
@@ -521,7 +544,7 @@ function WorklogGuide({ mono }: { mono: boolean }) {
         <h3 className="mb-2 text-xs font-semibold text-fg">{mono ? '$ routine' : '작업일지 루틴과 함께 쓰기'}</h3>
         <p className="text-[11px] leading-relaxed text-fg-soft">
           쓰기를 멈추면 1.5초 뒤 자동 저장합니다. 루틴이 파일 끝에 덧붙이면 3초 안에 편집 중인 내용 끝에 합쳐 다시 저장하므로, 메모장처럼 덮어써서 사라지지 않습니다.
-          다른 프로그램에서 파일을 고친 경우에만 멈추고 어느 쪽을 쓸지 묻습니다(덮어쓰기 전 백업). 주간보고 ⋯ 메뉴의 [작업일지에서 가져오기]로 한 주의 일지를 주간보고로 만들 수 있습니다.
+          다른 프로그램에서 파일을 고친 경우에만 멈추고 어느 쪽을 쓸지 묻습니다(덮어쓰기 전 백업). 주간보고 머리 줄의 [작업일지에서 가져오기] 아이콘으로 한 주의 일지를 주간보고로 만들 수 있습니다.
         </p>
       </section>
     </>

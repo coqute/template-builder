@@ -225,7 +225,8 @@ describe('움직임 규칙 (src/styles/tokens.css)', () => {
   });
 
   it('움직임 줄이기를 켰으면 전부 끈다', () => {
-    const reduce = motion.slice(motion.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+    // 이 규칙들 바로 뒤의 묶음부터 본다 — 파일 끝에는 v0.32.0에서 넣은 움직임의 묶음이 따로 있다(tests/motion-icons)
+    const reduce = motion.slice(motion.indexOf('@media (prefers-reduced-motion: reduce)', motion.indexOf('.tb-drawer-out {')));
     for (const cls of MOVING) expect(reduce).toContain(cls);
     expect(reduce).toMatch(/animation:\s*none\s*!important/);
     expect(reduce).toMatch(/\.tb-drawer, \.tb-drawer-out\s*\{\s*transition:\s*none/);

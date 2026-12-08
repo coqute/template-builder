@@ -1,0 +1,212 @@
+/**
+ * 사이드바의 폴더 나무 (v0.31.0) — 붙인 폴더를 보이고, 누르면 한 층씩 읽고, 일지는 작업일지 화면으로·그 밖의 파일은 기본 프로그램으로.
+ * main 쪽 통로는 가짜로 바꾼다. 이름은 모두 합성 값이다.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { FolderEntry, FolderRoot } from '../electron/folders-types';
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+const store = new Map<string, string>();
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, String(v)),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+  key: (i: number) => [...store.keys()][i] ?? null,
+  get length() {
+    return store.size;
+  },
+});
+
+const toast = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
+
+const DOC = 'C:\\예시\\Document';
+const GONE = 'D:\\빠진 드라이브\\자료';
+const WORK: FolderRoot = { id: 'work', name: '작업 폴더', path: 'C:\\예시\\작업 폴더', work: true };
+const fake = vi.hoisted(() => ({
+  roots: [] as FolderRoot[],
+  tree: {} as Record<string, FolderEntry[]>,
+  api: {
+    preview: false,
+    roots: vi.fn(),
+    attach: vi.fn(),
+    detach: vi.fn(),
+    list: vi.fn(),
+    open: vi.fn(),
+    reveal: vi.fn(),
+  },
+}));
+vi.mock('../src/folders/api', () => ({ foldersApi: () => fake.api }));
+
+import { FolderTree } from '../src/folders/FolderTree';
+
+const file = (name: string): FolderEntry => ({ name, dir: false });
+/** 나무의 줄 — 줄 끝의 단추(탐색기에서 보기·떼기)와 이름이 겹치므로 이름 칸의 글자로 찾는다 */
+const row = (name: string) => {
+  const hit = [...document.querySelectorAll<HTMLButtonElement>('button.tb-it')].filter((b) => b.querySelector('.t')?.textContent === name);
+  if (hit.length !== 1) throw new Error(`"${name}" 줄이 ${hit.length}개`);
+  return hit[0];
+};
+const findRow = (name: string) => waitFor(() => row(name));
+const act1 = (name: string) => screen.getByRole('button', { name });
+
+beforeEach(() => {
+  store.clear();
+  vi.clearAllMocks();
+  fake.roots = [WORK, { id: DOC, name: 'Document', path: DOC, work: false }, { id: GONE, name: '자료', path: GONE, work: false, missing: true }];
+  fake.tree = {
+    'work|': [{ name: '고객사 작업 내용', dir: true, count: 2 }, file('자주 쓰는 명령.txt')],
+    'work|고객사 작업 내용': [file('[2026-12-03] 수집 점검.txt'), file('[2026-12-04] 에이전트 설치 지원.txt')],
+    [`${DOC}|`]: [{ name: '제안서', dir: true, count: 1 }, file('소개서.pdf')],
+    [`${DOC}|제안서`]: [file('제안서_예시IT.pptx')],
+  };
+  fake.api.roots.mockImplementation(async () => ({ ok: true, roots: fake.roots }));
+  fake.api.list.mockImplementation(async ({ root, rel }: { root: string; rel: string }) => {
+    const entries = fake.tree[`${root}|${rel}`];
+    return entries ? { ok: true, entries, more: 0 } : { ok: false, error: '폴더가 없습니다 — 이름이 바뀌었거나 지워졌습니다.' };
+  });
+  fake.api.open.mockResolvedValue({ ok: true });
+  fake.api.reveal.mockResolvedValue({ ok: true });
+});
+afterEach(cleanup);
+
+async function mount(props: Partial<Parameters<typeof FolderTree>[0]> = {}) {
+  const onOpenLog = vi.fn();
+  render(<FolderTree activeLog={null} onOpenLog={onOpenLog} {...props} />);
+  await findRow('작업 폴더');
+  return { onOpenLog };
+}
+
+describe('폴더 나무', () => {
+  it('작업일지 폴더가 맨 위에 펴진 채로, 붙인 폴더는 접힌 채로 보인다', async () => {
+    await mount();
+    await findRow('고객사 작업 내용');
+    expect(row('작업 폴더').getAttribute('aria-expanded')).toBe('true');
+    expect(row('Document').getAttribute('aria-expanded')).toBe('false');
+    expect(row('고객사 작업 내용').textContent).toBe('고객사 작업 내용2'); // 안의 항목 수
+    expect(fake.api.list).toHaveBeenCalledTimes(1); // 펴 둔 폴더만 읽는다
+    expect(screen.queryByText('소개서.pdf')).toBeNull();
+  });
+
+  it('폴더를 누르면 그 한 층을 읽어 편다 — 다시 누르면 접고, 편 것을 기억한다', async () => {
+    await mount();
+    fireEvent.click(row('Document'));
+    await screen.findByText('소개서.pdf');
+    expect(fake.api.list).toHaveBeenCalledWith({ root: DOC, rel: '' });
+    fireEvent.click(row('제안서'));
+    await screen.findByText('제안서_예시IT.pptx');
+    expect(fake.api.list).toHaveBeenCalledWith({ root: DOC, rel: '제안서' });
+    expect(JSON.parse(store.get('tb:sidebar-open') ?? '[]')).toEqual(expect.arrayContaining(['work|', `${DOC}|`, `${DOC}|제안서`]));
+
+    fireEvent.click(row('Document'));
+    expect(screen.queryByText('소개서.pdf')).toBeNull();
+    cleanup();
+
+    // 다시 띄우면 펴 두었던 폴더가 그대로 펴진다
+    store.set('tb:sidebar-open', JSON.stringify(['work|', `${DOC}|`]));
+    await mount();
+    await screen.findByText('소개서.pdf');
+  });
+
+  it('작업일지 폴더의 일지는 작업일지 화면에서 열고, 열려 있는 일지의 줄을 켠다', async () => {
+    const active = { folder: '고객사 작업 내용', name: '[2026-12-04] 에이전트 설치 지원.txt' };
+    const { onOpenLog } = await mount({ activeLog: active });
+    fireEvent.click(await findRow('고객사 작업 내용'));
+    // 새것부터 — 날짜·요일·제목으로 보인다
+    const on = await findRow('12-04 금 · 에이전트 설치 지원');
+    expect(on.getAttribute('aria-current')).toBe('page');
+    const other = row('12-03 목 · 수집 점검');
+    expect(other.getAttribute('aria-current')).toBeNull();
+    expect(on.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(other);
+    expect(onOpenLog).toHaveBeenCalledWith({ folder: '고객사 작업 내용', name: '[2026-12-03] 수집 점검.txt' });
+    expect(fake.api.open).not.toHaveBeenCalled();
+  });
+
+  it('그 밖의 파일은 기본 프로그램으로 연다 — 열지 못하면 까닭을 알린다', async () => {
+    const { onOpenLog } = await mount();
+    fireEvent.click(await findRow('자주 쓰는 명령.txt'));
+    await waitFor(() => expect(fake.api.open).toHaveBeenCalledWith({ root: 'work', rel: '자주 쓰는 명령.txt' }));
+    expect(onOpenLog).not.toHaveBeenCalled();
+
+    fake.api.open.mockResolvedValueOnce({ ok: false, error: '실행 파일·바로 가기는 앱에서 열지 않습니다 — 탐색기에서 보기로 여세요.' });
+    fireEvent.click(row('Document'));
+    fireEvent.click(await findRow('소개서.pdf'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('앱에서 열지 않습니다')));
+    expect(fake.api.open).toHaveBeenLastCalledWith({ root: DOC, rel: '소개서.pdf' });
+  });
+
+  it('줄 끝의 단추로 탐색기에서 본다', async () => {
+    await mount();
+    await findRow('고객사 작업 내용');
+    fireEvent.click(act1('고객사 작업 내용 — 탐색기에서 보기'));
+    await waitFor(() => expect(fake.api.reveal).toHaveBeenCalledWith({ root: 'work', rel: '고객사 작업 내용' }));
+    fireEvent.click(act1('작업 폴더 — 탐색기에서 보기'));
+    await waitFor(() => expect(fake.api.reveal).toHaveBeenCalledWith({ root: 'work', rel: '' }));
+  });
+
+  it('폴더 붙이기 — 붙인 폴더가 펴진 채로 나타난다. 그만두면 그대로', async () => {
+    const GUIDE = 'C:\\예시\\guide-docs';
+    await mount();
+    fake.api.attach.mockResolvedValueOnce({ ok: true, roots: fake.roots }); // 고르기 창에서 그만둠
+    fireEvent.click(row('폴더 붙이기'));
+    await waitFor(() => expect(fake.api.attach).toHaveBeenCalledTimes(1));
+    expect(toast.success).not.toHaveBeenCalled();
+
+    fake.tree[`${GUIDE}|`] = [file('alert-setup.md')];
+    fake.api.attach.mockResolvedValueOnce({ ok: true, roots: [...fake.roots, { id: GUIDE, name: 'guide-docs', path: GUIDE, work: false }] });
+    fireEvent.click(row('폴더 붙이기'));
+    await screen.findByText('alert-setup.md');
+    expect(row('guide-docs').getAttribute('aria-expanded')).toBe('true');
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('지금 자리에 그대로'));
+
+    fake.api.attach.mockResolvedValueOnce({ ok: false, error: '이미 붙인 폴더입니다.' });
+    fireEvent.click(row('폴더 붙이기'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('붙이지 못했습니다: 이미 붙인 폴더입니다.'));
+  });
+
+  it('떼기 — 작업일지 폴더에는 없고, 붙인 폴더는 목록에서만 빠진다', async () => {
+    await mount();
+    expect(screen.queryByRole('button', { name: '작업 폴더 떼기' })).toBeNull();
+    fake.api.detach.mockResolvedValueOnce({ ok: true, roots: [WORK] });
+    fireEvent.click(act1('Document 떼기'));
+    await waitFor(() => expect(screen.queryByText('Document')).toBeNull());
+    expect(fake.api.detach).toHaveBeenCalledWith(DOC);
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('디스크의 폴더는 그대로'));
+  });
+
+  it('지금 없는 폴더는 없다고 보이고 읽지 않는다 — 뗄 수는 있다', async () => {
+    store.set('tb:sidebar-open', JSON.stringify(['work|', `${GONE}|`]));
+    await mount();
+    const gone = row('자료');
+    expect(gone.textContent).toBe('자료없음');
+    expect(gone.getAttribute('aria-expanded')).toBeNull();
+    fireEvent.click(gone);
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('지금은 없습니다'));
+    expect(fake.api.list.mock.calls.some(([ref]) => (ref as { root: string }).root === GONE)).toBe(false);
+    expect(act1('자료 떼기')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '자료 — 탐색기에서 보기' })).toBeNull();
+  });
+
+  it('읽지 못한 폴더는 그 자리에 까닭을 보인다', async () => {
+    delete fake.tree[`${DOC}|`];
+    await mount();
+    fireEvent.click(row('Document'));
+    expect((await screen.findByRole('alert')).textContent).toContain('폴더가 없습니다');
+  });
+
+  it('새로 고침 — 펴 둔 폴더를 다시 읽는다 (루틴·탐색기가 더한 파일이 보인다)', async () => {
+    await mount();
+    await findRow('자주 쓰는 명령.txt');
+    fake.tree['work|'] = [...fake.tree['work|'], file('방문 준비물.txt')];
+    await act(async () => {
+      fireEvent.click(act1('폴더 새로 고침'));
+    });
+    await findRow('방문 준비물.txt');
+    expect(fake.api.roots).toHaveBeenCalledTimes(2);
+  });
+});
