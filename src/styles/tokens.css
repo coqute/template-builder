@@ -1227,6 +1227,8 @@ html[data-theme] {
   /* 튕기지 않는 스프링(임계 감쇠) — src/lib/motion.ts의 SPRING과 같은 값 */
   --ease-spring: linear(0, 0.015 2%, 0.0532 4%, 0.1064 6%, 0.1684 8%, 0.2348 10%, 0.3192 12.5%, 0.4012 15%, 0.493 18%, 0.5753 21%, 0.6691 25%, 0.762 30%, 0.8314 35%, 0.8902 41%, 0.9346 48%, 0.9644 56%, 0.9837 66%, 0.9937 78%, 0.9976 90%, 1);
   --motion-close: 280ms;
+  /* 마우스를 올리거나 누를 때 — 색·테가 바뀌는 시간 */
+  --motion-tap: 130ms;
   /* 시작 크기 — 창·메뉴 */
   --zoom-pop: 0.9;
   /* 높이를 auto까지 부드럽게 — 줄 아래로 펼쳐지는 것 */
@@ -1261,8 +1263,8 @@ html[data-theme] {
 }
 
 /* ── 로고 = 홈 단추 (v0.27.1) ─────────────────────────────────────────────
-   탭 줄에 홈이 없다. 로고를 누르면 홈으로 간다.
-   로고에는 테두리도 바탕도 두지 않는다(v0.27.2, 사용자 지시) — 홈에 있을 때도 그대로다(탭 줄에 켜진 칸이 없는 것이 표시다).
+   로고를 누르면 홈으로 간다(v0.31.0부터 사이드바 맨 위 — 접으면 머리 줄).
+   로고에는 테두리도 바탕도 두지 않는다(v0.27.2, 사용자 지시) — 홈에 있을 때도 그대로다(홈에 있다는 표시는 사이드바의 홈 줄이 한다).
    마우스를 올리면 살짝 옅어지고, 키보드로 왔을 때만 초점 표시가 보인다. */
 .tb-logo {
   display: inline-flex;
@@ -1282,4 +1284,120 @@ html[data-theme] {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: var(--radius-sharp);
+}
+
+/* ── 사이드바 (v0.31.0) ───────────────────────────────────────────────────
+   왼쪽에 창 높이 전체로 놓인다 — 화면(홈·작업일지·쓰기)과 폴더로 가는 길.
+   켜진 줄은 흰 칸 + 테 + 굵은 글자다. 채우지 않는다 — 채움(잉크색)은 결과를 내는 단추에만 쓴다. */
+.tb-side { display: flex; width: 232px; flex-shrink: 0; flex-direction: column; border-right: 1px solid var(--rule); background: var(--bg-deep); }
+.tb-side-top { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; height: var(--gap-toolbar, 56px); padding: 0 10px 0 16px; }
+.tb-side-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 0 8px 8px; }
+.tb-side-foot { flex-shrink: 0; padding: 6px 8px 8px; border-top: 1px solid var(--rule); }
+.tb-side-sec { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-top: 12px; padding: 0 4px 0 8px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--fg-muted); }
+.tb-side-sec button { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sharp); background: none; color: var(--fg-muted); cursor: pointer; }
+.tb-side-sec button:hover { background: var(--bg-sunken); color: var(--fg); }
+.tb-side-sec button:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.tb-side-sec button:disabled { cursor: default; opacity: 0.5; }
+.tb-side-note { margin: 0; padding: 4px 8px 4px 30px; font-size: 11px; line-height: 1.5; color: var(--fg-muted); white-space: normal; }
+
+/* 한 줄 — 화면·폴더·파일이 같은 뼈대를 쓴다 */
+.tb-it { display: flex; width: 100%; height: 28px; box-sizing: border-box; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-sharp); background: transparent; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--fg-soft); text-align: left; white-space: nowrap; cursor: pointer; }
+.tb-it { transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease; }
+.tb-it:hover { background: var(--bg-sunken); color: var(--fg); }
+.tb-it:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.tb-it[aria-current='page'] { border-color: var(--rule-strong); background: var(--bg); font-weight: 700; color: var(--fg); }
+.tb-it .t { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.tb-it .n { flex-shrink: 0; font-size: 10.5px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.tb-it .tw { display: inline-flex; width: 14px; flex-shrink: 0; align-items: center; justify-content: center; color: var(--fg-muted); }
+.tb-it.is-root { font-weight: 600; }
+.tb-it.is-missing { color: var(--fg-muted); }
+.tb-it.is-file { height: 24px; font-size: 12px; font-weight: 400; }
+.tb-it.is-file[aria-current='page'] { font-weight: 600; }
+.tb-it.is-month { height: 22px; font-size: 10.5px; font-weight: 600; color: var(--fg-muted); }
+.tb-it.is-add { margin-top: 2px; font-weight: 400; color: var(--fg-muted); }
+
+/* 줄 끝의 작은 단추(탐색기에서 보기·떼기) — 마우스를 올리거나 키보드로 그 줄에 왔을 때만 보인다 */
+.tb-row { position: relative; display: flex; }
+.tb-row > .tb-it { min-width: 0; flex: 1; }
+.tb-row-act { position: absolute; top: 50%; right: 4px; display: inline-flex; visibility: hidden; opacity: 0; transition: opacity var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease; width: 20px; height: 20px; align-items: center; justify-content: center; transform: translateY(-50%); border: 1px solid var(--rule); border-radius: var(--radius-sharp); background: var(--bg); color: var(--fg-muted); cursor: pointer; }
+.tb-row-act.is-second { right: 27px; }
+.tb-row-act:hover { border-color: var(--rule-strong); color: var(--fg); }
+.tb-row-act:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.tb-row:hover > .tb-row-act, .tb-row:focus-within > .tb-row-act { visibility: visible; opacity: 1; }
+.tb-row:hover > .tb-it .n, .tb-row:focus-within > .tb-it .n { visibility: hidden; }
+
+/* 테두리 없는 작은 단추 — 사이드바 접기·펴기 */
+.tb-ico { display: inline-flex; width: 28px; height: 28px; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: var(--radius-sharp); background: transparent; color: var(--fg-muted); cursor: pointer; }
+.tb-ico { transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease, transform var(--motion-tap) ease; }
+.tb-ico:hover { border-color: var(--rule); background: var(--bg-sunken); color: var(--fg); }
+.tb-ico:active { transform: scale(0.92); }
+.tb-ico:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+
+/* 머리 줄 왼쪽 — 지금 화면의 이름 (묶음 › 이름) */
+.tb-crumb { display: flex; min-width: 0; align-items: baseline; gap: 6px; overflow: hidden; font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
+.tb-crumb b { overflow: hidden; font-size: 13.5px; font-weight: 700; color: var(--fg); text-overflow: ellipsis; }
+.tb-crumb i { font-style: normal; color: var(--fg-faint); }
+
+/* ==========================================================
+ * 움직임 넓히기 · 아이콘 띠 · 말풍선 (v0.32.0)
+ *
+ * - 움직임은 누른 것에 답할 때만 쓴다: 사이드바를 접고 펼 때, 화면을 바꿀 때(켜진 칸이 미끄러져 간다),
+ *   폴더를 펼 때, 할 일을 끝낼 때. 곡선은 위의 스프링 하나다.
+ * - 머리 줄의 ⋯ 메뉴는 없앴다. 그 안에 있던 기능은 아이콘 띠로 늘 보이고, 마우스를 올리면 말풍선이 이름과 하는 일을 바로 알려 준다.
+ * ========================================================== */
+
+/* 켜진 칸 — 화면 줄 사이를 미끄러져 옮겨 간다. 채우지 않는 규칙 그대로(흰 칸 + 테) */
+.tb-screens { position: relative; }
+.tb-cell { position: absolute; top: 0; right: 0; left: 0; height: 28px; box-sizing: border-box; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); background: var(--bg); opacity: 0; pointer-events: none; }
+.tb-screens .tb-it { position: relative; }
+.tb-screens .tb-it[aria-current='page'] { border-color: transparent; background: transparent; }
+
+/* 펼침 화살표 — 하나의 화살표가 돌아선다 */
+.tb-it .tw svg { transition: transform var(--motion-fast) var(--ease-spring); }
+.tb-it[aria-expanded='true'] .tw svg { transform: rotate(90deg); }
+.tb-it[data-closing] .tw svg { transform: none; }
+
+/* 아래로 펼쳐지는 것 — 방금 편 폴더·달, 끝낸 일 묶음 */
+.tb-unfold { overflow: clip; transition: height calc(var(--motion) * 0.75) var(--ease-spring), opacity var(--motion-fast) ease-out; }
+@starting-style {
+  .tb-unfold { height: 0; opacity: 0; }
+}
+
+/* 머리 줄 단추 — 누르면 살짝 들어간다. 보조 단추의 글자는 본문이 좁을 때 감춘다(창 폭이 아니라 본문 폭) */
+.tb-btn { transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease, opacity var(--motion-tap) ease, transform var(--motion-tap) ease; }
+.tb-btn:active:not(:disabled) { transform: scale(0.97); }
+[data-narrow] .tb-btn-l { display: none; }
+
+/* 아이콘 띠 — 글자 단추 옆에 늘 보이는 아이콘 단추들 */
+.tb-icons { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
+.tb-icons::before { content: ''; width: 1px; height: 20px; margin: 0 6px 0 2px; background: var(--rule); }
+.tb-icons-gap { width: 1px; height: 14px; margin: 0 4px; background: var(--rule); }
+.tb-ib { position: relative; display: inline-flex; width: 30px; height: 30px; flex-shrink: 0; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sharp); background: transparent; color: var(--fg-soft); cursor: pointer; transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease, transform var(--motion-tap) ease; }
+.tb-ib:hover { border-color: var(--rule); background: var(--bg-sunken); color: var(--fg); }
+.tb-ib:active { transform: scale(0.92); }
+.tb-ib:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.tb-ib[aria-pressed='true'] { border-color: var(--rule-strong); background: var(--bg-sunken); color: var(--fg); }
+.tb-ib[aria-disabled='true'] { opacity: 0.36; cursor: default; }
+.tb-ib[aria-disabled='true']:hover { border-color: transparent; background: transparent; color: var(--fg-soft); }
+.tb-ib[aria-disabled='true']:active { transform: none; }
+.tb-ib-n { position: absolute; top: -4px; right: -4px; min-width: 15px; height: 15px; box-sizing: border-box; padding: 0 3px; border: 1px solid var(--fg-soft); border-radius: 8px; background: var(--bg); font-size: 9.5px; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 13px; color: var(--fg); text-align: center; }
+
+/* 말풍선 — 잉크색 바탕. 이름(굵게) · 단축키(테 두른 칸) · 하는 일(옅게) */
+@keyframes tb-tip {
+  from { opacity: 0; transform: translateY(3px); }
+}
+.tb-tip { position: fixed; z-index: 90; top: 0; left: 0; max-width: 300px; box-sizing: border-box; padding: 5px 9px 6px; border-radius: var(--radius-sharp); background: var(--fg); box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); font-size: 11.5px; line-height: 1.5; color: var(--bg); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; animation: tb-tip var(--motion-tap) ease-out backwards; }
+.tb-tip[data-side='right'] { animation-name: tb-tip-right; }
+@keyframes tb-tip-right {
+  from { opacity: 0; transform: translateX(-3px); }
+}
+.tb-tip[data-warm] { animation: none; }
+.tb-tip b { font-weight: 600; }
+.tb-tip kbd { margin-left: 8px; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--bg) 42%, transparent); border-radius: 3px; font: inherit; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-tip span { display: block; opacity: 0.74; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-it, .tb-it .tw svg, .tb-ico, .tb-ib, .tb-btn, .tb-row-act, .tb-unfold { transition: none !important; }
+  .tb-ico:active, .tb-ib:active, .tb-btn:active:not(:disabled) { transform: none; }
+  .tb-tip { animation: none !important; }
 }

@@ -20,9 +20,14 @@ export interface DocTypeWorkspaceProps {
  */
 export interface DocTypeModule {
   id: string;
-  /** DocTypeSwitch 라벨 */
+  /** 사이드바·머리 줄에 보이는 이름 */
   label: string;
   switchIcon?: ReactNode;
   switchHint?: string;
+  /**
+   * 사이드바에서 놓이는 자리 — `top`은 홈 바로 아래, 주지 않으면 "쓰기" 묶음(문서를 만드는 화면).
+   * 홈 화면(HOME_ID)은 이 값과 상관없이 맨 위다.
+   */
+  nav?: 'top';
   Workspace: ComponentType<DocTypeWorkspaceProps>;
 }

@@ -60,6 +60,7 @@ function renderModule(Workspace: typeof weeklyModule.Workspace) {
   document.body.appendChild(slot);
   let handlers: MutableRefObject<DocTypeHandlers> | null = null;
   const host: DocTypeHostValue = {
+    reportLog: vi.fn(),
     toolbarSlot: slot,
     registerHandlers: (ref) => {
       handlers = ref;
@@ -127,7 +128,8 @@ describe('작업일지 툴바', () => {
       await flush();
     });
     const labels = [...ui.slot.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
-    expect(labels).toEqual(['오늘 일지', '저장', '대화 → 블록', '일정·할 일 달기', '더보기']);
+    // v0.32.0 — ⋯ 메뉴는 없다. 그 안에 있던 기능은 아이콘 단추로 늘 보인다
+    expect(labels).toEqual(['오늘 일지', '저장', '대화 → 블록', '일정·할 일 달기', '새 일지 (날짜 고르기)', '목록 새로 고침', '고객사 등록 · 폴더 이름', '탐색기에서 보기', '작업일지 폴더 바꾸기']);
     expect(ui.button('일정·할 일 달기')!.title).toContain('Ctrl+Shift+D');
     expect(ui.handlers().shortcut!('shift+a')).toBe(false);
     // 일지를 열기 전에는 꺼져 있고, 단축키는 이유를 알린다

@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, FileText, MoreHorizontal } from 'lucide-react';
+import { ChevronDown, FileText } from 'lucide-react';
 import { fileBaseName } from '../lib/recentFiles';
 
 interface BtnProps {
@@ -20,7 +20,7 @@ interface BtnProps {
  * 가로 패딩은 버튼마다 다르므로 BASE에 두지 않는다 — 같은 명시도의 px-* 충돌 방지
  */
 const BTN_BASE =
-  'group flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sharp border py-1.5 text-xs transition ' +
+  'tb-btn group flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sharp border py-1.5 text-xs ' +
   'disabled:cursor-not-allowed disabled:opacity-40 ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg';
 /** 주 동작(채움) — 화면당 결과를 내보내는 1~2개만 */
@@ -43,19 +43,63 @@ export function Btn({ label, shortcut, icon, primary, disabled, hint, onClick }:
       title={hint ?? (shortcut ? `${label} (${shortcut})` : label)}
     >
       <span aria-hidden="true">{icon}</span>
-      {/* 1차 액션은 항상 라벨, 2차는 lg+에서만 (좁은 폭 가로 스크롤 방지) */}
-      <span className={primary ? '' : 'hidden lg:inline'}>{label}</span>
+      {/* 주 동작은 늘 글자를 보이고, 보조 동작은 본문이 좁을 때 아이콘만 남긴다(`[data-narrow]`, tokens.css) — 창 폭이 아니라 본문 폭으로 가른다 */}
+      <span className={primary ? '' : 'tb-btn-l'}>{label}</span>
     </button>
   );
 }
 
-export interface MoreItem {
+export interface ToolItem {
+  /** 단추의 이름 — 말풍선의 첫 줄이고, 화면 낭독기가 읽는 이름이다 */
   label: string;
   shortcut?: string;
-  icon?: React.ReactNode;
+  icon: React.ReactNode;
+  /** 말풍선의 둘째 줄 — 하는 일, 또는 지금 누를 수 없는 까닭 */
   hint?: string;
   disabled?: boolean;
+  /** 켜고 끄는 단추일 때 — 지금 켜져 있는가 */
+  pressed?: boolean;
+  /** 아이콘 귀퉁이에 적는 수 — 0이면 적지 않는다 */
+  badge?: number;
+  /** 이 단추 앞에서 묶음을 가른다(가는 선) */
+  gap?: boolean;
   onClick: () => void;
+}
+
+/**
+ * 아이콘 띠 — 매일 쓰지는 않아도 있어야 하는 기능을 머리 줄에 늘 보이게 둔다 (v0.32.0).
+ *
+ * 전에는 이것들이 ⋯ 메뉴 안에 있어, 무엇이 있는지 열어 봐야 알았다. 이제 아이콘 하나가 기능 하나이고,
+ * 마우스를 올리거나 키보드로 오면 말풍선(TipLayer)이 이름·단축키·하는 일을 바로 알려 준다.
+ * - 누를 수 없는 단추도 자리를 지킨다(`aria-disabled`) — 올리면 까닭이 뜬다. 그래서 `disabled`를 쓰지 않는다.
+ * - 켜진 단추는 테 + 눌린 바탕이다. 채우지 않는다 — 채움(잉크색)은 결과를 내는 단추에만 쓴다.
+ */
+export function IconBar({ items, label = '그 밖의 기능' }: { items: ToolItem[]; label?: string }) {
+  return (
+    <div role="group" aria-label={label} className="tb-icons">
+      {items.map((it) => (
+        <Fragment key={it.label}>
+          {it.gap && <span className="tb-icons-gap" aria-hidden="true" />}
+          <button
+            type="button"
+            className="tb-ib"
+            aria-label={it.label}
+            aria-pressed={it.pressed}
+            aria-disabled={it.disabled || undefined}
+            title={`${it.label}${it.hint ? ` — ${it.hint}` : ''}${it.shortcut ? ` (${it.shortcut})` : ''}`}
+            onClick={() => {
+              if (!it.disabled) it.onClick();
+            }}
+          >
+            <span aria-hidden="true" className="flex">
+              {it.icon}
+            </span>
+            {!!it.badge && <i className="tb-ib-n">{it.badge > 99 ? '99+' : it.badge}</i>}
+          </button>
+        </Fragment>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -117,53 +161,6 @@ function useDropdown() {
   return { open, setOpen, anchorRef, panel };
 }
 
-/**
- * ⋯ 더보기 — 유용하지만 매일 쓰지 않는 기능을 툴바 밖으로 뺀다 (핵심 동작이 묻히지 않도록).
- * 바깥 클릭·Esc로 닫힘.
- */
-export function MoreMenu({ items }: { items: MoreItem[] }) {
-  const { open, setOpen, anchorRef, panel } = useDropdown();
-
-  return (
-    <div ref={anchorRef} className="relative flex shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        // 글자가 없어 28px이던 것을 옆 단추와 같은 30px로 맞춘다(v0.28.0)
-        className={`${BTN_BASE} ${BTN_SECONDARY} min-h-[30px] min-w-[30px] justify-center px-1.5`}
-        title="더보기"
-        aria-label="더보기"
-        aria-haspopup="menu"
-        aria-expanded={open}
-      >
-        <MoreHorizontal size={14} />
-      </button>
-      {panel(
-        items.map((it) => (
-          <button
-            key={it.label}
-            type="button"
-            role="menuitem"
-            disabled={it.disabled}
-            title={it.hint}
-            onClick={() => {
-              setOpen(false);
-              it.onClick();
-            }}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-fg transition hover:bg-bg-sunken disabled:opacity-40"
-          >
-            <span className="text-fg-muted" aria-hidden="true">
-              {it.icon}
-            </span>
-            <span className="flex-1">{it.label}</span>
-            {it.shortcut && <span className="text-[10px] text-fg-muted">{it.shortcut}</span>}
-          </button>
-        )),
-      )}
-    </div>
-  );
-}
-
 /** "열기" split-button — 본체는 다이얼로그 열기, 우측 화살표는 최근 파일 드롭다운 */
 export function OpenSplitButton({
   onOpen,
@@ -188,7 +185,7 @@ export function OpenSplitButton({
         <span aria-hidden="true">
           <FileText size={14} />
         </span>
-        <span className="hidden lg:inline">열기</span>
+        <span className="tb-btn-l">열기</span>
       </button>
       <button
         type="button"

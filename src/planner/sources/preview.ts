@@ -178,7 +178,7 @@ function seedMail(today: string): Array<{ threadId: string; subject: string; fro
 function seedState(today: string): PlannerState {
   const mon = mondayOf(today);
   const drafts: TaskDraft[] = [
-    { title: '에이전트 로그 회수 후 원인 정리', client: 'MX', due: addDays(today, -3) },
+    { title: '에이전트 로그 회수 후 원인 정리', client: 'MX', due: addDays(today, -3), note: '수집 서버 2대의 로그를 받아 시각을 맞춰 본다.\n누락 구간: 02:10 ~ 02:40' },
     { title: '알림 분류 개선 요청 회신', client: 'AB Z+', who: '홍길동', due: today },
     { title: '정기점검 체크리스트 갱신', client: '가나스토어', due: today },
     { title: '패치 적용 전 백업 절차 확인', client: 'AB Z+', due: addDays(mon, 2) < today ? addDays(today, 1) : addDays(mon, 2) },
@@ -189,6 +189,10 @@ function seedState(today: string): PlannerState {
   let state = emptyState();
   const ctx = { now: new Date().toISOString(), today, by: 'app' as const, newId: newTaskId };
   for (const draft of drafts) state = applyOp(state, { type: 'task.add', draft }, ctx).state;
+  // 끝낸 일 — 끝낸 뒤에도 메모가 남아 있는 것을 보인다
+  const doneId = newTaskId();
+  state = applyOp(state, { type: 'task.add', id: doneId, draft: { title: '수집 주기 변경 요청 반영', client: '가나스토어', due: addDays(today, -6), note: '주기를 60초에서 30초로 바꿈.\n적용 뒤 하루 지켜보고 회신함.' } }, ctx).state;
+  state = applyOp(state, { type: 'task.done', id: doneId, done: true }, ctx).state;
   state = applyOp(state, { type: 'settings', patch: { notion: { sources: NOTION_DBS, meetings: 'ds-meet', loose: true } } }, ctx).state;
   return state;
 }

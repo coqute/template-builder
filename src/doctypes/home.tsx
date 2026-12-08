@@ -5,11 +5,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { UNDO_MS } from '../lib/undo';
 import { createPortal } from 'react-dom';
-import { CalendarDays, CheckSquare, EyeOff, FolderOpen, History, Home, Plus, RefreshCw } from 'lucide-react';
+import { CalendarDays, EyeOff, FolderOpen, History, Home, ListChecks, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { sameCustomer } from '@core/index';
 import { BTN_GHOST, BTN_SOLID, Modal, SOLID_STYLE } from '../components/Modal';
-import { Btn, MoreMenu } from '../components/ToolbarButton';
+import { Btn, IconBar } from '../components/ToolbarButton';
+import { foldAway } from '../lib/motion';
+import { safeSetItem } from '../lib/storage';
 import { Agenda, type EventActions } from '../planner/components/Agenda';
 import { EventDialog, eventPatch } from '../planner/components/EventDialog';
 import { DayPreview } from '../planner/components/DayPreview';
@@ -73,6 +75,16 @@ function goToRow(root: () => HTMLElement | null, key: string, tries = 25): void 
   }, 60);
 }
 
+/** 끝낸 일을 펴 두었는가 — 이 PC에 적어 둔다 */
+const SHOW_DONE_KEY = 'tb:home-done';
+function loadShowDone(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(SHOW_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const { toolbarSlot, navigate, intent, clearIntent } = useDocTypeHost();
   const p = usePlanner();
@@ -82,7 +94,18 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const [logTask, setLogTask] = useState<{ id: string; note?: string } | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
-  const [showDone, setShowDone] = useState(false);
+  // 끝낸 일 — 켜 둔 채로 남는다(전에는 화면을 열 때마다 꺼져 있어, 끝낸 일의 메모를 보려면 매번 메뉴에서 켜야 했다)
+  const [showDone, setShowDone] = useState(loadShowDone);
+  const listRef = useRef<HTMLElement | null>(null);
+  const flipDone = () => {
+    const set = (next: boolean) => {
+      safeSetItem(SHOW_DONE_KEY, next ? '1' : '0');
+      setShowDone(next);
+    };
+    // 접을 때는 묶음이 접혀 들어간 뒤 뗀다
+    if (showDone) foldAway(listRef.current?.querySelector<HTMLElement>("[data-bucket='done']") ?? null, () => set(false));
+    else set(true);
+  };
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [log, setLog] = useState<PlannerLogEntry[] | null>(null);
   const [eventDialog, setEventDialog] = useState<{ event: HomeEvent | null; date?: string } | null>(null);
@@ -333,13 +356,20 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
           <>
             <Btn label="할 일 추가" shortcut="Ctrl+N" icon={<Plus size={14} />} primary onClick={openAdd} />
             <Btn label="새로 고침" shortcut="작업일지·달력을 다시 읽음" icon={<RefreshCw size={14} />} disabled={p.busy} onClick={() => void p.refresh(true)} />
-            <MoreMenu
+            {/* 끝낸 일 보기는 여기에 없다 — 할 일 구역의 머리에 있다(그 목록을 바꾸는 단추라서) */}
+            <IconBar
               items={[
-                { label: showDone ? '끝낸 일 접기' : '끝낸 일 보기', icon: <CheckSquare size={13} />, onClick: () => setShowDone((v) => !v) },
-                { label: `무시한 후보·숨긴 일정 (${hiddenCount})`, icon: <EyeOff size={13} />, disabled: hiddenCount === 0, onClick: () => setHiddenOpen(true) },
-                { label: '바뀐 기록', icon: <History size={13} />, hint: '앱·명령줄·Claude가 고친 것 — 되돌릴 수 있습니다', onClick: () => void openLog() },
-                { label: 'Google 달력 열기', icon: <CalendarDays size={13} />, onClick: () => void openOutside(CALENDAR_URL, 'Google 달력을') },
-                { label: '저장 폴더 열기', icon: <FolderOpen size={13} />, hint: p.storePath, onClick: () => void api.plannerReveal() },
+                {
+                  label: '무시한 후보·숨긴 일정',
+                  icon: <EyeOff size={15} />,
+                  badge: hiddenCount,
+                  disabled: hiddenCount === 0,
+                  hint: hiddenCount === 0 ? '숨긴 것이 없습니다' : `${hiddenCount}건 — 다시 보이게 할 수 있습니다`,
+                  onClick: () => setHiddenOpen(true),
+                },
+                { label: '바뀐 기록', icon: <History size={15} />, hint: '앱·명령줄·Claude가 고친 것 — 되돌릴 수 있습니다', onClick: () => void openLog() },
+                { label: 'Google 달력 열기', icon: <CalendarDays size={15} />, hint: '브라우저에서 엽니다', gap: true, onClick: () => void openOutside(CALENDAR_URL, 'Google 달력을') },
+                { label: '저장 폴더 열기', icon: <FolderOpen size={15} />, hint: p.storePath, onClick: () => void api.plannerReveal() },
               ]}
             />
           </>,
@@ -511,10 +541,14 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
             </p>
           )}
           <div className="hm-cols">
-            <section aria-label="할 일">
+            <section aria-label="할 일" ref={listRef}>
               <div className="hm-h">
                 <h2>할 일</h2>
                 <small>남은 작업과 앞으로 할 작업</small>
+                <button type="button" className="hm-tgl hm-r" aria-label="끝낸 일 보기" aria-pressed={showDone} title="끝낸 일 보기 — 끝낸 할 일과 그 메모를 목록 아래에 펼칩니다" onClick={flipDone}>
+                  <ListChecks size={13} aria-hidden="true" />
+                  끝낸 일 <i className="hm-num">{p.groups.done.length}</i>
+                </button>
                 
               </div>
               <input
@@ -549,7 +583,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                 <div style={{ marginTop: 10 }}>
                   <EmptyBox title="남은 할 일이 없습니다" action={{ label: '할 일 추가', onClick: openAdd }}>
                     위 입력칸에 바로 적거나, 작업일지에 ‘회신 대기’·‘확인 필요’ 같은 상태를 적어 두면 여기에 후보로 올라옵니다.
-                    {!p.wl.ready && ' 작업일지 폴더는 작업일지 탭에서 고릅니다.'}
+                    {!p.wl.ready && ' 작업일지 폴더는 작업일지 화면에서 고릅니다.'}
                   </EmptyBox>
                 </div>
               ) : (
@@ -564,6 +598,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                   flash={flash}
                   changed={claudeIds}
                   showDone={showDone}
+                  ready={!!state}
                   actions={taskActions}
                 />
               )}

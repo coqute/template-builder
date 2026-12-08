@@ -73,7 +73,7 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
       adoptWorklogConfig(cfg);
       setConfig(cfg);
       if (!cfg.root) {
-        setError('작업일지 폴더가 없습니다. 작업일지 탭에서 폴더를 먼저 고르세요.');
+        setError('작업일지 폴더가 없습니다. 작업일지 화면에서 폴더를 먼저 고르세요.');
         return;
       }
       const [all, history] = await Promise.all([api.worklogReadAll(), api.worklogWeeklyHistory([...new Set(recentFiles.map(dirOf))])]);

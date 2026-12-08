@@ -37,6 +37,8 @@ export function reducedMotion(): boolean {
  */
 export function canAnimate(el: Element | null | undefined): el is HTMLElement {
   if (!el || typeof (el as HTMLElement).animate !== 'function' || reducedMotion()) return false;
+  // 창이 가려져 있으면 움직임이 돌지 않는다(끝났다는 알림도 오지 않는다) — 기다리지 않고 바로 끝낸다
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
   const r = el.getBoundingClientRect();
   return r.width > 0 && r.height > 0;
 }
@@ -157,4 +159,122 @@ export function leave(panel: HTMLElement | null, scrim: HTMLElement | null, to: 
       if (scrim) scrim.style.pointerEvents = '';
     }, STAY_CHECK_MS);
   });
+}
+
+/**
+ * 움직임이 끝나면 `cb`를 한 번 부른다 — 끝났다는 알림이 오지 않아도(도는 중에 창이 가려짐) 제 시간 + 여유가 지나면 부른다.
+ * 접힌 뒤에 떼는 것들이 이것을 쓴다: 알림만 기다리면 화면이 접히다 만 채로 멈춘다.
+ */
+function whenDone(anim: Animation, ms: number, cb: () => void): void {
+  let called = false;
+  const once = () => {
+    if (called) return;
+    called = true;
+    cb();
+  };
+  anim.finished.then(once, once);
+  setTimeout(once, ms + 400);
+}
+
+/* ── 옆 칸·줄·켜진 칸 (v0.32.0) ───────────────────────────────────────────
+   창(위)과 같은 스프링을 쓴다. 누른 것에 답하는 움직임만 둔다 — 스스로 움직이는 것은 없다. */
+
+/** 옆 칸이 왼쪽에서 밀려 나온다 — 칸의 폭은 그대로 두고 자리만 옮긴다(안의 글이 다시 흐르지 않게). 본문은 그만큼 좁아진다 */
+export function slideInLeft(el: HTMLElement | null): Animation | null {
+  if (!canAnimate(el)) return null;
+  settle(el);
+  const w = el.getBoundingClientRect().width;
+  const anim = run(el, [{ marginLeft: `${-w}px` }, { marginLeft: '0px' }], { duration: OPEN_MS * 0.8, easing: SPRING });
+  active.set(el, anim);
+  return anim;
+}
+
+/** 옆 칸이 왼쪽으로 들어간다 — 끝난 뒤(움직일 수 없으면 바로) `done`. 끝 모습으로 멈춰 있으니 곧바로 떼어 낸다 */
+export function slideOutLeft(el: HTMLElement | null, done: () => void): void {
+  if (!canAnimate(el)) {
+    done();
+    return;
+  }
+  if (leaving.has(el)) return;
+  leaving.add(el);
+  settle(el);
+  const w = el.getBoundingClientRect().width;
+  const anim = run(el, [{ marginLeft: '0px' }, { marginLeft: `${-w}px` }], { duration: CLOSE_MS, easing: LEAVE, fill: 'forwards' });
+  active.set(el, anim);
+  const end = () => {
+    done();
+    setTimeout(() => {
+      leaving.delete(el);
+      if (el.isConnected) settle(el);
+    }, STAY_CHECK_MS);
+  };
+  whenDone(anim, CLOSE_MS, end);
+}
+
+/**
+ * 아래로 펼쳐져 있던 것을 접는다 — 높이가 0으로 줄며 흐려진 뒤 `done`을 부른다. 움직일 수 없으면 바로 부른다.
+ * - `delay` 동안은 제 모습으로 머문다(체크 표시가 먼저 보이게).
+ * - 접은 뒤 `stay`가 지나도 남아 있으면(저장하지 못했을 때) 되돌려 놓고 `onStay`를 부른다.
+ *   저장을 기다렸다가 사라지는 것은 `stay`를 넉넉히 준다.
+ */
+export function foldAway(el: HTMLElement | null, done: () => void, opts: { delay?: number; stay?: number; onStay?: () => void } = {}): void {
+  const { delay = 0, stay = STAY_CHECK_MS, onStay } = opts;
+  if (!canAnimate(el)) {
+    done();
+    return;
+  }
+  if (leaving.has(el)) return;
+  leaving.add(el);
+  settle(el);
+  const h = el.getBoundingClientRect().height;
+  const cs = getComputedStyle(el);
+  const before = el.style.overflow;
+  el.style.overflow = 'clip';
+  const full = { height: `${h}px`, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, opacity: 1 };
+  const total = delay + CLOSE_MS;
+  const anim = run(el, [full, { ...full, offset: delay / total }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0 }], {
+    duration: total,
+    easing: 'cubic-bezier(0.3, 0, 0.6, 1)',
+    fill: 'forwards',
+  });
+  active.set(el, anim);
+  const end = () => {
+    done();
+    setTimeout(() => {
+      leaving.delete(el);
+      if (!el.isConnected) return;
+      settle(el);
+      el.style.overflow = before;
+      onStay?.();
+    }, stay);
+  };
+  whenDone(anim, total, end);
+}
+
+/** 켜진 칸이 앞 자리에서 새 자리로 미끄러진다 — 자리는 이미 새 값으로 놓여 있고, 앞 자리에서 오는 길만 보인다 */
+export function glideY(el: HTMLElement | null, fromY: number, toY: number): Animation | null {
+  if (!canAnimate(el) || fromY === toY) return null;
+  settle(el);
+  const anim = run(el, [{ transform: `translateY(${fromY}px)` }, { transform: `translateY(${toY}px)` }], { duration: OPEN_MS * 0.75, easing: SPRING });
+  active.set(el, anim);
+  return anim;
+}
+
+/**
+ * 방금 끼운 묶음이 아래로 펼쳐진다 — 끝나면 아무 값도 남기지 않는다(안에서 뜨는 메뉴·초점 표시가 잘리지 않게).
+ * CSS(`.tb-unfold`)로 할 수 없는 곳에 쓴다: 묶음 밖으로 뜨는 것이 있어 늘 잘라 둘 수 없는 곳.
+ */
+export function unfoldIn(el: HTMLElement | null): Animation | null {
+  if (!canAnimate(el)) return null;
+  settle(el);
+  const h = el.getBoundingClientRect().height;
+  const before = el.style.overflow;
+  el.style.overflow = 'clip';
+  const anim = run(el, [{ height: '0px', opacity: 0 }, { opacity: 1, offset: 0.4 }, { height: `${h}px`, opacity: 1 }], { duration: OPEN_MS * 0.75, easing: SPRING });
+  active.set(el, anim);
+  const end = () => {
+    if (active.get(el) === anim) el.style.overflow = before;
+  };
+  anim.finished.then(end, end);
+  return anim;
 }

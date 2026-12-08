@@ -18,6 +18,7 @@ import type {
   WorklogSaveResult,
   WorklogStatResult,
 } from './worklog-types';
+import type { FolderActionResult, FolderListResult, FolderRef, FolderRootsResult } from './folders-types';
 import type {
   CalendarDeleteResult,
   CalendarEventsRequest,
@@ -137,6 +138,13 @@ const api = {
     ipcRenderer.invoke('worklog:weekly-history', dirs) as Promise<Array<{ name: string; text: string }>>,
   worklogReveal: (ref?: WorklogFileRef) =>
     ipcRenderer.invoke('worklog:reveal', ref) as Promise<{ ok: boolean; error?: string }>,
+  // 사이드바의 폴더 — 붙인 폴더의 한 층을 읽고, 파일을 기본 프로그램·탐색기로 연다 (폴더는 옮기지 않는다)
+  foldersRoots: () => ipcRenderer.invoke('folders:roots') as Promise<FolderRootsResult>,
+  foldersAttach: () => ipcRenderer.invoke('folders:attach') as Promise<FolderRootsResult>,
+  foldersDetach: (id: string) => ipcRenderer.invoke('folders:detach', id) as Promise<FolderRootsResult>,
+  foldersList: (ref: FolderRef) => ipcRenderer.invoke('folders:list', ref) as Promise<FolderListResult>,
+  foldersOpen: (ref: FolderRef) => ipcRenderer.invoke('folders:open', ref) as Promise<FolderActionResult>,
+  foldersReveal: (ref: FolderRef) => ipcRenderer.invoke('folders:reveal', ref) as Promise<FolderActionResult>,
   // 플래너 — 홈 화면의 할 일 저장소. 고치는 길은 plannerApply(동작 하나)뿐이다
   plannerGet: () => ipcRenderer.invoke('planner:get') as Promise<PlannerResult>,
   plannerApply: (op: PlannerOp) => ipcRenderer.invoke('planner:apply', op) as Promise<PlannerResult>,

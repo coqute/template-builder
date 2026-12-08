@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Allotment } from 'allotment';
 import 'allotment/dist/style.css';
 import {
+  BookOpen,
   CalendarPlus,
   ClipboardCopy,
   FileDown,
@@ -12,7 +13,6 @@ import {
   Layers,
   Mails,
   NotebookPen,
-  Sparkles,
   Wand2,
   X,
 } from 'lucide-react';
@@ -25,7 +25,7 @@ import { lineOfKey, locateLine } from '../lib/locate';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../components/MarkdownEditor';
 import { HtmlPreview, ZoomToggle } from '../components/HtmlPreview';
 import { StatusBar } from '../components/StatusBar';
-import { Btn, MoreMenu, OpenSplitButton } from '../components/ToolbarButton';
+import { Btn, IconBar, OpenSplitButton } from '../components/ToolbarButton';
 import { VisualWeeklyEditor, type VisualEditorHandle } from './weekly-visual/VisualWeeklyEditor';
 import { WeeklyImportDialog } from '../worklog/components/WeeklyImportDialog';
 import { useWeeklyState, type CombineEntry } from '../hooks/useWeeklyState';
@@ -350,26 +350,28 @@ function WeeklyWorkspace({ theme, profile, zoom, onZoomChange }: DocTypeWorkspac
               hint={blockedHint}
               onClick={() => void w.createDraft()}
             />
-            <MoreMenu
+            <IconBar
+              label="가져오기 · 예시"
               items={[
                 {
                   label: 'Gmail 본문 가져오기',
                   shortcut: 'Ctrl+Shift+I',
-                  icon: <Inbox size={13} />,
+                  icon: <Inbox size={15} />,
                   hint: '발송한 보고 메일 본문을 복사해 둔 뒤 실행 — .md로 되살림 (되돌리기 가능)',
                   onClick: () => void w.importGmail(),
                 },
                 {
                   label: '작업일지에서 가져오기',
-                  icon: <NotebookPen size={13} />,
+                  icon: <NotebookPen size={15} />,
                   hint: '한 주의 작업일지(■ ▶ -)로 주간보고를 만듭니다 — 요청자별 고객사|작업구분은 지난 보고에서 (되돌리기 가능)',
                   onClick: () => setWorklogImport(true),
                 },
                 {
                   label: '샘플 보기',
                   shortcut: 'Ctrl+L',
-                  icon: <Sparkles size={13} />,
-                  hint: '형식 예시 (되돌리기 가능)',
+                  icon: <BookOpen size={15} />,
+                  hint: '형식 예시를 편집기에 채웁니다 · 되돌리기 가능',
+                  gap: true,
                   onClick: () => void w.loadSample(),
                 },
               ]}
