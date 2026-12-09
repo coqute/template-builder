@@ -41,7 +41,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   const { toolbarSlot, navigate, intent, clearIntent, reportLog } = useDocTypeHost();
   // 홈에서 "이 사안 열기"로 넘어왔으면 오늘 일지 대신 그 파일을 먼저 연다
   const openAnchor = intent?.kind === 'worklog-open' ? intent.anchor : null;
-  // 사이드바의 폴더 나무에서 일지를 눌러 넘어왔으면 그 파일을 연다
+  // 사이드바의 붙인 폴더에서 일지를 눌러 넘어왔으면 그 파일을 연다
   const openFile = intent?.kind === 'worklog-file' ? intent.ref : null;
   const wl = useWorklog({ initial: openAnchor ? { folder: openAnchor.folder, name: openAnchor.name } : openFile });
   const editorRef = useRef<WorklogEditorHandle | null>(null);
@@ -143,7 +143,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openFile, !wl.current]);
 
-  // 지금 연 일지를 앱 틀에 알린다 — 사이드바의 폴더 나무가 그 줄을 켠다
+  // 지금 연 일지를 앱 틀에 알린다 — 사이드바의 붙인 폴더가 그 줄을 켠다
   const curFolder = wl.current?.folder;
   const curName = wl.current?.name;
   useEffect(() => {

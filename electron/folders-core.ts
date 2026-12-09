@@ -8,7 +8,6 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { FolderEntry, FolderRoot } from './folders-types';
-import { WORK_ROOT_ID } from './folders-types';
 
 /** 붙일 수 있는 폴더 수 */
 export const MAX_ROOTS = 12;
@@ -46,10 +45,9 @@ export function cleanAttached(raw: unknown): string[] {
   return out;
 }
 
-/** 붙인 목록에 하나 더하기 — 이미 있거나(작업일지 폴더 포함) 꽉 찼으면 까닭을 던진다 */
-export function addAttached(list: readonly string[], workRoot: string, dir: string): string[] {
+/** 붙인 목록에 하나 더하기 — 이미 있거나 꽉 찼으면 까닭을 던진다 */
+export function addAttached(list: readonly string[], dir: string): string[] {
   const key = sameKey(dir);
-  if (workRoot && sameKey(workRoot) === key) throw new Error('작업일지 폴더는 이미 맨 위에 있습니다.');
   if (list.some((p) => sameKey(p) === key)) throw new Error('이미 붙인 폴더입니다.');
   if (list.length >= MAX_ROOTS) throw new Error(`폴더는 ${MAX_ROOTS}개까지 붙일 수 있습니다 — 쓰지 않는 폴더를 뗀 뒤 다시 해 보세요.`);
   return [...list, path.resolve(dir)];
@@ -68,14 +66,24 @@ async function exists(dir: string): Promise<boolean> {
   }
 }
 
-/** 사이드바에 보일 폴더들 — 작업일지 폴더가 맨 위, 그 아래 붙인 순서 */
+/** 작업일지 폴더 안(또는 그 폴더 자체)이면 거기서의 상대 경로, 밖이면 undefined */
+function relInWork(workRoot: string, dir: string): string | undefined {
+  if (!workRoot) return undefined;
+  const back = path.relative(path.resolve(workRoot), path.resolve(dir));
+  if (back === '..' || back.startsWith(`..${path.sep}`) || path.isAbsolute(back)) return undefined;
+  return back.split(path.sep).filter(Boolean).join('/');
+}
+
+/**
+ * 사이드바에 보일 폴더들 — 붙인 순서 그대로.
+ * 작업일지 폴더는 스스로 넣지 않는다(v0.33.0) — 그 안의 일지는 작업일지 화면이 이미 보여 준다.
+ * 붙인 폴더가 작업일지 폴더 안에 있으면 그 자리를 달아 준다(`workRel`) — 그 안의 일지를 작업일지 화면에서 열 수 있게.
+ */
 export async function buildRoots(workRoot: string, attached: readonly string[]): Promise<FolderRoot[]> {
-  const out: FolderRoot[] = [];
-  if (workRoot) out.push({ id: WORK_ROOT_ID, name: path.basename(workRoot) || workRoot, path: workRoot, work: true });
-  for (const p of attached) {
-    if (workRoot && sameKey(p) === sameKey(workRoot)) continue;
-    out.push({ id: p, name: path.basename(p) || p, path: p, work: false });
-  }
+  const out: FolderRoot[] = attached.map((p) => {
+    const workRel = relInWork(workRoot, p);
+    return { id: p, name: path.basename(p) || p, path: p, ...(workRel === undefined ? {} : { workRel }) };
+  });
   await Promise.all(
     out.map(async (r) => {
       if (!(await exists(r.path))) r.missing = true;

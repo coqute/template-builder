@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * 사이드바의 폴더 (v0.31.0) — 붙인 폴더 목록(app.json)·한 층 읽기·밖으로 나가지 못하게 막기·나무의 놓는 순서.
+ * 사이드바의 붙인 폴더 (v0.31.0, 작업일지 폴더는 v0.33.0에 뺌) — 붙인 폴더 목록(app.json)·한 층 읽기·밖으로 나가지 못하게 막기·나무의 놓는 순서.
  * 실제 임시 폴더에 쓰고 읽는다. 이름은 모두 합성 값이다.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { MAX_ENTRIES, MAX_ROOTS, addAttached, buildRoots, cleanAttached, hiddenName, listDir, removeAttached, resolveInside, runnableName } from '../electron/folders-core';
-import { WORK_ROOT_ID } from '../electron/folders-types';
 import { readAppInfo, writeAppInfo } from '../electron/planner-store';
 import { GROUP_OVER, arrange, logName, worklogRef } from '../src/folders/tree';
 
@@ -36,33 +35,55 @@ describe('붙인 폴더 목록', () => {
     expect(cleanAttached(many)).toHaveLength(MAX_ROOTS);
   });
 
-  it('붙이기 — 작업일지 폴더와 이미 붙인 폴더는 다시 붙지 않는다', () => {
+  it('붙이기 — 이미 붙인 폴더는 다시 붙지 않는다. 작업일지 폴더도 여느 폴더처럼 붙일 수 있다', () => {
     const work = path.join(tmp, '작업 폴더');
     const doc = path.join(tmp, 'Document');
-    const list = addAttached([], work, doc);
+    const list = addAttached([], doc);
     expect(list).toEqual([doc]);
-    expect(() => addAttached(list, work, `${doc}${path.sep}`)).toThrow('이미 붙인 폴더');
-    expect(() => addAttached(list, work, work)).toThrow('작업일지 폴더는 이미');
+    expect(() => addAttached(list, `${doc}${path.sep}`)).toThrow('이미 붙인 폴더');
+    expect(addAttached(list, work)).toEqual([doc, work]);
     const full = Array.from({ length: MAX_ROOTS }, (_, i) => path.join(tmp, `f${i}`));
-    expect(() => addAttached(full, work, doc)).toThrow(`${MAX_ROOTS}개까지`);
+    expect(() => addAttached(full, doc)).toThrow(`${MAX_ROOTS}개까지`);
     expect(removeAttached(list, doc)).toEqual([]);
     expect(removeAttached(list, path.join(tmp, '없는 폴더'))).toEqual(list);
   });
 
-  it('보일 폴더 — 작업일지 폴더가 맨 위, 없는 폴더는 없다고 알린다', async () => {
+  it('보일 폴더 — 붙인 것만, 붙인 순서로. 작업일지 폴더는 스스로 들어가지 않는다(v0.33.0)', async () => {
     const work = path.join(tmp, '작업 폴더');
     const doc = path.join(tmp, 'Document');
     const gone = path.join(tmp, '빠진 드라이브');
     await mkdir(work);
     await mkdir(doc);
-    const roots = await buildRoots(work, [doc, gone, work]);
-    expect(roots.map((r) => [r.id, r.name, r.work, !!r.missing])).toEqual([
-      [WORK_ROOT_ID, '작업 폴더', true, false],
-      [doc, 'Document', false, false],
-      [gone, '빠진 드라이브', false, true],
+    const roots = await buildRoots(work, [doc, gone]);
+    expect(roots.map((r) => [r.id, r.name, r.workRel, !!r.missing])).toEqual([
+      [doc, 'Document', undefined, false],
+      [gone, '빠진 드라이브', undefined, true],
     ]);
-    // 작업일지 폴더를 아직 고르지 않았으면 붙인 폴더만
+    // 붙인 것이 없으면 아무것도 없다 — 작업일지 폴더를 골라 두었어도
+    expect(await buildRoots(work, [])).toEqual([]);
     expect((await buildRoots('', [doc])).map((r) => r.id)).toEqual([doc]);
+  });
+
+  it('작업일지 폴더 안의 폴더를 붙이면 거기서의 자리를 단다 — 그 안의 일지를 작업일지 화면에서 열 수 있게', async () => {
+    const work = path.join(tmp, '작업 폴더');
+    const logs = path.join(work, '고객사 작업 내용');
+    const deep = path.join(logs, '보관', '2025');
+    const beside = path.join(tmp, '작업 폴더 사본'); // 이름이 같은 글자로 시작할 뿐 밖이다
+    const doc = path.join(tmp, 'Document');
+    await mkdir(deep, { recursive: true });
+    await mkdir(beside);
+    await mkdir(doc);
+    const roots = await buildRoots(work, [work, logs, deep, beside, doc, `${logs}${path.sep}`]);
+    expect(roots.map((r) => [r.name, r.workRel])).toEqual([
+      ['작업 폴더', ''],
+      ['고객사 작업 내용', '고객사 작업 내용'],
+      ['2025', '고객사 작업 내용/보관/2025'],
+      ['작업 폴더 사본', undefined],
+      ['Document', undefined],
+      ['고객사 작업 내용', '고객사 작업 내용'], // 끝의 구분자는 같은 폴더다
+    ]);
+    // 작업일지 폴더를 고르지 않았으면 어느 것도 안이 아니다
+    expect((await buildRoots('', [logs])).map((r) => r.workRel)).toEqual([undefined]);
   });
 
   it('app.json — 붙인 폴더는 다른 값을 쓸 때도 남는다', async () => {

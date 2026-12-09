@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, FolderPlus, FolderSearch, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FolderListResult, FolderRoot } from '../../electron/folders-types';
-import { WORK_ROOT_ID } from '../../electron/folders-types';
 import type { WorklogFileRef } from '../../electron/worklog-types';
 import { foldAway } from '../lib/motion';
 import { safeSetItem } from '../lib/storage';
@@ -20,22 +19,26 @@ function loadOpen(): Set<string> {
   } catch {
     // 저장값 없음·깨짐 — 기본값
   }
-  // 처음에는 작업일지 폴더만 펴 둔다
-  return new Set([dirKey(WORK_ROOT_ID, '')]);
+  // 처음에는 모두 접어 둔다 — 방금 붙인 폴더만 펴서 보인다
+  return new Set();
 }
 
 type Listing = FolderListResult | 'loading';
 
 interface Props {
-  /** 작업일지 화면에 지금 열린 일지 — 나무에서 그 줄을 켠다 */
+  /** 작업일지 화면에 지금 열린 일지 — 붙인 폴더가 작업일지 폴더 안이면 나무에서 그 줄을 켠다 */
   activeLog: WorklogFileRef | null;
-  /** 작업일지 폴더의 일지를 눌렀다 — 작업일지 화면에서 연다 */
+  /** 작업일지 폴더 안의 일지를 눌렀다 — 작업일지 화면에서 연다 */
   onOpenLog: (ref: WorklogFileRef) => void;
 }
 
+/** 붙인 폴더의 그 자리가 작업일지 화면이 여는 일지인가 — 붙인 폴더가 작업일지 폴더 안에 있을 때만 */
+const logAt = (root: FolderRoot, rel: string): WorklogFileRef | null => (root.workRel === undefined ? null : worklogRef(joinRel(root.workRel, rel)));
+
 /**
- * 사이드바의 폴더 — 작업일지 폴더와 붙인 폴더를 나무로 보인다.
- * 폴더는 누를 때 한 층씩 읽는다. 일지는 작업일지 화면에서, 그 밖의 파일은 그 종류의 기본 프로그램에서 열린다.
+ * 사이드바의 붙인 폴더 — 사용자가 붙인 폴더만 나무로 보인다.
+ * 작업일지 폴더는 여기에 두지 않는다(v0.33.0) — 일지는 작업일지 화면의 목록이 보여 주므로 같은 것을 두 번 보이지 않는다.
+ * 폴더는 누를 때 한 층씩 읽는다. 파일은 그 종류의 기본 프로그램에서 열린다(작업일지 폴더 안의 일지만 작업일지 화면에서).
  */
 export function FolderTree({ activeLog, onOpenLog }: Props) {
   const api = useMemo(foldersApi, []);
@@ -166,7 +169,7 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
   };
 
   const openFile = async (root: FolderRoot, rel: string) => {
-    const log = root.work ? worklogRef(rel) : null;
+    const log = logAt(root, rel);
     if (log && !api.preview) return void onOpenLog(log);
     const r = await api.open({ root: root.id, rel });
     if (!r.ok) (api.preview ? toast.info : toast.error)(r.error);
@@ -176,7 +179,7 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
 
   const fileLine = (root: FolderRoot, rel: string, f: FileRow, depth: number) => {
     const path = joinRel(rel, f.name);
-    const log = root.work ? worklogRef(path) : null;
+    const log = logAt(root, path);
     const on = !!log && !!activeLog && log.folder === activeLog.folder && log.name === activeLog.name;
     return (
       <li key={`f:${f.name}`} className="tb-row">
@@ -275,9 +278,9 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
   };
 
   return (
-    <section aria-label="폴더">
+    <section aria-label="붙인 폴더">
       <div className="tb-side-sec">
-        <span>폴더</span>
+        <span>붙인 폴더</span>
         <span className="flex items-center gap-0.5">
           <button type="button" aria-label="폴더 새로 고침" title="폴더 새로 고침 — 펴 둔 폴더를 다시 읽습니다" disabled={busy} onClick={() => void refresh()}>
             <RefreshCw size={12} aria-hidden="true" className={busy ? 'animate-spin' : undefined} />
@@ -292,7 +295,7 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
           {rootsError}
         </p>
       )}
-      {roots && roots.length === 0 && !rootsError && <p className="tb-side-note">작업일지 폴더를 고르면 여기에 나타납니다. 다른 폴더는 [폴더 붙이기]로 더합니다.</p>}
+      {roots && roots.length === 0 && !rootsError && <p className="tb-side-note">자주 여는 폴더를 여기에 붙여 둡니다. 폴더는 지금 자리에 그대로 있습니다.</p>}
       <ul>
         {(roots ?? []).map((root) => {
           const key = dirKey(root.id, '');
@@ -305,7 +308,7 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
                   className={`tb-it is-root${root.missing ? ' is-missing' : ''}`}
                   style={pad(0)}
                   aria-expanded={root.missing ? undefined : shown}
-                  title={root.missing ? `${root.path} — 지금은 없는 폴더입니다(드라이브가 빠졌거나 이름이 바뀜)` : `${root.path}${root.work ? ' — 작업일지 폴더' : ''}`}
+                  title={root.missing ? `${root.path} — 지금은 없는 폴더입니다(드라이브가 빠졌거나 이름이 바뀜)` : root.path}
                   onClick={(e) => (root.missing ? void toast.info(`${root.name} 폴더가 지금은 없습니다 — ${root.path}`) : toggle(key, e.currentTarget))}
                 >
                   <span className="tw" aria-hidden="true">
@@ -319,17 +322,15 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
                     <FolderSearch size={12} aria-hidden="true" />
                   </button>
                 )}
-                {!root.work && (
-                  <button
-                    type="button"
-                    className={`tb-row-act${root.missing ? '' : ' is-second'}`}
-                    aria-label={`${root.name} 떼기`}
-                    title="떼기 — 여기서만 빠지고 디스크의 폴더는 그대로입니다"
-                    onClick={() => void detach(root)}
-                  >
-                    <X size={12} aria-hidden="true" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={`tb-row-act${root.missing ? '' : ' is-second'}`}
+                  aria-label={`${root.name} 떼기`}
+                  title="떼기 — 여기서만 빠지고 디스크의 폴더는 그대로입니다"
+                  onClick={() => void detach(root)}
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
               </div>
               {shown && dirBody(root, '', 1, key)}
             </li>
