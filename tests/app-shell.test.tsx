@@ -1,7 +1,8 @@
 /**
- * 앱 틀 — 왼쪽 사이드바(화면·폴더)와 본문 위의 머리 줄 (v0.31.0).
+ * 앱 틀 — 왼쪽 사이드바(화면·붙인 폴더)와 본문 위의 머리 줄 (v0.31.0).
  * 화면 사이를 오가는 길은 사이드바에 있다: 로고(홈 단추)·화면 줄·설정. 머리 줄에는 화면 이름과 그 화면의 단추만 있다.
- * 사이드바를 접으면 로고·설정이 머리 줄로 올라온다. 화면(워크스페이스)과 폴더 통로는 가짜로 바꿔 틀의 동작만 본다.
+ * 사이드바를 접으면 떼지 않고 좁은 띠가 된다(v0.33.0) — 로고·화면 줄·설정이 제자리에 남는다.
+ * 화면(워크스페이스)과 폴더 통로는 가짜로 바꿔 틀의 동작만 본다.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -56,6 +57,10 @@ const line = (name: string) => within(nav()).getByRole('button', { name: new Reg
 // 사이드바에는 "홈" 단추가 둘이다(로고·홈 줄) — 로고는 표지로 찾는다
 const logo = (where: HTMLElement) => within(where).getByTestId('home-logo');
 const title = () => screen.getByTestId('screen-title').textContent;
+// 접기·펴기 단추는 하나이고 사이드바 밖(틀)에 있다 — 두 상태에서 같은 자리에 놓이게
+const toggle = () => document.querySelector('.tb-side-toggle') as HTMLButtonElement;
+const rail = () => (side() as HTMLElement).hasAttribute('data-rail');
+const frame = () => document.querySelector('.tb-frame') as HTMLElement;
 
 describe('앱 틀 — 사이드바와 머리 줄', () => {
   beforeEach(() => {
@@ -118,55 +123,119 @@ describe('앱 틀 — 사이드바와 머리 줄', () => {
     expect(css).not.toContain(".tb-logo[aria-current='page']");
   });
 
-  it('사이드바를 접으면 로고·설정이 머리 줄로 올라오고, Ctrl+\\ 로 다시 편다', () => {
+  it('사이드바를 접으면 좁은 띠가 된다 — 로고·화면 줄·설정이 그대로 남고, Ctrl+\\ 로 다시 편다', () => {
     render(<App />);
-    fireEvent.click(within(side() as HTMLElement).getByRole('button', { name: '사이드바 접기' }));
-    expect(side()).toBeNull();
-    expect(logo(header()).getAttribute('aria-current')).toBe('page');
-    expect(within(header()).getByRole('button', { name: '설정' })).toBeTruthy();
-    expect(within(header()).getByRole('button', { name: '사이드바 펴기' })).toBeTruthy();
+    expect(rail()).toBe(false);
+    expect(toggle().getAttribute('aria-label')).toBe('사이드바 접기');
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    const before = { logo: logo(side() as HTMLElement), home: line('홈'), settings: within(side() as HTMLElement).getByRole('button', { name: '설정' }), toggle: toggle() };
+
+    fireEvent.click(toggle());
+    // 떼지 않는다 — 같은 요소가 그대로 있다(자리를 옮겨 다시 그리지 않는다)
+    expect(rail()).toBe(true);
+    expect(logo(side() as HTMLElement)).toBe(before.logo);
+    expect(line('홈')).toBe(before.home);
+    expect(within(side() as HTMLElement).getByRole('button', { name: '설정' })).toBe(before.settings);
+    expect(toggle()).toBe(before.toggle);
+    expect(toggle().getAttribute('aria-label')).toBe('사이드바 펴기');
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(logo(side() as HTMLElement).getAttribute('aria-current')).toBe('page');
+    // 머리 줄로 올라오는 것이 없다 — 화면 이름뿐
+    expect(within(header()).queryByRole('button', { name: '홈' })).toBeNull();
+    expect(within(header()).queryByRole('button', { name: '설정' })).toBeNull();
+    expect(header().contains(toggle())).toBe(false);
     expect(store.get(SIDEBAR_KEY)).toBe('closed'); // 넓은 창에서 접은 것은 기억한다
+    // 손으로 접을 때만 움직인다는 표지가 틀에 달린다
+    expect(frame().hasAttribute('data-anim')).toBe(true);
+    expect(frame().hasAttribute('data-rail')).toBe(true);
 
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true });
-    expect(side()).not.toBeNull();
-    expect(within(header()).queryByRole('button', { name: '설정' })).toBeNull();
+    expect(rail()).toBe(false);
+    expect(frame().hasAttribute('data-rail')).toBe(false);
     expect(store.has(SIDEBAR_KEY)).toBe(false); // 창 크기가 정해 주는 값으로 돌아왔다 — 적어 두지 않는다
+  });
+
+  it('접힌 채로도 화면을 바꾼다 — 붙인 폴더만 가려진다', () => {
+    render(<App />);
+    const folders = (side() as HTMLElement).querySelector('.tb-side-full') as HTMLElement;
+    expect(folders.getAttribute('aria-hidden')).toBeNull();
+    expect(folders.inert).toBeFalsy();
+    fireEvent.click(toggle());
+    expect(folders.getAttribute('aria-hidden')).toBe('true');
+    expect(folders.inert).toBe(true);
+
+    fireEvent.click(line('이메일'));
+    expect(screen.getByTestId('ws-email')).toBeTruthy();
+    expect(line('이메일').getAttribute('aria-current')).toBe('page');
+    expect(rail()).toBe(true); // 화면을 바꿔도 펴지지 않는다
+    // 글자가 가려지므로 이름은 말풍선(title)이 알린다
+    expect(line('이메일').getAttribute('title')).toMatch(/^이메일/);
+    fireEvent.click(logo(side() as HTMLElement));
+    expect(screen.getByTestId('ws-home')).toBeTruthy();
+
+    fireEvent.click(toggle());
+    expect(folders.getAttribute('aria-hidden')).toBeNull();
+    expect(folders.inert).toBe(false);
+  });
+
+  it('접고 펴도 자리를 옮기는 규칙이 없다 — 띠에서 바뀌는 것은 폭과 글자·붙인 폴더의 보임뿐', () => {
+    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+    const lines = css.split('\n').map((l) => l.trim());
+    expect(lines).toContain('.tb-side[data-rail] { width: 48px; }');
+    const railRules = lines.filter((l) => /^\.tb-(side|frame)(\[data-anim\])?\[data-rail\]/.test(l) || /^\.tb-frame\[data-anim\] \.tb-side\[data-rail\]/.test(l));
+    expect(railRules.length).toBeGreaterThan(4);
+    // 로고·맨 윗줄·접기 단추·설정 칸·화면 줄의 자리와 크기는 건드리지 않는다
+    for (const l of railRules) {
+      expect(l, l).not.toMatch(/\.tb-logo|\.tb-side-top|\.tb-side-toggle|\.tb-side-foot|\.tb-screens|\.tb-cell/);
+      if (l.includes('::after')) continue; // 묶음 이름 자리의 가는 줄 — 제 칸 안에 놓일 뿐이다
+      expect(l, l).not.toMatch(/\b(margin|height|top|bottom|transform|gap)[a-z-]*\s*:/);
+    }
+    // 머리 줄의 이름만 접기 단추만큼 비켜 선다
+    expect(lines).toContain('.tb-frame[data-rail] .tb-head-l { padding-left: 32px; }');
+    // 접기 단추는 틀을 기준으로 놓인다 — 사이드바의 폭과 무관하게 같은 자리
+    const tg = lines.find((l) => l.startsWith('.tb-side-toggle {')) ?? '';
+    expect(tg).toContain('position: absolute;');
+    expect(tg).toContain('left: 56px;');
   });
 
   it('좁은 창에서는 접힌 채로 시작하고, 편 것을 기억한다', () => {
     setWidth(1000);
     const first = render(<App />);
-    expect(side()).toBeNull();
-    fireEvent.click(within(header()).getByRole('button', { name: '사이드바 펴기' }));
-    expect(side()).not.toBeNull();
+    expect(rail()).toBe(true);
+    expect(frame().hasAttribute('data-anim')).toBe(false); // 처음 켤 때는 움직이지 않는다
+    fireEvent.click(screen.getByRole('button', { name: '사이드바 펴기' }));
+    expect(rail()).toBe(false);
     expect(store.get(SIDEBAR_KEY)).toBe('open');
     first.unmount();
 
     render(<App />);
-    expect(side()).not.toBeNull();
+    expect(rail()).toBe(false);
   });
 
-  it('창이 좁아지면 스스로 접히고 넓어지면 펴진다 — 손으로 바꾼 적이 없을 때', () => {
+  it('창이 좁아지면 스스로 접히고 넓어지면 펴진다 — 손으로 바꾼 적이 없을 때. 이때는 움직이지 않고 바로 놓인다', () => {
     render(<App />);
-    expect(side()).not.toBeNull();
+    expect(rail()).toBe(false);
     setWidth(1000);
     fireEvent(window, new Event('resize'));
-    expect(side()).toBeNull();
+    expect(rail()).toBe(true);
+    expect(frame().hasAttribute('data-anim')).toBe(false);
     setWidth(1280);
     fireEvent(window, new Event('resize'));
-    expect(side()).not.toBeNull();
+    expect(rail()).toBe(false);
+    expect(frame().hasAttribute('data-anim')).toBe(false);
   });
 
-  it('홈 화면이 등록되지 않았으면 로고는 그림으로만 남는다', () => {
+  it('홈 화면이 등록되지 않았으면 로고는 그림으로만 남는다 — 머리 줄에는 로고도 단추도 없다', () => {
     const noop = () => undefined;
-    render(<AppSidebar top={[]} write={[{ id: 'weekly', label: '주간보고서' }]} active="weekly" onNavigate={noop} onCollapse={noop} onToggleHelp={noop} theme="paper" activeLog={null} onOpenLog={noop} />);
+    render(<AppSidebar top={[]} write={[{ id: 'weekly', label: '주간보고서' }]} active="weekly" onNavigate={noop} collapsed={false} onToggle={noop} onToggleHelp={noop} theme="paper" activeLog={null} onOpenLog={noop} />);
     expect(within(side() as HTMLElement).queryByRole('button', { name: '홈' })).toBeNull();
     expect((side() as HTMLElement).querySelector('[role="img"]')).not.toBeNull();
     cleanup();
 
-    render(<Toolbar title="주간보고서" collapsed onExpand={noop} onToolbarSlot={noop} onToggleHelp={noop} theme="mono" />);
-    expect(within(header()).queryByRole('button', { name: '홈' })).toBeNull();
-    expect(header().querySelector('[role="img"]')).not.toBeNull();
+    render(<Toolbar title="주간보고서" group="쓰기" onToolbarSlot={noop} />);
+    expect(title()).toBe('쓰기›주간보고서');
+    expect(within(header()).queryAllByRole('button')).toHaveLength(0);
+    expect(header().querySelector('[role="img"]')).toBeNull();
     expect(header().textContent).not.toMatch(/template.?builder/i);
   });
 });

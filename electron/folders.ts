@@ -1,7 +1,7 @@
 /**
  * 사이드바의 폴더 — 붙인 폴더를 보이고, 그 안의 파일을 연다 (main 전용).
  *
- * - 붙인 폴더 목록은 사용자 폴더의 app.json(`attachedFolders`)에 둔다. 작업일지 폴더는 늘 맨 위에 있고 여기서 떼지 않는다.
+ * - 붙인 폴더 목록은 사용자 폴더의 app.json(`attachedFolders`)에 둔다. 작업일지 폴더는 스스로 넣지 않는다 — 작업일지 화면이 보여 준다(v0.33.0).
  * - 앱은 폴더를 옮기거나 베끼지 않는다 — 떼어도 디스크의 폴더는 그대로다.
  * - 파일은 그 종류의 기본 프로그램으로 연다. 누르면 프로그램이 도는 파일은 열지 않는다(탐색기에서 보기만).
  */
@@ -10,7 +10,7 @@ import path from 'node:path';
 import { errMsg, isDir } from './util';
 import { plannerDir, readAppInfo, writeAppInfo } from './planner-store';
 import { addAttached, buildRoots, cleanAttached, listDir, removeAttached, resolveInside, runnableName } from './folders-core';
-import { WORK_ROOT_ID, type FolderActionResult, type FolderListResult, type FolderRef, type FolderRootsResult } from './folders-types';
+import { type FolderActionResult, type FolderListResult, type FolderRef, type FolderRootsResult } from './folders-types';
 
 export function registerFoldersIpc(getWindow: () => BrowserWindow | null, getWorkRoot: () => Promise<string>): void {
   const attached = async () => cleanAttached((await readAppInfo(plannerDir())).attachedFolders);
@@ -41,7 +41,7 @@ export function registerFoldersIpc(getWindow: () => BrowserWindow | null, getWor
       if (r.canceled || r.filePaths.length === 0) return { ok: true, roots: await roots() };
       const dir = r.filePaths[0];
       if (!(await isDir(dir))) throw new Error('폴더를 고르세요.');
-      const next = addAttached(await attached(), await getWorkRoot(), dir);
+      const next = addAttached(await attached(), dir);
       if (!(await writeAppInfo(plannerDir(), { attachedFolders: next }))) throw new Error('설정 파일(app.json)에 쓰지 못했습니다.');
       return { ok: true, roots: await roots() };
     } catch (err) {
@@ -52,7 +52,7 @@ export function registerFoldersIpc(getWindow: () => BrowserWindow | null, getWor
   /** 폴더 떼기 — 목록에서만 뺀다 */
   ipcMain.handle('folders:detach', async (_evt, id: unknown): Promise<FolderRootsResult> => {
     try {
-      if (id === WORK_ROOT_ID || typeof id !== 'string') throw new Error('작업일지 폴더는 뗄 수 없습니다 — 작업일지 화면의 [작업일지 폴더 바꾸기]로 바꿉니다.');
+      if (typeof id !== 'string') throw new Error('붙어 있지 않은 폴더입니다.');
       const next = removeAttached(await attached(), id);
       if (!(await writeAppInfo(plannerDir(), { attachedFolders: next }))) throw new Error('설정 파일(app.json)에 쓰지 못했습니다.');
       return { ok: true, roots: await roots() };

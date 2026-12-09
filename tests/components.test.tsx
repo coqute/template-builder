@@ -10,7 +10,7 @@ beforeEach(() => vi.clearAllMocks());
 
 describe('AppSidebar — 화면 줄', () => {
   const noop = () => undefined;
-  const props = { top: [], write: [{ id: 'weekly', label: '주간보고서' }, { id: 'email', label: '이메일' }], onCollapse: noop, onToggleHelp: noop, theme: 'paper' as const, activeLog: null, onOpenLog: noop };
+  const props = { top: [], write: [{ id: 'weekly', label: '주간보고서' }, { id: 'email', label: '이메일' }], collapsed: false, onToggle: noop, onToggleHelp: noop, theme: 'paper' as const, activeLog: null, onOpenLog: noop };
 
   it('줄 렌더 + 켜진 줄 표시(aria-current)', () => {
     render(<AppSidebar {...props} active="email" onNavigate={noop} />);

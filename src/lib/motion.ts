@@ -179,36 +179,21 @@ function whenDone(anim: Animation, ms: number, cb: () => void): void {
 /* ── 옆 칸·줄·켜진 칸 (v0.32.0) ───────────────────────────────────────────
    창(위)과 같은 스프링을 쓴다. 누른 것에 답하는 움직임만 둔다 — 스스로 움직이는 것은 없다. */
 
-/** 옆 칸이 왼쪽에서 밀려 나온다 — 칸의 폭은 그대로 두고 자리만 옮긴다(안의 글이 다시 흐르지 않게). 본문은 그만큼 좁아진다 */
-export function slideInLeft(el: HTMLElement | null): Animation | null {
-  if (!canAnimate(el)) return null;
-  settle(el);
-  const w = el.getBoundingClientRect().width;
-  const anim = run(el, [{ marginLeft: `${-w}px` }, { marginLeft: '0px' }], { duration: OPEN_MS * 0.8, easing: SPRING });
-  active.set(el, anim);
-  return anim;
-}
+const movingTimer = new WeakMap<HTMLElement, number>();
 
-/** 옆 칸이 왼쪽으로 들어간다 — 끝난 뒤(움직일 수 없으면 바로) `done`. 끝 모습으로 멈춰 있으니 곧바로 떼어 낸다 */
-export function slideOutLeft(el: HTMLElement | null, done: () => void): void {
-  if (!canAnimate(el)) {
-    done();
-    return;
-  }
-  if (leaving.has(el)) return;
-  leaving.add(el);
-  settle(el);
-  const w = el.getBoundingClientRect().width;
-  const anim = run(el, [{ marginLeft: '0px' }, { marginLeft: `${-w}px` }], { duration: CLOSE_MS, easing: LEAVE, fill: 'forwards' });
-  active.set(el, anim);
-  const end = () => {
-    done();
-    setTimeout(() => {
-      leaving.delete(el);
-      if (el.isConnected) settle(el);
-    }, STAY_CHECK_MS);
-  };
-  whenDone(anim, CLOSE_MS, end);
+/**
+ * 손으로 접고 펴는 동안만 틀에 표지(`data-anim`)를 단다 — 사이드바의 폭은 이 표지가 있을 때만 천천히 바뀐다(tokens.css).
+ * 처음 켤 때와 창 크기를 따라 저절로 바뀔 때는 달지 않는다(바로 놓인다). 움직임 줄이기가 켜져 있으면 달지 않는다.
+ * 폭을 바꾸는 것은 CSS다 — 사이드바를 떼지 않으므로 끝나기를 기다릴 일이 없고, 표지는 제 시간이 지나면 스스로 뗀다.
+ */
+export function markMoving(el: HTMLElement | null, ms = OPEN_MS): void {
+  if (!el || reducedMotion()) return;
+  window.clearTimeout(movingTimer.get(el));
+  el.setAttribute('data-anim', '');
+  movingTimer.set(
+    el,
+    window.setTimeout(() => el.removeAttribute('data-anim'), ms + 120),
+  );
 }
 
 /**

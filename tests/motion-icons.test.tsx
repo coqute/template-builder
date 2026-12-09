@@ -3,7 +3,7 @@
  *
  * - 머리 줄의 ⋯ 메뉴는 없다. 그 안에 있던 기능은 아이콘 단추로 늘 보이고, 이름·하는 일은 말풍선이 알린다.
  * - 말풍선은 요소의 title을 읽는다 — 떠 있는 동안에만 title을 떼고(OS 말풍선이 겹치지 않게) 떠나면 되돌린다.
- * - 움직일 수 없는 곳(테스트 환경)에서는 접힘·밀림이 기다리지 않고 바로 끝난다.
+ * - 움직일 수 없는 곳(테스트 환경)에서는 접힘이 기다리지 않고 바로 끝난다.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { History } from 'lucide-react';
 import { AppSidebar } from '../src/components/AppSidebar';
 import { parseTip, TipLayer } from '../src/components/TipLayer';
 import { IconBar } from '../src/components/ToolbarButton';
-import { foldAway, glideY, slideInLeft, slideOutLeft } from '../src/lib/motion';
+import { foldAway, glideY, markMoving } from '../src/lib/motion';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -173,17 +173,39 @@ describe('말풍선 — title을 읽어 바로 띄운다', () => {
 });
 
 describe('움직일 수 없는 곳에서는 바로 끝난다', () => {
-  it('접힘·밀려 들어감은 기다리지 않고 곧바로 done을 부르고, 나머지는 아무것도 하지 않는다', () => {
+  it('접힘은 기다리지 않고 곧바로 done을 부르고, 나머지는 아무것도 하지 않는다', () => {
     const el = document.createElement('div');
     document.body.append(el);
     const done = vi.fn();
     foldAway(el, done);
-    slideOutLeft(el, done);
     foldAway(null, done);
-    expect(done).toHaveBeenCalledTimes(3);
-    expect(slideInLeft(el)).toBeNull();
+    expect(done).toHaveBeenCalledTimes(2);
     expect(glideY(el, 0, 28)).toBeNull();
     el.remove();
+  });
+});
+
+describe('사이드바를 손으로 접고 펼 때의 표지', () => {
+  it('잠깐만 달았다가 스스로 뗀다 — 이어서 누르면 처음부터 다시 센다', () => {
+    vi.useFakeTimers();
+    const el = document.createElement('div');
+    markMoving(el, 400);
+    expect(el.hasAttribute('data-anim')).toBe(true);
+    vi.advanceTimersByTime(300);
+    markMoving(el, 400);
+    vi.advanceTimersByTime(300);
+    // 처음 것의 시간이 지났어도 두 번째 것이 끝나기 전에는 남아 있다
+    expect(el.hasAttribute('data-anim')).toBe(true);
+    vi.advanceTimersByTime(300);
+    expect(el.hasAttribute('data-anim')).toBe(false);
+    markMoving(null);
+  });
+
+  it('폭은 이 표지가 있을 때만 천천히 바뀐다 — 창 크기를 따라 저절로 바뀔 때는 바로 놓인다', () => {
+    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+    const moving = css.split('\n').filter((l) => /transition[^;]*\bwidth\b/.test(l) && l.includes('.tb-side'));
+    expect(moving.length).toBeGreaterThan(0);
+    for (const l of moving) expect(l).toContain('.tb-frame[data-anim]');
   });
 });
 
@@ -194,7 +216,7 @@ describe('사이드바 — 켜진 칸', () => {
       { id: 'email', label: '이메일' },
     ];
     const { container, rerender } = render(
-      <AppSidebar top={[]} write={items} active="weekly" onNavigate={() => undefined} onCollapse={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />,
+      <AppSidebar top={[]} write={items} active="weekly" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />,
     );
     const side = container.querySelector('aside[aria-label="사이드바"]') as HTMLElement;
     expect(side.getAttribute('data-tip-side')).toBe('right');
@@ -203,7 +225,7 @@ describe('사이드바 — 켜진 칸', () => {
     expect(cells[0].getAttribute('aria-hidden')).toBe('true');
     // 켜진 줄이 있으면 칸이 보인다
     expect((cells[0] as HTMLElement).style.opacity).toBe('1');
-    rerender(<AppSidebar top={[]} write={items} active="ghost" onNavigate={() => undefined} onCollapse={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />);
+    rerender(<AppSidebar top={[]} write={items} active="ghost" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />);
     expect((cells[0] as HTMLElement).style.opacity).toBe('0');
   });
 });

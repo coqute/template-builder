@@ -1263,7 +1263,7 @@ html[data-theme] {
 }
 
 /* ── 로고 = 홈 단추 (v0.27.1) ─────────────────────────────────────────────
-   로고를 누르면 홈으로 간다(v0.31.0부터 사이드바 맨 위 — 접으면 머리 줄).
+   로고를 누르면 홈으로 간다(v0.31.0부터 사이드바 맨 위 — 접어도 그 자리, v0.33.0).
    로고에는 테두리도 바탕도 두지 않는다(v0.27.2, 사용자 지시) — 홈에 있을 때도 그대로다(홈에 있다는 표시는 사이드바의 홈 줄이 한다).
    마우스를 올리면 살짝 옅어지고, 키보드로 왔을 때만 초점 표시가 보인다. */
 .tb-logo {
@@ -1287,10 +1287,13 @@ html[data-theme] {
 }
 
 /* ── 사이드바 (v0.31.0) ───────────────────────────────────────────────────
-   왼쪽에 창 높이 전체로 놓인다 — 화면(홈·작업일지·쓰기)과 폴더로 가는 길.
-   켜진 줄은 흰 칸 + 테 + 굵은 글자다. 채우지 않는다 — 채움(잉크색)은 결과를 내는 단추에만 쓴다. */
-.tb-side { display: flex; width: 232px; flex-shrink: 0; flex-direction: column; border-right: 1px solid var(--rule); background: var(--bg-deep); }
-.tb-side-top { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; height: var(--gap-toolbar, 56px); padding: 0 10px 0 16px; }
+   왼쪽에 창 높이 전체로 놓인다 — 화면(홈·작업일지·쓰기)과 붙인 폴더로 가는 길.
+   켜진 줄은 흰 칸 + 테 + 굵은 글자다. 채우지 않는다 — 채움(잉크색)은 결과를 내는 단추에만 쓴다.
+   접으면 떼지 않고 48px의 좁은 띠가 된다(v0.33.0): 폭만 줄고, 로고·화면 아이콘·설정은 두 상태에서 같은 자리에 있다
+   (로고 x10 · 아이콘 x17 · 띠의 가운데 x24). 글자는 줄어든 폭에 가려진다. */
+.tb-side { display: flex; width: 232px; flex-shrink: 0; flex-direction: column; overflow: hidden; border-right: 1px solid var(--rule); background: var(--bg-deep); }
+.tb-side[data-rail] { width: 48px; }
+.tb-side-top { display: flex; flex-shrink: 0; align-items: center; height: var(--gap-toolbar, 56px); padding: 0 10px; }
 .tb-side-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 0 8px 8px; }
 .tb-side-foot { flex-shrink: 0; padding: 6px 8px 8px; border-top: 1px solid var(--rule); }
 .tb-side-sec { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-top: 12px; padding: 0 4px 0 8px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--fg-muted); }
@@ -1333,6 +1336,34 @@ html[data-theme] {
 .tb-ico:active { transform: scale(0.92); }
 .tb-ico:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 
+/* 접기·펴기 단추 — 하나뿐이고 틀 위에 놓인다. 폈을 때는 사이드바의 로고 옆, 접었을 때는 머리 줄의 왼쪽 끝 — 같은 자리(x56)다 */
+.tb-frame { position: relative; }
+.tb-side-toggle { position: absolute; z-index: 3; top: calc((var(--gap-toolbar, 56px) - 28px) / 2); left: 56px; }
+/* 접었을 때 머리 줄의 이름은 그 단추만큼 비켜 선다 */
+.tb-frame[data-rail] .tb-head-l { padding-left: 32px; }
+
+/* 좁은 띠 — 글자를 감추고, 묶음 이름 자리에는 가는 줄을 둔다(줄의 높이는 그대로여서 아이콘이 위아래로 움직이지 않는다) */
+.tb-side[data-rail] .tb-it .t, .tb-side[data-rail] .tb-it .n { opacity: 0; }
+.tb-side[data-rail] .tb-side-sec { position: relative; }
+.tb-side[data-rail] .tb-side-sec > * { opacity: 0; }
+.tb-side[data-rail] .tb-side-sec::after { content: ''; position: absolute; top: 50%; right: 4px; left: 4px; height: 1px; background: var(--rule); }
+/* 붙인 폴더는 폈을 때만 보인다 */
+.tb-side[data-rail] .tb-side-full { display: none; }
+
+/* 손으로 접고 펼 때만 움직인다(틀의 data-anim — src/lib/motion.ts의 markMoving). 펼 때는 스프링, 접을 때는 더 짧게 */
+.tb-frame[data-anim] .tb-side { transition: width calc(var(--motion) * 0.8) var(--ease-spring); }
+.tb-frame[data-anim] .tb-head-l { transition: padding-left calc(var(--motion) * 0.8) var(--ease-spring); }
+.tb-frame[data-anim] .tb-side[data-rail], .tb-frame[data-anim][data-rail] .tb-head-l { transition-duration: var(--motion-close); transition-timing-function: cubic-bezier(0.4, 0, 0.9, 0.6); }
+.tb-frame[data-anim] .tb-it .t, .tb-frame[data-anim] .tb-it .n, .tb-frame[data-anim] .tb-side-sec > * { transition: opacity var(--motion-fast) ease; }
+.tb-frame[data-anim] .tb-side-full { transition: opacity var(--motion-fast) ease, display var(--motion-fast) allow-discrete; }
+.tb-frame[data-anim] .tb-side[data-rail] .tb-side-full { opacity: 0; }
+@starting-style {
+  .tb-frame[data-anim] .tb-side:not([data-rail]) .tb-side-full { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-frame[data-anim] .tb-side, .tb-frame[data-anim] .tb-head-l, .tb-frame[data-anim] .tb-it .t, .tb-frame[data-anim] .tb-it .n, .tb-frame[data-anim] .tb-side-sec > *, .tb-frame[data-anim] .tb-side-full { transition: none !important; }
+}
+
 /* 머리 줄 왼쪽 — 지금 화면의 이름 (묶음 › 이름) */
 .tb-crumb { display: flex; min-width: 0; align-items: baseline; gap: 6px; overflow: hidden; font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
 .tb-crumb b { overflow: hidden; font-size: 13.5px; font-weight: 700; color: var(--fg); text-overflow: ellipsis; }
@@ -1341,7 +1372,7 @@ html[data-theme] {
 /* ==========================================================
  * 움직임 넓히기 · 아이콘 띠 · 말풍선 (v0.32.0)
  *
- * - 움직임은 누른 것에 답할 때만 쓴다: 사이드바를 접고 펼 때, 화면을 바꿀 때(켜진 칸이 미끄러져 간다),
+ * - 움직임은 누른 것에 답할 때만 쓴다: 사이드바를 접고 펼 때(폭이 줄고 는다, v0.33.0), 화면을 바꿀 때(켜진 칸이 미끄러져 간다),
  *   폴더를 펼 때, 할 일을 끝낼 때. 곡선은 위의 스프링 하나다.
  * - 머리 줄의 ⋯ 메뉴는 없앴다. 그 안에 있던 기능은 아이콘 띠로 늘 보이고, 마우스를 올리면 말풍선이 이름과 하는 일을 바로 알려 준다.
  * ========================================================== */

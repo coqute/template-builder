@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { Toaster } from 'sonner';
 import { Toolbar } from './components/Toolbar';
 import { AppSidebar, type SidebarItem } from './components/AppSidebar';
@@ -12,7 +12,7 @@ import { HOME_ID, useDocType } from './hooks/useDocType';
 import { useTemplateOverlays } from './email/useTemplateOverlays';
 import { readWithFallback, safeSetItem } from './lib/storage';
 import { useNarrow, useSidebar } from './lib/sidebar';
-import { slideInLeft, slideOutLeft } from './lib/motion';
+import { markMoving } from './lib/motion';
 import type { WorklogFileRef } from '../electron/worklog-types';
 import { applyCustomerSettings } from './worklog/customers';
 import { DOC_TYPE_MODULES, getDocTypeModule } from './doctypes';
@@ -37,7 +37,7 @@ const NAV_HOME = HOME ? toItem(HOME) : undefined;
 const NAV_TOP = DOC_TYPE_MODULES.filter((m) => m !== HOME && m.nav === 'top').map(toItem);
 const NAV_WRITE = DOC_TYPE_MODULES.filter((m) => m !== HOME && m.nav !== 'top').map(toItem);
 const WRITE_GROUP = '쓰기';
-/** 일지를 여는 화면 — 사이드바의 폴더 나무에서 일지를 누르면 그리로 넘긴다 */
+/** 일지를 여는 화면 — 사이드바의 붙인 폴더에서 일지를 누르면 그리로 넘긴다 */
 const LOG_SCREEN = 'worklog';
 
 /**
@@ -79,26 +79,17 @@ export function App() {
   );
   const clearIntent = useCallback(() => setIntent(null), []);
 
-  // 사이드바 — 접기·펴기, 폴더 나무에 켤 줄(작업일지 화면이 지금 연 일지)
+  // 사이드바 — 접기·펴기, 붙인 폴더에 켤 줄(작업일지 화면이 지금 연 일지)
   const sidebar = useSidebar();
-  // 접을 때는 왼쪽으로 밀려 들어간 뒤 떼고, 펼 때는 끼운 뒤 밀려 나온다(v0.32.0).
+  // 접으면 떼지 않고 좁은 띠가 된다(v0.33.0) — 폭이 줄고 늘 뿐, 로고·아이콘·설정은 제자리에 있다.
   // 손으로 접고 펼 때만 움직인다 — 처음 켤 때와 창 크기를 따라 저절로 바뀔 때는 바로 놓인다.
-  const sideRef = useRef<HTMLElement | null>(null);
-  const slideNext = useRef(false);
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const sideState = useRef(sidebar);
   sideState.current = sidebar;
   const toggleSidebar = useCallback(() => {
-    const s = sideState.current;
-    if (s.collapsed) {
-      slideNext.current = true;
-      s.toggle();
-    } else slideOutLeft(sideRef.current, s.toggle);
+    markMoving(frameRef.current);
+    sideState.current.toggle();
   }, []);
-  useLayoutEffect(() => {
-    if (sidebar.collapsed || !slideNext.current) return;
-    slideNext.current = false;
-    slideInLeft(sideRef.current);
-  }, [sidebar.collapsed]);
   const [activeLog, setActiveLog] = useState<WorklogFileRef | null>(null);
   const openLog = useCallback((ref: WorklogFileRef) => navigate(LOG_SCREEN, { kind: 'worklog-file', ref }), [navigate]);
   // 본문이 좁으면(사이드바를 편 작은 창) 홈의 두 단이 한 단이 된다 — 창 폭이 아니라 본문 폭으로 가른다
@@ -163,36 +154,27 @@ export function App() {
   }, [toggleSidebar]);
 
   return (
-    <div className="flex h-full overflow-hidden bg-bg text-fg">
-      {!sidebar.collapsed && (
-        <AppSidebar
-          home={NAV_HOME}
-          top={NAV_TOP}
-          write={NAV_WRITE}
-          active={active.id}
-          onNavigate={(next) => navigate(next)}
-          onCollapse={toggleSidebar}
-          asideRef={sideRef}
-          onToggleHelp={() => setHelpOpen((v) => !v)}
-          theme={theme}
-          activeLog={active.id === LOG_SCREEN ? activeLog : null}
-          onOpenLog={openLog}
-        />
-      )}
+    <div ref={frameRef} className="tb-frame relative flex h-full overflow-hidden bg-bg text-fg" data-rail={sidebar.collapsed ? '' : undefined}>
+      <AppSidebar
+        home={NAV_HOME}
+        top={NAV_TOP}
+        write={NAV_WRITE}
+        active={active.id}
+        onNavigate={(next) => navigate(next)}
+        collapsed={sidebar.collapsed}
+        onToggle={toggleSidebar}
+        onToggleHelp={() => setHelpOpen((v) => !v)}
+        theme={theme}
+        activeLog={active.id === LOG_SCREEN ? activeLog : null}
+        onOpenLog={openLog}
+      />
 
       <div ref={mainRef} className="flex min-w-0 flex-1 flex-col" data-narrow={narrow ? '' : undefined}>
         <div className="reveal reveal-1">
           <Toolbar
             title={active.label}
             group={NAV_WRITE.some((m) => m.id === active.id) ? WRITE_GROUP : undefined}
-            collapsed={sidebar.collapsed}
-            onExpand={toggleSidebar}
-            onHome={HOME ? () => navigate(HOME.id) : undefined}
-            atHome={active === HOME}
-            homeHint={HOME?.switchHint}
             onToolbarSlot={setToolbarSlot}
-            onToggleHelp={() => setHelpOpen((v) => !v)}
-            theme={theme}
           />
         </div>
 
