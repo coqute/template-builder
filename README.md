@@ -106,7 +106,7 @@ flowchart TB
 | **주간보고 · 텍스트 편집** | **주간보고 · 검증** |
 | ![전용 문법으로 쓰는 텍스트 편집기와 미리보기](docs/screenshots/weekly-text.png) | ![달력에 없는 날짜와 고객사 불일치를 잡아 진단 목록에 보여 주고 복사를 막는다](docs/screenshots/weekly-validate.png) |
 | **이메일 서식** | **작업일지** |
-| ![서식의 입력 항목을 채우면 메일 본문 표가 만들어진다](docs/screenshots/email.png) | ![날짜별 일지 목록과 형식 강조가 있는 편집기](docs/screenshots/worklog.png) |
+| ![서식의 입력 항목을 채우면 메일 본문 표가 만들어진다](docs/screenshots/email.png) | ![일지 고르기 창(월별 목록 · 검색)과 형식 강조가 있는 편집기](docs/screenshots/worklog.png) |
 
 ## 프로젝트 구조
 

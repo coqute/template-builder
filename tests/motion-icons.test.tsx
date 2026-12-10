@@ -13,7 +13,7 @@ import { History } from 'lucide-react';
 import { AppSidebar } from '../src/components/AppSidebar';
 import { parseTip, TipLayer } from '../src/components/TipLayer';
 import { IconBar } from '../src/components/ToolbarButton';
-import { foldAway, glideY, markMoving } from '../src/lib/motion';
+import { foldAway, markMoving } from '../src/lib/motion';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -173,14 +173,13 @@ describe('말풍선 — title을 읽어 바로 띄운다', () => {
 });
 
 describe('움직일 수 없는 곳에서는 바로 끝난다', () => {
-  it('접힘은 기다리지 않고 곧바로 done을 부르고, 나머지는 아무것도 하지 않는다', () => {
+  it('접힘은 기다리지 않고 곧바로 done을 부른다', () => {
     const el = document.createElement('div');
     document.body.append(el);
     const done = vi.fn();
     foldAway(el, done);
     foldAway(null, done);
     expect(done).toHaveBeenCalledTimes(2);
-    expect(glideY(el, 0, 28)).toBeNull();
     el.remove();
   });
 });
@@ -209,8 +208,8 @@ describe('사이드바를 손으로 접고 펼 때의 표지', () => {
   });
 });
 
-describe('사이드바 — 켜진 칸', () => {
-  it('칸은 하나이고 화면 줄들 아래에 놓인다. 말풍선은 오른쪽에 뜨게 표시해 둔다', () => {
+describe('사이드바 — 켜진 줄', () => {
+  it('켜진 줄은 그 자리에서 바뀐다 — 줄 사이를 미끄러지는 칸이 없다. 말풍선은 오른쪽에 뜨게 표시해 둔다', () => {
     const items = [
       { id: 'weekly', label: '주간보고서' },
       { id: 'email', label: '이메일' },
@@ -220,12 +219,21 @@ describe('사이드바 — 켜진 칸', () => {
     );
     const side = container.querySelector('aside[aria-label="사이드바"]') as HTMLElement;
     expect(side.getAttribute('data-tip-side')).toBe('right');
-    const cells = side.querySelectorAll('.tb-screens > .tb-cell');
-    expect(cells).toHaveLength(1);
-    expect(cells[0].getAttribute('aria-hidden')).toBe('true');
-    // 켜진 줄이 있으면 칸이 보인다
-    expect((cells[0] as HTMLElement).style.opacity).toBe('1');
-    rerender(<AppSidebar top={[]} write={items} active="ghost" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />);
-    expect((cells[0] as HTMLElement).style.opacity).toBe('0');
+    // 로고만은 아래로 — 오른쪽에 뜨면 바로 옆의 접기 단추와 화면 이름을 가린다. 말풍선은 가장 가까운 표시를 따른다
+    expect(side.querySelector('.tb-side-top')?.getAttribute('data-tip-side')).toBe('below');
+    expect(readFileSync(path.join(process.cwd(), 'src/components/TipLayer.tsx'), 'utf8')).toContain("el.closest('[data-tip-side]')?.getAttribute('data-tip-side') === 'right'");
+    const on = () => [...side.querySelectorAll(".tb-screens .tb-it[aria-current='page']")].map((b) => b.textContent);
+    expect(side.querySelector('.tb-cell')).toBeNull();
+    expect(on()).toEqual(['주간보고서']);
+    rerender(<AppSidebar top={[]} write={items} active="email" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />);
+    expect(on()).toEqual(['이메일']);
+    expect(side.querySelector('.tb-cell')).toBeNull();
+    // 줄 자신의 표시(흰 칸 + 테)를 쓴다 — 칸에 자리를 내주려고 그 표시를 지우던 규칙도, 칸을 옮기던 코드도 없다
+    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+    expect(css).not.toContain('.tb-cell');
+    expect(css).not.toMatch(/\.tb-screens \.tb-it\[aria-current='page'\]/);
+    expect(css).toMatch(/\.tb-it\[aria-current='page'\] \{[^}]*border-color: var\(--rule-strong\)[^}]*background: var\(--bg\)/);
+    expect(readFileSync(path.join(process.cwd(), 'src/components/AppSidebar.tsx'), 'utf8')).not.toMatch(/glideY|tb-cell|useLayoutEffect/);
+    expect(readFileSync(path.join(process.cwd(), 'src/lib/motion.ts'), 'utf8')).not.toContain('glideY');
   });
 });

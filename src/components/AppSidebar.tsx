@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react';
 import type { WorklogFileRef } from '../../electron/worklog-types';
 import { FolderTree } from '../folders/FolderTree';
 import type { Theme } from '../hooks/useTheme';
-import { glideY } from '../lib/motion';
 import { StampLogo } from './StampLogo';
 
 export interface SidebarItem {
@@ -40,31 +39,11 @@ interface Props {
  *   — 접어도 화면을 바꿀 수 있다. 붙인 폴더는 폈을 때만 보인다.
  * - 접기·펴기 단추는 하나다. 사이드바 밖(틀)에 놓여 두 상태에서 같은 자리에 있다.
  * - 켜진 줄은 흰 칸 + 테 + 굵은 글자다 — 채우지 않는다. 채움(잉크색)은 결과를 내는 단추에만 쓴다(탭 상자 때의 규칙 그대로).
- * - 화면을 바꾸면 켜진 칸이 앞 줄에서 새 줄로 미끄러져 간다(v0.32.0) — 칸은 하나이고 줄들이 그 위에 놓인다.
+ * - 화면을 바꾸면 켜진 줄이 그 자리에서 바로 바뀐다(v0.33.2). 줄 사이를 미끄러져 가는 칸은 두지 않는다 — 글자와 본문은 누른 즉시 바뀌는데
+ *   칸만 0.3초쯤 뒤따라오며 가는 길의 다른 줄을 감쌌다(사용자 지적, 2026-12-10). 폴더 줄과 같은 표시를 쓴다.
  * - 항목은 화면 등록부에서 온다. 여기에 화면 이름을 적지 않는다.
  */
 export function AppSidebar({ home, top, write, active, onNavigate, collapsed, onToggle, onToggleHelp, theme, activeLog, onOpenLog }: Props) {
-  const screensRef = useRef<HTMLDivElement | null>(null);
-  const cellRef = useRef<HTMLSpanElement | null>(null);
-  /** 켜진 칸이 방금까지 있던 자리 — 처음 놓을 때는 없다(미끄러지지 않고 바로 놓인다) */
-  const lastY = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const cell = cellRef.current;
-    const on = screensRef.current?.querySelector<HTMLElement>(".tb-it[aria-current='page']");
-    if (!cell) return;
-    if (!on) {
-      cell.style.opacity = '0';
-      lastY.current = null;
-      return;
-    }
-    const y = on.offsetTop;
-    cell.style.opacity = '1';
-    cell.style.height = `${on.offsetHeight}px`;
-    cell.style.transform = `translateY(${y}px)`;
-    if (lastY.current !== null) glideY(cell, lastY.current, y);
-    lastY.current = y;
-  }, [active, top.length, write.length]);
-
   // 접힌 동안 붙인 폴더는 보이지 않는다 — 키보드로도 들어가지 않게 한다(나무는 떼지 않는다: 읽어 둔 것이 남는다)
   const foldersRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -97,7 +76,8 @@ export function AppSidebar({ home, top, write, active, onNavigate, collapsed, on
         {collapsed ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
       </button>
       <aside id="tb-side" className="tb-side" aria-label="사이드바" data-rail={collapsed ? '' : undefined} data-tip-side="right">
-        <div className="tb-side-top">
+        {/* 로고의 말풍선은 아래로 — 오른쪽에 뜨면 바로 옆의 접기 단추와 화면 이름을 가린다(v0.33.2) */}
+        <div className="tb-side-top" data-tip-side="below">
           {home ? (
             <button
               type="button"
@@ -115,8 +95,7 @@ export function AppSidebar({ home, top, write, active, onNavigate, collapsed, on
           )}
         </div>
         <nav className="tb-side-scroll scrollbar-thin" aria-label="화면">
-          <div ref={screensRef} className="tb-screens">
-            <span ref={cellRef} className="tb-cell" aria-hidden="true" />
+          <div className="tb-screens">
             <ul>
               {home && item(home)}
               {top.map(item)}

@@ -1372,16 +1372,41 @@ html[data-theme] {
 /* ==========================================================
  * 움직임 넓히기 · 아이콘 띠 · 말풍선 (v0.32.0)
  *
- * - 움직임은 누른 것에 답할 때만 쓴다: 사이드바를 접고 펼 때(폭이 줄고 는다, v0.33.0), 화면을 바꿀 때(켜진 칸이 미끄러져 간다),
- *   폴더를 펼 때, 할 일을 끝낼 때. 곡선은 위의 스프링 하나다.
+ * - 움직임은 누른 것에 답할 때만 쓴다: 사이드바를 접고 펼 때(폭이 줄고 는다, v0.33.0), 폴더를 펼 때, 할 일을 끝낼 때.
+ *   곡선은 위의 스프링 하나다. 화면 줄의 켜진 표시는 옮겨 다니지 않는다 — 그 자리에서 바뀐다(v0.33.2).
  * - 머리 줄의 ⋯ 메뉴는 없앴다. 그 안에 있던 기능은 아이콘 띠로 늘 보이고, 마우스를 올리면 말풍선이 이름과 하는 일을 바로 알려 준다.
  * ========================================================== */
 
-/* 켜진 칸 — 화면 줄 사이를 미끄러져 옮겨 간다. 채우지 않는 규칙 그대로(흰 칸 + 테) */
-.tb-screens { position: relative; }
-.tb-cell { position: absolute; top: 0; right: 0; left: 0; height: 28px; box-sizing: border-box; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); background: var(--bg); opacity: 0; pointer-events: none; }
-.tb-screens .tb-it { position: relative; }
-.tb-screens .tb-it[aria-current='page'] { border-color: transparent; background: transparent; }
+/* ── 고르기 단추와 창 (v0.34.0) ─────────────────────────────────────────────
+ * 화면 안에 목록 단을 따로 세우지 않는다 — 앱 사이드바 옆에 사이드바가 하나 더 서는 꼴이 된다(작업일지에서 창의 39~46%가 길 찾는 데 쓰였다).
+ * 지금 연 것의 이름이 적힌 자리가 곧 고르는 단추이고(흰 칸 + 테 — 눌리는 것으로 보이게), 누르면 그 아래에 목록이 뜬다.
+ */
+.tb-choose { display: inline-flex; min-width: 0; max-width: 100%; height: 26px; box-sizing: border-box; align-items: center; gap: 6px; padding: 0 6px 0 9px; border: 1px solid var(--rule); border-radius: var(--radius-sharp); background: var(--bg); font: inherit; font-size: 12px; color: var(--fg-soft); cursor: pointer; }
+.tb-choose { transition: border-color var(--motion-tap) ease, color var(--motion-tap) ease; }
+.tb-choose:hover { border-color: var(--rule-strong); color: var(--fg); }
+.tb-choose[aria-expanded='true'] { border-color: var(--fg); color: var(--fg); }
+.tb-choose:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.tb-choose:disabled { cursor: default; opacity: 0.5; }
+.tb-choose .in { display: flex; min-width: 0; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; }
+.tb-choose .cv { flex-shrink: 0; color: var(--fg-muted); transition: transform var(--motion-fast) var(--ease-spring); }
+.tb-choose[aria-expanded='true'] .cv { transform: rotate(180deg); }
+/* 옆의 것으로 가는 단추 — 고르기 단추 앞의 정해진 자리(이름 길이에 따라 옮겨 다니지 않는다) */
+.tb-step { display: inline-flex; width: 24px; height: 26px; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: var(--radius-sharp); background: transparent; color: var(--fg-soft); cursor: pointer; }
+.tb-step { transition: background-color var(--motion-tap) ease, color var(--motion-tap) ease; }
+.tb-step:hover { background: var(--bg-sunken); color: var(--fg); }
+.tb-step:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.tb-step[aria-disabled='true'], .tb-step[aria-disabled='true']:hover { background: transparent; color: var(--fg-faint); cursor: default; }
+/* 고르기 창 — 단추의 왼쪽 위 모서리에서 커진다(움직임은 .tb-menu 것 그대로). 뒤 화면을 어둡게 가리지 않는다 */
+.tb-chooser { position: fixed; z-index: 50; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--bg-elevated); box-shadow: var(--shadow-pop); transform-origin: top left; outline: none; }
+/* 창 안의 줄 — 올리면 가라앉은 바탕, 지금 연 것은 가라앉은 바탕 + 왼쪽의 굵은 줄, 키보드로 온 줄은 테 */
+.tb-pick { background: transparent; cursor: pointer; }
+.tb-pick:hover, .tb-pick:focus-visible { background: var(--bg-sunken); color: var(--fg); }
+.tb-pick:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.tb-pick[aria-current='true'] { background: var(--bg-sunken); box-shadow: inset 2px 0 0 var(--fg); }
+.tb-pick:disabled { cursor: default; opacity: 0.5; }
+
+/* 켜진 줄 — 화면 줄도 폴더 줄과 같은 표시를 쓴다(위의 `.tb-it[aria-current='page']`: 흰 칸 + 테 + 굵은 글자).
+   그 자리에서 바뀐다 — 줄 사이를 미끄러져 가던 칸은 v0.33.2에서 뺐다(글자·본문보다 늦게 도착하고 가는 길의 다른 줄을 감쌌다) */
 
 /* 펼침 화살표 — 하나의 화살표가 돌아선다 */
 .tb-it .tw svg { transition: transform var(--motion-fast) var(--ease-spring); }
@@ -1428,7 +1453,7 @@ html[data-theme] {
 .tb-tip span { display: block; opacity: 0.74; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tb-it, .tb-it .tw svg, .tb-ico, .tb-ib, .tb-btn, .tb-row-act, .tb-unfold { transition: none !important; }
+  .tb-it, .tb-it .tw svg, .tb-ico, .tb-ib, .tb-btn, .tb-row-act, .tb-unfold, .tb-choose, .tb-choose .cv, .tb-step { transition: none !important; }
   .tb-ico:active, .tb-ib:active, .tb-btn:active:not(:disabled) { transform: none; }
   .tb-tip { animation: none !important; }
 }
