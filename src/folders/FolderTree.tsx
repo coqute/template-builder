@@ -37,7 +37,7 @@ const logAt = (root: FolderRoot, rel: string): WorklogFileRef | null => (root.wo
 
 /**
  * 사이드바의 붙인 폴더 — 사용자가 붙인 폴더만 나무로 보인다.
- * 작업일지 폴더는 여기에 두지 않는다(v0.33.0) — 일지는 작업일지 화면의 목록이 보여 주므로 같은 것을 두 번 보이지 않는다.
+ * 작업일지 폴더는 여기에 두지 않는다(v0.33.0) — 일지는 작업일지 화면(일지 고르기 창)이 보여 주므로 같은 것을 두 번 보이지 않는다.
  * 폴더는 누를 때 한 층씩 읽는다. 파일은 그 종류의 기본 프로그램에서 열린다(작업일지 폴더 안의 일지만 작업일지 화면에서).
  */
 export function FolderTree({ activeLog, onOpenLog }: Props) {

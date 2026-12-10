@@ -5,6 +5,7 @@
  * 값은 모두 합성이다(AB Z+·다솜라이프·가람물산·홍길동).
  */
 import { createRef, useState, type MutableRefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CompletionContext } from '@codemirror/autocomplete';
@@ -323,16 +324,26 @@ function mountWorklog() {
       <worklogModule.Workspace theme="paper" profile={{ name: '홍길동', email: 'hong@example.com', company: '예시IT' }} zoom="fit" onZoomChange={() => undefined} templatesVersion={0} />
     </DocTypeHostProvider>,
   );
-  const aside = () => view.container.querySelector('aside[aria-label="작업일지 목록"]') as HTMLElement;
+  // 목록은 화면 안의 단이 아니라 고르기 창에 있다(v0.34.0) — 창은 body에 뜨고, 닫혀 있으면 단추를 눌러 연다
+  const chooser = () => view.container.querySelector('button[data-chooser]') as HTMLButtonElement;
+  const panel = () => document.querySelector('[role=dialog][aria-label="일지 고르기"]') as HTMLElement | null;
+  const list = () => {
+    // 다른 act 안에서 불려도 바로 그려지게 한다(겹친 act는 바깥 것이 끝날 때까지 그리지 않는다)
+    if (!panel()) act(() => flushSync(() => chooser().click()));
+    return document.querySelector('[role=group][aria-label="작업일지 목록"]') as HTMLElement;
+  };
   return {
     view,
     handlers: () => handlers!.current,
-    aside,
-    chips: () => [...aside().querySelectorAll('[role=radio]')].map((c) => c.textContent),
-    chip: (label: string) => [...aside().querySelectorAll('[role=radio]')].find((c) => c.textContent === label) as HTMLButtonElement,
-    rows: () => [...aside().querySelectorAll('section li button')] as HTMLButtonElement[],
+    chooser,
+    panel,
+    list,
+    chips: () => [...list().querySelectorAll('[role=radio]')].map((c) => c.textContent),
+    chip: (label: string) => [...list().querySelectorAll('[role=radio]')].find((c) => c.textContent === label) as HTMLButtonElement,
+    rows: () => [...list().querySelectorAll('section li button')] as HTMLButtonElement[],
+    step: (label: '이전 일지' | '다음 일지') => view.container.querySelector(`button.tb-step[aria-label="${label}"]`) as HTMLButtonElement,
     picker: () => view.container.querySelector('select[aria-label="이 사안의 고객사"]') as HTMLSelectElement | null,
-    openName: () => view.container.querySelector('span.font-display')?.getAttribute('title') ?? null,
+    openName: () => chooser()?.getAttribute('data-value') ?? null,
   };
 }
 
@@ -407,7 +418,7 @@ describe('작업일지 화면 — 한 폴더에서 고객사를 가른다', () =
     const ui = await start(api);
     expect(ui.picker()).toBeNull();
     expect(ui.chips()).toEqual(['전체', 'AB Z+', '기타']);
-    act(() => btn('고객사', ui.aside())!.click());
+    act(() => btn('고객사', ui.list())!.click());
     const dlg = dialog('wl-customers-title')!;
     const input = dlg.querySelector('input[aria-label="새 고객사 이름"]') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '다솜라이프' } });
@@ -424,7 +435,7 @@ describe('작업일지 화면 — 한 폴더에서 고객사를 가른다', () =
     const api = fakeApi(seed(), { names: ['다솜라이프'] });
     store.set(WEEKLY_MAP_KEY, JSON.stringify({ [FOLDER]: { client: 'AB Z+', cus: '한강 SRE', loc: '한강' }, [ETC]: { client: '사내', cus: '사내', loc: '' } }));
     const ui = await start(api);
-    act(() => btn('고객사', ui.aside())!.click());
+    act(() => btn('고객사', ui.list())!.click());
     const dlg = dialog('wl-customers-title')!;
     const input = dlg.querySelector('input[aria-label="새 폴더 이름"]') as HTMLInputElement;
     expect(input.value).toBe(NEW_FOLDER);
@@ -443,6 +454,137 @@ describe('작업일지 화면 — 한 폴더에서 고객사를 가른다', () =
     expect(Object.keys(JSON.parse(store.get(WEEKLY_MAP_KEY)!))).toEqual([NEW_FOLDER, ETC]);
     expect(JSON.parse(store.get('tb:worklog:last:v1')!)).toMatchObject({ folder: NEW_FOLDER });
     expect(dlg.textContent).toContain(`지금 이름: ${NEW_FOLDER}`);
+  });
+});
+
+// ── 화면 안에 목록 단을 따로 두지 않는다 (v0.34.0) ─────────────────────────────
+describe('작업일지 화면 — 목록은 고르기 창에서', () => {
+  const seed = () => [
+    log(FOLDER, TODAY, '오늘 작업', '■ (홍길동/메신저) 접속 오류 문의\n▶ 안내\n\n■ [다솜라이프] (김철수/메일) 설치 지원\n▶ 원격 지원'),
+    log(FOLDER, '2026-11-03', '지난 점검', '■ 정기 점검\n▶ 점검'),
+    log(FOLDER, '2026-11-02', '설치 준비', '■ [다솜라이프] 설치 일정 협의\n▶ 일정 확정'),
+  ];
+  async function start() {
+    (window as unknown as { reportApi: unknown }).reportApi = fakeApi(seed(), { names: ['다솜라이프'] });
+    const ui = mountWorklog();
+    await settle();
+    return ui;
+  }
+  const key = (target: Element | Window, k: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(target, { key: k, bubbles: true, cancelable: true, ...init });
+  const search = (ui: Awaited<ReturnType<typeof start>>) => ui.panel()!.querySelector('input[aria-label="전체 일지 검색"]') as HTMLInputElement;
+
+  it('화면 안에 목록 단이 없다 — 지금 연 일지의 이름이 적힌 자리가 고르는 단추다', async () => {
+    const ui = await start();
+    expect(ui.view.container.querySelector('aside')).toBeNull();
+    expect(ui.view.container.querySelector('.split-view')).toBeNull();
+    expect(document.querySelector('[aria-label="작업일지 목록"]')).toBeNull(); // 닫혀 있는 동안에는 목록을 그리지 않는다
+    const b = ui.chooser();
+    expect(b.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(b.getAttribute('aria-expanded')).toBe('false');
+    expect(b.textContent).toContain(TODAY);
+    expect(b.textContent).toContain('오늘 작업');
+    expect(b.title).toContain('일지 3개');
+  });
+
+  it('단추를 누르면 그 아래에 창이 뜨고 찾기 칸에 커서가 간다 — 다시 누르면 닫힌다', async () => {
+    const ui = await start();
+    act(() => ui.chooser().click());
+    const panel = ui.panel()!;
+    expect(panel.parentElement).toBe(document.body);
+    expect(panel.classList.contains('tb-chooser')).toBe(true);
+    expect(ui.chooser().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(search(ui));
+    expect(panel.querySelector('[aria-current="true"]')!.getAttribute('title')).toBe(`${FOLDER} › [${TODAY}] 오늘 작업.txt`);
+    act(() => ui.chooser().click());
+    expect(ui.panel()).toBeNull();
+  });
+
+  it('하나를 고르면 그 일지가 열리고 창이 닫힌다', async () => {
+    const ui = await start();
+    await act(async () => {
+      ui.rows()[1].click();
+    });
+    await settle();
+    expect(ui.openName()).toBe('[2026-11-03] 지난 점검.txt');
+    expect(ui.panel()).toBeNull();
+    expect(ui.chooser().textContent).toContain('지난 점검');
+  });
+
+  it('Esc — 찾는 낱말이 있으면 낱말만 지우고, 없으면 창을 닫고 단추로 돌아간다. 밖을 눌러도 닫힌다', async () => {
+    const ui = await start();
+    act(() => ui.chooser().click());
+    fireEvent.change(search(ui), { target: { value: '설치' } });
+    key(search(ui), 'Escape');
+    expect(ui.panel()).not.toBeNull();
+    expect(search(ui).value).toBe('');
+    key(search(ui), 'Escape');
+    expect(ui.panel()).toBeNull();
+    expect(document.activeElement).toBe(ui.chooser());
+
+    act(() => ui.chooser().click());
+    fireEvent.mouseDown(ui.panel()!.querySelector('[data-row]')!); // 창 안을 누르는 것은 밖이 아니다
+    expect(ui.panel()).not.toBeNull();
+    fireEvent.mouseDown(ui.step('이전 일지'));
+    expect(ui.panel()).toBeNull();
+  });
+
+  it('↑↓로 줄을 오간다 — 찾기 칸에서 ↓는 첫 줄, 첫 줄에서 ↑는 찾기 칸', async () => {
+    const ui = await start();
+    act(() => ui.chooser().click());
+    const rows = [...ui.panel()!.querySelectorAll('[data-row]')] as HTMLElement[];
+    expect(rows).toHaveLength(3);
+    key(search(ui), 'ArrowDown');
+    expect(document.activeElement).toBe(rows[0]);
+    key(rows[0], 'ArrowDown');
+    expect(document.activeElement).toBe(rows[1]);
+    key(rows[1], 'ArrowUp');
+    key(rows[0], 'ArrowUp');
+    expect(document.activeElement).toBe(search(ui));
+  });
+
+  it('‹ ›는 날짜순으로 옆 일지를 연다 — 끝에서는 흐리게 두고 까닭을 말한다', async () => {
+    const ui = await start();
+    expect(ui.step('다음 일지').getAttribute('aria-disabled')).toBe('true');
+    expect(ui.step('다음 일지').title).toContain('가장 최근 일지');
+    expect(ui.step('이전 일지').getAttribute('aria-disabled')).toBeNull();
+    expect(ui.step('이전 일지').title).toContain('지난 점검');
+    await act(async () => {
+      ui.step('이전 일지').click();
+    });
+    await settle();
+    expect(ui.openName()).toBe('[2026-11-03] 지난 점검.txt');
+    await act(async () => {
+      ui.step('이전 일지').click();
+    });
+    await settle();
+    expect(ui.openName()).toBe('[2026-11-02] 설치 준비.txt');
+    expect(ui.step('이전 일지').getAttribute('aria-disabled')).toBe('true');
+    expect(ui.step('이전 일지').title).toContain('가장 오래된 일지');
+    await act(async () => {
+      ui.step('이전 일지').click(); // 끝에서는 아무 일도 없다
+    });
+    expect(ui.openName()).toBe('[2026-11-02] 설치 준비.txt');
+    await act(async () => {
+      ui.step('다음 일지').click();
+    });
+    await settle();
+    expect(ui.openName()).toBe('[2026-11-03] 지난 점검.txt');
+  });
+
+  it('Ctrl+F와 메뉴의 열기가 고르기 창을 연다 — 고른 칩과 찾던 낱말은 닫았다 열어도 남는다', async () => {
+    const ui = await start();
+    act(() => void ui.handlers().shortcut?.('f'));
+    expect(ui.panel()).not.toBeNull();
+    expect(document.activeElement).toBe(search(ui));
+    act(() => ui.chip('다솜라이프').click());
+    fireEvent.change(search(ui), { target: { value: '설치' } });
+    key(search(ui), 'Escape');
+    key(search(ui), 'Escape');
+    expect(ui.panel()).toBeNull();
+    act(() => ui.handlers().menu['menu:open']?.());
+    expect(ui.panel()).not.toBeNull();
+    expect([...ui.panel()!.querySelectorAll('[role=radio][aria-checked="true"]')].map((c) => c.textContent)).toEqual(['다솜라이프']);
+    expect(ui.rows().map((r) => r.getAttribute('title'))).toEqual([`${FOLDER} › [${TODAY}] 오늘 작업.txt`, `${FOLDER} › [2026-11-02] 설치 준비.txt`]);
   });
 });
 

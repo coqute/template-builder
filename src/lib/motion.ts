@@ -176,7 +176,7 @@ function whenDone(anim: Animation, ms: number, cb: () => void): void {
   setTimeout(once, ms + 400);
 }
 
-/* ── 옆 칸·줄·켜진 칸 (v0.32.0) ───────────────────────────────────────────
+/* ── 옆 칸·줄 (v0.32.0) ────────────────────────────────────────────────
    창(위)과 같은 스프링을 쓴다. 누른 것에 답하는 움직임만 둔다 — 스스로 움직이는 것은 없다. */
 
 const movingTimer = new WeakMap<HTMLElement, number>();
@@ -234,15 +234,6 @@ export function foldAway(el: HTMLElement | null, done: () => void, opts: { delay
     }, stay);
   };
   whenDone(anim, total, end);
-}
-
-/** 켜진 칸이 앞 자리에서 새 자리로 미끄러진다 — 자리는 이미 새 값으로 놓여 있고, 앞 자리에서 오는 길만 보인다 */
-export function glideY(el: HTMLElement | null, fromY: number, toY: number): Animation | null {
-  if (!canAnimate(el) || fromY === toY) return null;
-  settle(el);
-  const anim = run(el, [{ transform: `translateY(${fromY}px)` }, { transform: `translateY(${toY}px)` }], { duration: OPEN_MS * 0.75, easing: SPRING });
-  active.set(el, anim);
-  return anim;
 }
 
 /**

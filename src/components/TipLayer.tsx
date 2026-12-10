@@ -118,7 +118,7 @@ export function TipLayer() {
       timer = window.setTimeout(() => {
         if (anchor !== el || !el.isConnected) return drop();
         visible = true;
-        setTip({ ...parseTip(text), rect: el.getBoundingClientRect(), side: el.closest('[data-tip-side="right"]') ? 'right' : 'below', warm });
+        setTip({ ...parseTip(text), rect: el.getBoundingClientRect(), side: el.closest('[data-tip-side]')?.getAttribute('data-tip-side') === 'right' ? 'right' : 'below', warm });
         // 올려 둔 것이 화면에서 사라지면(창이 닫힘) 떠날 때를 알 수 없다 — 가끔 살핀다
         window.clearInterval(watch);
         watch = window.setInterval(() => {

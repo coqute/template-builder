@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Allotment } from 'allotment';
-import 'allotment/dist/style.css';
-import { Building2, CalendarCheck, CalendarPlus, FileDown, FolderCog, FolderSearch, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, FileDown, FolderCog, FolderSearch, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { Chooser, type ChooserHandle } from '../components/Chooser';
 import { Btn, IconBar } from '../components/ToolbarButton';
 import { WorklogEditor, type WorklogEditorHandle } from '../components/WorklogEditor';
 import { sameRef, useWorklog } from '../worklog/useWorklog';
-import { WorklogSidebar, type WorklogSidebarHandle } from '../worklog/components/WorklogSidebar';
+import { WorklogBrowser, useBrowseState } from '../worklog/components/WorklogBrowser';
 import { WorklogCreateDialog } from '../worklog/components/WorklogCreateDialog';
 import { WorklogCustomersDialog } from '../worklog/components/WorklogCustomersDialog';
 import { WorklogStatusBar } from '../worklog/components/WorklogStatusBar';
@@ -24,6 +23,7 @@ import { LinkDialog, type LinkRequest } from '../planner/components/LinkDialog';
 import { md } from '../planner/dates';
 import { eventKey } from '../planner/ops';
 import type { PlannerState, WorklogAnchor } from '../planner/types';
+import type { WorklogEntry } from '../../electron/worklog-types';
 import { folderClient } from '../planner/usePlanner';
 import '../styles/planner.css';
 import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
@@ -45,7 +45,9 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   const openFile = intent?.kind === 'worklog-file' ? intent.ref : null;
   const wl = useWorklog({ initial: openAnchor ? { folder: openAnchor.folder, name: openAnchor.name } : openFile });
   const editorRef = useRef<WorklogEditorHandle | null>(null);
-  const sidebarRef = useRef<WorklogSidebarHandle | null>(null);
+  // 일지 고르기 — 목록은 편집기 옆에 늘 서 있지 않고, 머리 줄의 단추 아래에 뜬다(v0.34.0)
+  const chooserRef = useRef<ChooserHandle | null>(null);
+  const browse = useBrowseState();
   const [createOpen, setCreateOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState<string | null>(null);
   const [customersOpen, setCustomersOpen] = useState(false);
@@ -242,12 +244,21 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     [wl],
   );
 
+  /** 날짜순으로 지금 일지의 앞·뒤 — 머리 줄의 ‹ ›가 목록을 열지 않고 옆 날로 간다 */
+  const beside = useMemo(() => {
+    const cur = wl.current;
+    if (!cur) return { older: null, newer: null };
+    const byDate = [...wl.files].sort((a, b) => a.date.localeCompare(b.date) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
+    const i = byDate.findIndex((f) => sameRef(f, cur));
+    return { older: i > 0 ? byDate[i - 1] : null, newer: i >= 0 && i < byDate.length - 1 ? byDate[i + 1] : null };
+  }, [wl.files, wl.current]);
+
   /** 오늘 일지 — 있으면 열고(같은 날 파일 중복 방지), 없으면 만들기 */
   const openToday = useCallback(() => {
     const today = wl.todayFiles();
     if (today.length > 0) {
       void wl.open(today[0]).then(() => {
-        if (today.length > 1) toast.info(`오늘 일지가 ${today.length}개 폴더에 있습니다 — 목록에서 고르세요.`);
+        if (today.length > 1) toast.info(`오늘 일지가 ${today.length}개 폴더에 있습니다 — 일지 고르기에서 고르세요.`);
         setTimeout(() => editorRef.current?.focus(), 30);
       });
       return;
@@ -269,7 +280,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     menu: {
       'menu:new': openToday,
       'menu:save': () => void wl.save(),
-      'menu:open': () => sidebarRef.current?.focusSearch(),
+      'menu:open': () => chooserRef.current?.open(),
     },
     shortcut: (combo) => {
       switch (combo) {
@@ -280,7 +291,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           void wl.save();
           return true;
         case 'f':
-          sidebarRef.current?.focusSearch();
+          chooserRef.current?.open();
           return true;
         case 'shift+b':
           openChat();
@@ -379,23 +390,56 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           {noRoot ? (
             <EmptyRoot onPick={() => void wl.pickRoot()} />
           ) : (
-            <Allotment defaultSizes={[26, 74]}>
-              <Allotment.Pane minSize={220} preferredSize={280}>
-                <WorklogSidebar
-                  ref={sidebarRef}
-                  files={wl.files}
-                  corpus={wl.corpus}
-                  current={wl.current}
-                  dirty={wl.dirty}
-                  onOpen={(e, line) => void openAt(e, line)}
-                  onManage={() => setCustomersOpen(true)}
-                />
-              </Allotment.Pane>
-              <Allotment.Pane minSize={420}>
-                <div className="flex h-8 items-center justify-between gap-2 overflow-hidden border-b border-rule bg-bg-deep px-3 text-[11px]">
-                  <span className="min-w-0 truncate font-display text-[12px] text-fg-soft" title={wl.current?.name}>
-                    {wl.current ? `${wl.current.date} (${weekdayOf(wl.current.date)}) ${wl.current.title}${wl.dirty ? ' ●' : ''}` : '작업일지'}
-                  </span>
+            <div className="h-full">
+                <div className="flex h-9 items-center justify-between gap-2 overflow-hidden border-b border-rule bg-bg-deep px-2 text-[11px]">
+                  {/* 지금 연 일지의 이름이 곧 고르는 단추다. ‹ ›는 이름 앞의 정해진 자리에 둔다 — 제목 길이에 따라 옮겨 다니지 않게 */}
+                  <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                    <StepButton to={beside.older} dir="older" onGo={(f) => void wl.open(f)} />
+                    <StepButton to={beside.newer} dir="newer" onGo={(f) => void wl.open(f)} />
+                    <Chooser
+                      ref={chooserRef}
+                      label="일지 고르기"
+                      hint={`일지 고르기 — 일지 ${wl.files.length}개 · 월별 목록과 전체 검색 (Ctrl+F)`}
+                      value={wl.current?.name}
+                      width={460}
+                      height={560}
+                      panel={(close) => (
+                        <WorklogBrowser
+                          files={wl.files}
+                          corpus={wl.corpus}
+                          current={wl.current}
+                          dirty={wl.dirty}
+                          state={browse}
+                          onOpen={(e, line) => {
+                            close();
+                            void openAt(e, line).then(() => {
+                              if (!line) editorRef.current?.focus();
+                            });
+                          }}
+                          onManage={() => {
+                            close();
+                            setCustomersOpen(true);
+                          }}
+                        />
+                      )}
+                    >
+                      {wl.current ? (
+                        <>
+                          <span className="shrink-0 font-semibold tabular-nums text-fg">
+                            {wl.current.date} ({weekdayOf(wl.current.date)})
+                          </span>
+                          <span className="min-w-0 truncate">{wl.current.title || '(제목 없음)'}</span>
+                          {wl.dirty && (
+                            <span className="shrink-0" aria-label="저장 전">
+                              ●
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="font-semibold text-fg">일지 고르기</span>
+                      )}
+                    </Chooser>
+                  </div>
                   <div className="flex shrink-0 items-center gap-0.5" role="toolbar" aria-label="줄 기호">
                     {picker && (
                       <label className="mr-1 flex items-center gap-1 text-fg-muted" title="커서가 있는 ■ 사안의 고객사 — 바꾸면 사안 줄에 [고객사] 표지를 달거나 뗍니다">
@@ -444,7 +488,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                     </button>
                   </div>
                 )}
-                <div className={wl.conflict ? 'h-[calc(100%-32px-41px)]' : 'h-[calc(100%-32px)]'}>
+                <div className={wl.conflict ? 'h-[calc(100%-36px-41px)]' : 'h-[calc(100%-36px)]'}>
                   {wl.current ? (
                     <WorklogEditor
                       ref={editorRef}
@@ -459,11 +503,10 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                       onCursor={setCursorLine}
                     />
                   ) : (
-                    <EmptyFile hasFiles={wl.files.length > 0} onToday={openToday} />
+                    <EmptyFile hasFiles={wl.files.length > 0} onToday={openToday} onChoose={() => chooserRef.current?.open()} />
                   )}
                 </div>
-              </Allotment.Pane>
-            </Allotment>
+            </div>
           )}
         </main>
         <WorklogStatusBar
@@ -499,14 +542,38 @@ function EmptyRoot({ onPick }: { onPick: () => void }) {
   );
 }
 
-function EmptyFile({ hasFiles, onToday }: { hasFiles: boolean; onToday: () => void }) {
+function EmptyFile({ hasFiles, onToday, onChoose }: { hasFiles: boolean; onToday: () => void; onChoose: () => void }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-      <p className="text-[12.5px] text-fg-muted">{hasFiles ? '왼쪽 목록에서 일지를 고르거나 오늘 일지를 여세요.' : '아직 일지가 없습니다.'}</p>
-      <button type="button" onClick={onToday} className="rounded-sharp px-3.5 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent)', color: 'var(--bg)' }}>
-        오늘 일지 (Ctrl+N)
-      </button>
+      <p className="text-[12.5px] text-fg-muted">{hasFiles ? '오늘 일지를 열거나, 지난 일지를 골라 여세요.' : '아직 일지가 없습니다.'}</p>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={onToday} className="rounded-sharp px-3.5 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent)', color: 'var(--bg)' }}>
+          오늘 일지 (Ctrl+N)
+        </button>
+        {hasFiles && (
+          <button type="button" onClick={onChoose} className="rounded-sharp border border-rule-strong px-3.5 py-1.5 text-xs text-fg hover:border-fg">
+            일지 고르기 (Ctrl+F)
+          </button>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** 옆 날의 일지로 — 갈 곳이 없으면 흐리게 남아 까닭을 알린다(disabled를 쓰면 말풍선이 뜨지 않는다) */
+function StepButton({ to, dir, onGo }: { to: WorklogEntry | null; dir: 'older' | 'newer'; onGo: (f: WorklogEntry) => void }) {
+  const name = dir === 'older' ? '이전 일지' : '다음 일지';
+  return (
+    <button
+      type="button"
+      className="tb-step"
+      aria-label={name}
+      aria-disabled={to ? undefined : true}
+      title={to ? `${name} — ${to.date.slice(5)} (${weekdayOf(to.date)}) ${to.title || '(제목 없음)'}` : `${name} — ${dir === 'older' ? '가장 오래된 일지입니다' : '가장 최근 일지입니다'}`}
+      onClick={() => to && onGo(to)}
+    >
+      {dir === 'older' ? <ChevronLeft size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+    </button>
   );
 }
 

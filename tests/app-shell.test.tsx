@@ -186,7 +186,7 @@ describe('앱 틀 — 사이드바와 머리 줄', () => {
     expect(railRules.length).toBeGreaterThan(4);
     // 로고·맨 윗줄·접기 단추·설정 칸·화면 줄의 자리와 크기는 건드리지 않는다
     for (const l of railRules) {
-      expect(l, l).not.toMatch(/\.tb-logo|\.tb-side-top|\.tb-side-toggle|\.tb-side-foot|\.tb-screens|\.tb-cell/);
+      expect(l, l).not.toMatch(/\.tb-logo|\.tb-side-top|\.tb-side-toggle|\.tb-side-foot|\.tb-screens/);
       if (l.includes('::after')) continue; // 묶음 이름 자리의 가는 줄 — 제 칸 안에 놓일 뿐이다
       expect(l, l).not.toMatch(/\b(margin|height|top|bottom|transform|gap)[a-z-]*\s*:/);
     }

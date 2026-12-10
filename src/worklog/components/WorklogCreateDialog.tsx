@@ -3,7 +3,7 @@ import type { WorklogEntry, WorklogFolder } from '../../../electron/worklog-type
 import { MAX_NAME_CHARS } from '../../../electron/worklog-types';
 import { BTN_GHOST, BTN_SOLID, INPUT, Modal, SOLID_STYLE } from '../../components/Modal';
 import { isoToday, toFileTitle, weekdayOf } from '../format';
-import { folderLabel } from './WorklogSidebar';
+import { folderLabel } from './WorklogBrowser';
 
 interface Props {
   folders: WorklogFolder[];

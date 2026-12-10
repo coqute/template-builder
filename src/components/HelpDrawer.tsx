@@ -325,7 +325,7 @@ export function HelpDrawer({
                 왼쪽 사이드바에서 화면을 오갑니다(로고는 홈). <span className="kbd">Ctrl+\</span>로 접고 폅니다 — 접으면 아이콘만 남는 좁은 띠가 되고, 로고·화면·설정은 같은 자리에 있습니다. 창이 좁으면 접힌 채로 시작합니다.
               </li>
               <li>
-                <b>붙인 폴더</b>에는 <b>폴더 붙이기</b>로 자주 여는 폴더를 더합니다. 폴더는 지금 자리에 그대로 둡니다 — 떼어도 디스크의 폴더는 지워지지 않습니다. 일지는 작업일지 화면의 목록에서 엽니다.
+                <b>붙인 폴더</b>에는 <b>폴더 붙이기</b>로 자주 여는 폴더를 더합니다. 폴더는 지금 자리에 그대로 둡니다 — 떼어도 디스크의 폴더는 지워지지 않습니다. 일지는 작업일지 화면에서 엽니다 — 머리 줄의 일지 이름을 누르면 목록이 뜹니다.
               </li>
               <li>붙인 폴더의 파일은 그 종류의 기본 프로그램에서 열립니다(작업일지 폴더나 그 안의 폴더를 붙였으면 그 안의 일지는 작업일지 화면에서). 실행 파일·바로 가기는 열지 않습니다(줄 끝의 탐색기에서 보기로).</li>
               <li>날짜가 붙은 파일은 새것부터 놓이고 많으면 달로 묶입니다. 폴더 머리의 새로 고침으로 펴 둔 폴더를 다시 읽습니다.</li>
@@ -528,15 +528,15 @@ function WorklogGuide({ mono }: { mono: boolean }) {
           <li><span className="kbd">Ctrl+N</span> 오늘 일지 (있으면 열기 — 같은 날 파일을 둘 만들지 않음)</li>
           <li><span className="kbd">Ctrl+1~5</span> 줄 기호 ■ ▶ - &gt; ※ · <span className="kbd">Enter</span> 같은 기호로 이어 쓰기 · <span className="kbd">Tab</span> - ↔ &gt;</li>
           <li><span className="kbd">■ (</span> 뒤 요청자, <span className="kbd">/</span> 뒤 채널 자동완성 (지난 일지에서) · <span className="kbd">■ [</span> 뒤 고객사</li>
-          <li><span className="kbd">Ctrl+F</span> 전체 일지 검색 · <span className="kbd">Ctrl+Shift+B</span> 대화 → 블록 · <span className="kbd">Ctrl+Shift+D</span> 일정·할 일 달기 (커서가 있는 ■ 사안)</li>
+          <li><span className="kbd">Ctrl+F</span> 일지 고르기(월별 목록 · 전체 검색 — 머리 줄의 일지 이름을 눌러도 됩니다, <b>‹ ›</b>는 앞뒤 일지) · <span className="kbd">Ctrl+Shift+B</span> 대화 → 블록 · <span className="kbd">Ctrl+Shift+D</span> 일정·할 일 달기 (커서가 있는 ■ 사안)</li>
         </ul>
       </section>
       <section className="mb-3 rounded-card border border-rule bg-bg p-3">
         <h3 className="mb-2 text-xs font-semibold text-fg">{mono ? '$ customers' : '여러 고객사'}</h3>
         <ul className="space-y-1 text-[11px] leading-relaxed text-fg-soft">
           <li>모든 고객사의 일지를 <b>한 폴더에 하루 한 파일</b>로 씁니다 — 고객사는 사안 줄의 표지 <b>■ [고객사]</b>로 가릅니다(기타 폴더는 그대로 따로).</li>
-          <li>목록 위 <b>[+ 고객사]</b>(또는 머리 줄의 고객사 아이콘)에서 고객사를 등록하고 기본 고객사를 고릅니다. 등록한 이름일 때만 표지로 읽습니다 — [긴급] 같은 대괄호는 사안 글 그대로입니다.</li>
-          <li>편집기 머리 줄의 <b>고객사</b>에서 커서가 있는 사안의 고객사를 바꾸면 표지가 달리거나 떼어집니다. 목록의 고객사 칩은 그 고객사의 사안이 있는 날만 보입니다.</li>
+          <li>일지 고르기 창의 <b>[+ 고객사]</b>(또는 머리 줄의 고객사 아이콘)에서 고객사를 등록하고 기본 고객사를 고릅니다. 등록한 이름일 때만 표지로 읽습니다 — [긴급] 같은 대괄호는 사안 글 그대로입니다.</li>
+          <li>편집기 머리 줄의 <b>고객사</b>에서 커서가 있는 사안의 고객사를 바꾸면 표지가 달리거나 떼어집니다. 일지 고르기 창의 고객사 칩은 그 고객사의 사안이 있는 날만 보입니다.</li>
           <li>홈의 후보·할 일, [대화 → 블록], 주간보고 가져오기(@SUM [고객사]·@CUS)가 표지를 따릅니다. 고객사 일지 폴더의 이름도 같은 창에서 바꿉니다.</li>
         </ul>
       </section>
