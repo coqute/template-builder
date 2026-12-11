@@ -3,7 +3,7 @@
  * 값은 모두 합성 값이다(AB Z+·MX·홍길동·담당A).
  */
 import { describe, expect, it } from 'vitest';
-import { applyOp, DEFAULT_SETTINGS, emptyState, newTaskId, normalizeState, PlannerError, type OpContext } from '../src/planner/ops';
+import { applyOp, DEFAULT_SETTINGS, emptyState, newTaskId, normalizeState, PlannerError, undoOps, type OpContext } from '../src/planner/ops';
 import type { EventLink, PlannerOp, PlannerState, Task, WorklogAnchor } from '../src/planner/types';
 
 const NOW = '2026-11-23T00:40:00.000Z';
@@ -192,6 +192,36 @@ describe('task.done · task.remove · task.restore — 끝냄·지우기·되살
     expect(() => applyOp(base, { type: 'task.remove', id: 't_none' }, ctx())).toThrow(PlannerError);
     expect(() => applyOp(base, { type: 'task.restore', task: base.tasks[0] }, ctx())).toThrow(PlannerError);
     expect(() => applyOp(base, { type: 'task.restore', task: { id: 't_c' } as Task }, ctx())).toThrow(PlannerError);
+  });
+});
+
+describe('task.link — 손으로 넣은 할 일을 일지 사안에 잇기 (v0.34.1)', () => {
+  const base = run([{ type: 'task.add', id: 't_a', draft: { title: '체크리스트 갱신', client: 'AB Z+', note: '고친 항목 3개' } }]);
+
+  it('출처만 일지 사안으로 바꾸고 나머지 칸은 그대로 둔다 — 고친 때·고친 쪽을 남긴다', () => {
+    const later = ctx({ now: '2026-11-23T05:00:00.000Z' });
+    const { state, log } = applyOp(base, { type: 'task.link', id: 't_a', anchor: ANCHOR }, later);
+    expect(state.tasks[0]).toEqual({ ...base.tasks[0], origin: { kind: 'worklog', anchor: ANCHOR }, updatedAt: '2026-11-23T05:00:00.000Z' });
+    expect(log).toMatchObject({ op: 'task.link', id: 't_a', before: base.tasks[0] });
+    expect(state.rev).toBe(base.rev + 1);
+  });
+
+  it('끝낸 할 일도 잇는다 — 끝낸 때는 그대로다', () => {
+    const done = run([{ type: 'task.done', id: 't_a', done: true }], base);
+    const linked = run([{ type: 'task.link', id: 't_a', anchor: ANCHOR }], done);
+    expect(linked.tasks[0]).toMatchObject({ doneAt: NOW, origin: { kind: 'worklog', anchor: ANCHOR } });
+  });
+
+  it('기록 한 줄로 되돌리면 직접 입력으로 돌아간다', () => {
+    const linked = applyOp(base, { type: 'task.link', id: 't_a', anchor: ANCHOR }, ctx());
+    const back = run(undoOps(linked.log) ?? [], linked.state);
+    expect(back.tasks).toEqual(base.tasks);
+  });
+
+  it('없는 할 일, 값이 모자란 닻은 거부한다', () => {
+    expect(() => applyOp(base, { type: 'task.link', id: 't_none', anchor: ANCHOR }, ctx())).toThrow(PlannerError);
+    expect(() => applyOp(base, { type: 'task.link', id: 't_a', anchor: { ...ANCHOR, name: '' } }, ctx())).toThrow(PlannerError);
+    expect(() => applyOp(base, { type: 'task.link', id: 't_a', anchor: { folder: '예시 작업' } as WorklogAnchor }, ctx())).toThrow(PlannerError);
   });
 });
 

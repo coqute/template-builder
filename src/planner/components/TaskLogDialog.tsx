@@ -314,7 +314,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
           <section aria-label="이전 기록">
             <h3 className="mb-1 font-semibold text-fg">이전 기록</h3>
             {!anchor ? (
-              <p className="text-[11.5px] text-fg-muted">직접 만든 할 일이라 이어진 일지 사안이 없습니다 — 메모와 메일만으로 만듭니다.</p>
+              <p className="text-[11.5px] text-fg-muted">직접 만든 할 일이라 이어진 일지 사안이 없습니다 — 메모와 메일만으로 만듭니다. 일지에 넣으면 그 블록이 이 할 일과 이어집니다.</p>
             ) : cases === null ? (
               <p className="text-[11.5px] text-fg-muted">일지에서 이 사안을 찾는 중…</p>
             ) : cases.length === 0 ? (

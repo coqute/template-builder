@@ -37,6 +37,7 @@ const OP_LABEL: Record<PlannerLogEntry['op'], string> = {
   'task.add': '더함',
   'task.update': '고침',
   'task.done': '끝냄',
+  'task.link': '일지에 이음',
   'task.remove': '지움',
   'task.restore': '되살림',
   'candidate.hide': '후보 무시',
@@ -94,6 +95,8 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const [logTask, setLogTask] = useState<{ id: string; note?: string } | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  /** 다른 화면에서 보여 달라고 넘어온 할 일 — 끝낸 일이면 그 묶음을 편다 */
+  const [wanted, setWanted] = useState<string | null>(null);
   // 끝낸 일 — 켜 둔 채로 남는다(전에는 화면을 열 때마다 꺼져 있어, 끝낸 일의 메모를 보려면 매번 메뉴에서 켜야 했다)
   const [showDone, setShowDone] = useState(loadShowDone);
   const listRef = useRef<HTMLElement | null>(null);
@@ -122,12 +125,23 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   useEffect(() => {
     if (intent?.kind !== 'home-focus' || !loaded) return;
     const key = intent.taskId ?? intent.eventKey ?? null;
+    if (intent.taskId) setWanted(intent.taskId);
     clearIntent();
     setFlash(key);
     if (!key) return;
     goToRow(() => mainRef.current, key);
     window.setTimeout(() => setFlash((cur) => (cur === key ? null : cur)), 2600);
   }, [intent, loaded, clearIntent]);
+
+  // 넘어온 할 일이 끝낸 일이면 끝낸 일 묶음을 펴야 그 줄이 있다 — 일지의 "끝낸 할 일" 표지에서 올 때.
+  // 이번에만 편다(켜 둔 것으로 적어 두지 않는다). 저장소를 다시 읽기 전이라 그 할 일이 아직 없으면 읽은 뒤에 본다
+  useEffect(() => {
+    if (!wanted || !state) return;
+    const hit = state.tasks.find((t) => t.id === wanted);
+    if (!hit) return;
+    setWanted(null);
+    if (hit.doneAt) setShowDone(true);
+  }, [wanted, state]);
 
   /** 아래 목록에서 그 할 일·일정 줄로 가서 잠깐 테두리를 두른다 */
   const reveal = useCallback((key: string) => {
@@ -168,13 +182,26 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   /** 손으로 넣은 할 일을 일지에 적을 때의 고객사 표지 — 그 폴더의 기본 고객사면 ''. 일지 사안에서 온 할 일은 사안의 표지를 따른다 */
   const tagFor = (task: Task): string => (task.origin.kind === 'worklog' ? '' : caseTag(folderFor(task.client), task.client));
 
-  /** 그 블록을 오늘 일지 끝에 — 일지 사안에서 온 할 일은 그 사안의 폴더에 */
+  /**
+   * 그 블록을 오늘 일지 끝에 — 일지 사안에서 온 할 일은 그 사안의 폴더에.
+   * 손으로 넣은 할 일은 방금 적은 블록에 잇는다: 홈의 줄은 `일지 M/D ↗`로 그 블록을 열고, 일지의 그 ■ 줄에는 이 할 일로 오는 표지가 붙는다.
+   * 전에는 기록한 뒤에도 "직접 입력"으로 남아 어느 쪽에서도 서로를 열 수 없었다 (v0.34.1)
+   */
   const logBlock = async (task: Task, block: string): Promise<boolean> => {
     const folder = task.origin.kind === 'worklog' ? task.origin.anchor.folder : folderFor(task.client);
     const r = await appendToWorklog(api, { folder, date: today, title: task.title, block });
-    if (r.ok) toast.success(r.created ? `오늘 일지를 만들어 기록했습니다: ${r.name}` : `오늘 일지 끝에 기록했습니다: ${r.name}`);
-    else toast.error(`일지에 기록하지 못했습니다: ${r.error}`);
-    return r.ok;
+    if (!r.ok) {
+      toast.error(`일지에 기록하지 못했습니다: ${r.error}`);
+      return false;
+    }
+    const anchor = r.anchor;
+    // 잇지 못해도 일지에는 이미 적혔다 — 까닭은 apply가 알린다
+    const linked = !!anchor && task.origin.kind === 'manual' && !!(await apply({ type: 'task.link', id: task.id, anchor }));
+    toast.success(`${r.created ? '오늘 일지를 만들어 기록했습니다' : '오늘 일지 끝에 기록했습니다'}: ${r.name}${linked ? ' — 이 할 일과 이었습니다' : ''}`, {
+      duration: UNDO_MS,
+      action: anchor ? { label: '일지에서 보기', onClick: () => navigate('worklog', { kind: 'worklog-open', anchor }) } : undefined,
+    });
+    return true;
   };
 
   /** 창에 넘길 할 일 — 저장소의 지금 값(끝냄 여부·메모가 그 사이 바뀌었을 수 있다) */

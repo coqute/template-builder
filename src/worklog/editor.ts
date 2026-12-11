@@ -86,6 +86,8 @@ export interface LinePin {
   line: number;
   label: string;
   id: string;
+  /** 끝낸 할 일만 달린 줄 — 옅게 그린다 */
+  done?: boolean;
 }
 
 export const setPins = StateEffect.define<LinePin[]>();
@@ -98,12 +100,12 @@ class PinWidget extends WidgetType {
     super();
   }
   eq(other: PinWidget): boolean {
-    return other.pin.id === this.pin.id && other.pin.label === this.pin.label;
+    return other.pin.id === this.pin.id && other.pin.label === this.pin.label && !!other.pin.done === !!this.pin.done;
   }
   toDOM(): HTMLElement {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'wl-pin';
+    b.className = this.pin.done ? 'wl-pin is-done' : 'wl-pin';
     b.textContent = `${this.pin.label} ↗`;
     b.title = '홈의 그 항목으로 갑니다 — 이 표지는 화면에만 있고 파일에는 들어가지 않습니다';
     // mousedown에서 막아야 편집기 커서가 움직이지 않는다

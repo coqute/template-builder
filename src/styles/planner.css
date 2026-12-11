@@ -180,6 +180,9 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 /* 작업일지 편집기의 ■ 줄 표지 — 화면에만 그리고 파일에는 들어가지 않는다 */
 .wl-pin { margin-left: 10px; padding: 0 6px; border: 1px solid var(--fg); border-radius: var(--radius-sharp); background: var(--bg-elevated); font-family: 'Pretendard Variable', Pretendard, system-ui, sans-serif; font-size: 11px; font-weight: 600; line-height: 17px; color: var(--fg); white-space: nowrap; cursor: pointer; }
 .wl-pin:hover { background: var(--fg); color: var(--bg); }
+/* 끝낸 할 일만 달린 줄 — 남은 것의 표지보다 옅게 */
+.wl-pin.is-done { border-color: var(--rule-strong); font-weight: 500; color: var(--fg-soft); }
+.wl-pin.is-done:hover { border-color: var(--fg); color: var(--bg); }
 
 /* 좁은 폭 — 오른쪽 단을 아래로. 창 폭이 아니라 본문 폭으로 가른다: 앱 틀이 본문이 좁을 때 `data-narrow`를 단다(lib/sidebar.ts,
    사이드바를 편 작은 창에서도 맞게 — v0.31.0). */

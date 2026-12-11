@@ -16,6 +16,7 @@ import { WorklogEditor, type WorklogEditorHandle } from '../src/components/Workl
 import { DocTypeHostProvider, type DocTypeHandlers, type DocTypeHostValue } from '../src/doctypes/DocTypeHost';
 import { worklogModule } from '../src/doctypes/worklog';
 import type { PlannerApi } from '../src/planner/api';
+import { applyOp, emptyState, newTaskId } from '../src/planner/ops';
 import { TaskLogDialog } from '../src/planner/components/TaskLogDialog';
 import type { Task } from '../src/planner/types';
 import { BlockFromChatDialog } from '../src/worklog/components/BlockFromChatDialog';
@@ -344,6 +345,7 @@ function mountWorklog() {
     step: (label: '이전 일지' | '다음 일지') => view.container.querySelector(`button.tb-step[aria-label="${label}"]`) as HTMLButtonElement,
     picker: () => view.container.querySelector('select[aria-label="이 사안의 고객사"]') as HTMLSelectElement | null,
     openName: () => chooser()?.getAttribute('data-value') ?? null,
+    navigate: host.navigate as ReturnType<typeof vi.fn>,
   };
 }
 
@@ -458,6 +460,41 @@ describe('작업일지 화면 — 한 폴더에서 고객사를 가른다', () =
 });
 
 // ── 화면 안에 목록 단을 따로 두지 않는다 (v0.34.0) ─────────────────────────────
+// 2026-12-11 — 끝낸 뒤 일지에 기록한 할 일은 일지에서 찾아갈 길이 없었다: 끝낸 할 일도 표지를 단다
+describe('작업일지 화면 — ■ 줄의 할 일 표지 (v0.34.1)', () => {
+  it('끝낸 할 일은 옅은 "끝낸 할 일 ↗"로 남고, 누르면 홈의 그 할 일로 간다 — 남은 할 일의 표지는 전과 같다', async () => {
+    const name = `[${TODAY}] 오늘 작업.txt`;
+    const api = fakeApi([log(FOLDER, TODAY, '오늘 작업', '■ (홍길동/메신저) 접속 오류 문의\n▶ 안내\n\n■ 체크리스트 갱신\n▶ 처리 완료')]);
+    const anchor = (caseKey: string, line: number, title: string, source = '') => ({ folder: FOLDER, name, date: TODAY, caseKey, nth: 0, line, title, source });
+    const ctx = { now: new Date().toISOString(), today: TODAY, by: 'app' as const, newId: newTaskId };
+    let state = emptyState();
+    state = applyOp(state, { type: 'task.add', id: 't_open', draft: { title: '접속 오류 원인 확인', origin: { kind: 'worklog', anchor: anchor('접속오류문의', 3, '접속 오류 문의', '홍길동/메신저') } } }, ctx).state;
+    state = applyOp(state, { type: 'task.add', id: 't_done', draft: { title: '체크리스트 갱신' } }, ctx).state;
+    state = applyOp(state, { type: 'task.done', id: 't_done', done: true }, ctx).state;
+    // 홈에서 [완료만 기록]으로 적으면 이 동작이 그 블록에 잇는다
+    state = applyOp(state, { type: 'task.link', id: 't_done', anchor: anchor('체크리스트갱신', 6, '체크리스트 갱신') }, ctx).state;
+    Object.assign(api, {
+      plannerGet: vi.fn(async () => ({ ok: true as const, state, path: 'C:/store/planner.json' })),
+      calendarStatus: vi.fn(async () => ({ connected: false, canRead: false, canList: false, canWrite: false })),
+    });
+    (window as unknown as { reportApi: unknown }).reportApi = api;
+    const ui = mountWorklog();
+    await settle();
+    const pins = () => [...ui.view.container.querySelectorAll('button.wl-pin')] as HTMLButtonElement[];
+    await waitFor(() => expect(pins()).toHaveLength(2));
+    expect(pins().map((p) => [p.textContent, p.classList.contains('is-done')])).toEqual([
+      ['할 일 ↗', false],
+      ['끝낸 할 일 ↗', true],
+    ]);
+    expect(pins()[0].closest('.cm-line')?.textContent).toContain('■ (홍길동/메신저) 접속 오류 문의');
+    expect(pins()[1].closest('.cm-line')?.textContent).toContain('■ 체크리스트 갱신');
+    fireEvent.mouseDown(pins()[1]);
+    expect(ui.navigate).toHaveBeenCalledWith('home', { kind: 'home-focus', taskId: 't_done' });
+    fireEvent.mouseDown(pins()[0]);
+    expect(ui.navigate).toHaveBeenLastCalledWith('home', { kind: 'home-focus', taskId: 't_open' });
+  });
+});
+
 describe('작업일지 화면 — 목록은 고르기 창에서', () => {
   const seed = () => [
     log(FOLDER, TODAY, '오늘 작업', '■ (홍길동/메신저) 접속 오류 문의\n▶ 안내\n\n■ [다솜라이프] (김철수/메일) 설치 지원\n▶ 원격 지원'),
