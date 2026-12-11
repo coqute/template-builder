@@ -449,6 +449,25 @@ html[data-theme] {
   color: var(--fg);
 }
 
+/* 날짜 칸 옆의 [오늘로] — 손으로 고른 날짜를 다시 오늘을 따라가게 (이메일 입력항목). 입력 칸과 같은 높이·테두리 */
+.ms-today {
+  flex-shrink: 0;
+  padding: 0 9px;
+  border: 1px solid var(--rule-input);
+  border-radius: var(--radius-sharp);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--fg-soft);
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+.ms-today:hover {
+  background: var(--bg-sunken);
+  color: var(--fg);
+}
+
 /* ==========================================================
  * 주간보고 비주얼 편집 (v0.5.1)
  * 상자 입력(사용자 확정)은 그대로 두고, 많아져도 어디에 무엇이 있는지 구조로 읽히게 한다:

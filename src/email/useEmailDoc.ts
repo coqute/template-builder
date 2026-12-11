@@ -2,26 +2,32 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { todayIso } from '../lib/dates';
 import { toast } from 'sonner';
 import { DEFAULT_TEMPLATE_ID, getTemplate } from './templates';
+import { followToday, withField, withTodayFollowed } from './autoDate';
 import { safeSetItem } from '../lib/storage';
 import type { EmailDocState } from './types';
 
 const KEY = 'tb:email-doc:v1';
 
-/** 템플릿의 기본 필드값 채우기 (date 'today'는 오늘 날짜로) */
-function initialValues(templateId: string): Record<string, string> {
+/**
+ * 템플릿의 기본 필드값 채우기 (date 'today'는 오늘 날짜로).
+ * 오늘로 채운 날짜 칸은 `autoDates`에 적는다 — 손대기 전까지 오늘을 따라간다(src/email/autoDate.ts).
+ */
+function initialValues(templateId: string): { values: Record<string, string>; autoDates: string[] } {
   const t = getTemplate(templateId);
-  const out: Record<string, string> = {};
-  if (!t) return out;
+  const values: Record<string, string> = {};
+  const autoDates: string[] = [];
+  if (!t) return { values, autoDates };
   for (const section of t.sections) {
     for (const field of section.fields) {
       if (field.default === 'today') {
-        out[field.key] = todayIso();
+        values[field.key] = todayIso();
+        if (field.type === 'date') autoDates.push(field.key);
       } else if (field.default != null) {
-        out[field.key] = field.default;
+        values[field.key] = field.default;
       }
     }
   }
-  return out;
+  return { values, autoDates };
 }
 
 // 제목 의미론: doc.subject === undefined → "자동 모드" (렌더 시 subjectPattern에 필드값 실시간 반영).
@@ -58,11 +64,14 @@ export function coerceDocState(raw: unknown): EmailDocState | null {
     fieldValues: normalizeFieldValues(p.fieldValues),
     bodyHtml: typeof p.bodyHtml === 'string' ? p.bodyHtml : '',
     subject: typeof p.subject === 'string' && p.subject.trim() ? p.subject : undefined,
+    // 오늘을 따라가는 날짜 칸 — 표시가 없는 옛 글은 비워 둔다(서식을 알 때 정한다, autoDate.ts)
+    ...(Array.isArray(p.autoDates) ? { autoDates: p.autoDates.filter((k): k is string => typeof k === 'string') } : {}),
   };
 }
 
 function freshDoc(templateId: string): EmailDocState {
-  return { templateId, fieldValues: initialValues(templateId), bodyHtml: '', subject: undefined }; // 자동 모드
+  const { values, autoDates } = initialValues(templateId);
+  return { templateId, fieldValues: values, bodyHtml: '', subject: undefined, autoDates }; // 제목은 자동 모드
 }
 
 function loadDoc(): EmailDocState {
@@ -71,7 +80,8 @@ function loadDoc(): EmailDocState {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const doc = coerceDocState(JSON.parse(raw));
-        if (doc) return doc;
+        // 남아 있던 글 — 손대지 않은 날짜 칸은 오늘로 (전에는 글을 시작한 날 그대로 나갔다)
+        if (doc) return followToday(doc);
       }
     } catch {
       // 손상된 저장값 — 기본으로
@@ -94,6 +104,8 @@ export interface EmailDocApi {
   gen: () => number;
   setTemplateId: (id: string) => void;
   setField: (key: string, value: string) => void;
+  /** 손으로 고른 날짜 칸을 다시 오늘을 따라가게 한다 ([오늘로]) */
+  followTodayField: (key: string) => void;
   setBody: (html: string) => void;
   setSubject: (subject: string) => void;
   /** 현재 템플릿+필드로 제목 재생성 */
@@ -104,7 +116,7 @@ export interface EmailDocApi {
   loadDoc: (next: EmailDocState, opts?: { fresh?: boolean }) => void;
 }
 
-export function useEmailDoc(): EmailDocApi {
+export function useEmailDoc(templatesVersion = 0): EmailDocApi {
   const [doc, setDoc] = useState<EmailDocState>(loadDoc);
   const [bodyKey, setBodyKey] = useState(0);
   const genRef = useRef(0);
@@ -128,6 +140,19 @@ export function useEmailDoc(): EmailDocApi {
     }
   }, [doc]);
 
+  // 손대지 않은 날짜 칸은 오늘을 따라간다 — 앱을 켜 둔 채 날이 바뀐 뒤 창으로 돌아올 때,
+  // 그리고 나중에 실리는 서식(팀·개인)을 알게 됐을 때(templatesVersion). 바꿀 것이 없으면 다시 그리지 않는다.
+  useEffect(() => {
+    const sync = () => setDoc((d) => followToday(d));
+    sync();
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [templatesVersion]);
+
   const setTemplateId = useCallback(
     (id: string) => {
       setDoc(freshDoc(id));
@@ -144,7 +169,12 @@ export function useEmailDoc(): EmailDocApi {
   }, [bumpGen]);
 
   const setField = useCallback((key: string, value: string) => {
-    setDoc((d) => ({ ...d, fieldValues: { ...d.fieldValues, [key]: value } }));
+    // 따라가던 날짜 칸을 손으로 고치면 그 날짜로 고정된다. 다른 칸을 고칠 때는 날이 바뀌었는지도 함께 본다
+    setDoc((d) => followToday(withField(d, key, value)));
+  }, []);
+
+  const followTodayField = useCallback((key: string) => {
+    setDoc((d) => withTodayFollowed(d, key));
   }, []);
 
   const setBody = useCallback((html: string) => {
@@ -163,7 +193,8 @@ export function useEmailDoc(): EmailDocApi {
 
   const loadDocState = useCallback(
     (next: EmailDocState, opts: { fresh?: boolean } = {}) => {
-      setDoc({ ...next, subject: next.subject }); // undefined = 자동 모드
+      // subject undefined = 자동 모드. 손대지 않은 날짜 칸은 오늘로 — 연 파일·[서술 → 문의]로 넣은 글·되돌린 글 모두
+      setDoc(followToday({ ...next, subject: next.subject }));
       setBodyKey((k) => k + 1);
       if (opts.fresh) bumpGen();
     },
@@ -177,6 +208,7 @@ export function useEmailDoc(): EmailDocApi {
     gen,
     setTemplateId,
     setField,
+    followTodayField,
     setBody,
     setSubject,
     regenerateSubject,

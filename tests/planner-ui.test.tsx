@@ -2,6 +2,8 @@
  * 홈 화면 — 요약 줄·2주 띠·할 일 입력·끝냄과 되돌리기·후보·빈 상태·달력 미연결·시작 화면.
  * main 대신 메모리 통로로 같은 계약을 흉내 낸다. 값은 모두 합성이다.
  */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { Toaster } from 'sonner';
@@ -270,6 +272,11 @@ describe('홈 화면', () => {
     const check = within(waiting()!).getByRole('button', { name: '제조사 회신 확인 — 끝냄으로' });
     expect(check.className).toContain('is-wait');
     expect(check.getAttribute('aria-pressed')).toBe('false');
+    expect((check as HTMLButtonElement).disabled).toBe(false);
+    // 모양도 다른 할 일의 체크 칸과 같다 — 점선 테두리는 누를 수 없는 표지처럼 읽혔다 (v0.34.2)
+    const css = readFileSync(path.join(process.cwd(), 'src/styles/planner.css'), 'utf8');
+    expect(css).not.toMatch(/\.hm-chk\.is-wait\s*\{/);
+    expect(/\.hm-chk[^{}]*\{[^}]*dashed/.test(css)).toBe(false);
 
     fireEvent.click(check);
     await waitFor(() => expect(state().tasks[0].doneAt).not.toBeNull());

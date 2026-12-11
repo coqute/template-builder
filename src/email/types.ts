@@ -68,6 +68,11 @@ export interface EmailDocState {
   bodyHtml: string;
   /** 제목 직접 편집값 — 비어있으면 subjectPattern으로 자동 생성 */
   subject?: string;
+  /**
+   * 손대지 않아 오늘을 따라가는 날짜 칸의 키 (src/email/autoDate.ts).
+   * 손으로 고른 칸은 여기서 빠진다. 없으면(이 표시가 생기기 전에 저장된 글) 서식을 알게 될 때 정한다.
+   */
+  autoDates?: string[];
 }
 
 export interface EmailRenderResult {

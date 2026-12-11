@@ -70,11 +70,11 @@ export function saveUserProfile(p: UserProfile): void {
   }
 }
 
-/** 인사말 — override 우선, 없으면 `안녕하세요.\n{회사} {이름}입니다.` 파생 */
+/** 인사말 — override 우선, 없으면 `안녕하세요, {회사} {이름}입니다.` 파생(한 줄 — 2026-12-11) */
 export function buildGreeting(p: UserProfile): string {
   if (p.greetingOverride?.trim()) return p.greetingOverride;
   const who = [p.company, p.name].map((s) => s.trim()).filter(Boolean).join(' ');
-  return who ? `안녕하세요.\n${who}입니다.` : '안녕하세요.';
+  return who ? `안녕하세요, ${who}입니다.` : '안녕하세요.';
 }
 
 export function buildClosing(p: UserProfile): string {

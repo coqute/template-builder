@@ -24,7 +24,7 @@ function EmailModuleWorkspace({
   templatesVersion,
 }: DocTypeWorkspaceProps) {
   const { toolbarSlot } = useDocTypeHost();
-  const emailDoc = useEmailDoc();
+  const emailDoc = useEmailDoc(templatesVersion);
   const emailState = useEmailState(emailDoc.doc, profile, templatesVersion);
   const emailExport = useEmailExport(emailDoc.doc, emailState.rendered, emailDoc.loadDoc, emailDoc.docGen);
   // 드롭다운 목록 — 프로필/오버레이 버전이 바뀔 때만 재해석 (키 입력마다 전체 템플릿을 다시 풀지 않도록)
@@ -214,6 +214,7 @@ function EmailModuleWorkspace({
             error={emailState.error}
             onTemplateChange={emailDoc.setTemplateId}
             onField={emailDoc.setField}
+            onFollowToday={emailDoc.followTodayField}
             onBody={emailDoc.setBody}
             onSubject={emailDoc.setSubject}
             onRegenerateSubject={emailDoc.regenerateSubject}
