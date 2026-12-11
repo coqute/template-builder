@@ -20,6 +20,8 @@ interface Props {
   error?: string;
   onTemplateChange: (id: string) => void;
   onField: (key: string, value: string) => void;
+  /** 손으로 고른 날짜 칸을 다시 오늘을 따라가게 ([오늘로]) */
+  onFollowToday?: (key: string) => void;
   onBody: (html: string) => void;
   onSubject: (subject: string) => void;
   onRegenerateSubject: () => void;
@@ -39,6 +41,7 @@ export function EmailWorkspace({
   error,
   onTemplateChange,
   onField,
+  onFollowToday,
   onBody,
   onSubject,
   onRegenerateSubject,
@@ -172,7 +175,13 @@ export function EmailWorkspace({
                 <div className="min-h-0 flex-1">
                   {effectiveTab === 'fields' ? (
                     <div className="scrollbar-thin h-full overflow-auto px-3 py-2.5">
-                      <EmailFieldForm template={template} values={doc.fieldValues} onChange={onField} />
+                      <EmailFieldForm
+                        template={template}
+                        values={doc.fieldValues}
+                        onChange={onField}
+                        autoDates={doc.autoDates}
+                        onFollowToday={onFollowToday}
+                      />
                     </div>
                   ) : (
                     <RichBodyEditor

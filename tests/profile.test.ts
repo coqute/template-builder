@@ -47,8 +47,8 @@ describe('userProfile', () => {
   });
 
   it('greeting/closing 파생 + override 우선', () => {
-    expect(buildGreeting(P)).toBe('안녕하세요.\n예시IT 김테스트입니다.');
-    expect(buildGreeting({ ...P, name: '' })).toBe('안녕하세요.\n예시IT입니다.');
+    expect(buildGreeting(P)).toBe('안녕하세요, 예시IT 김테스트입니다.');
+    expect(buildGreeting({ ...P, name: '' })).toBe('안녕하세요, 예시IT입니다.');
     expect(buildGreeting({ name: '', email: '', company: '' })).toBe('안녕하세요.');
     expect(buildGreeting({ ...P, greetingOverride: '커스텀 인사' })).toBe('커스텀 인사');
     expect(buildClosing(P)).toBe('감사합니다.');

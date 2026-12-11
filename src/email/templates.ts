@@ -111,6 +111,19 @@ function mergedData(): EmailTemplateData[] {
   return [...byId.values()];
 }
 
+/**
+ * 서식에서 기본값이 오늘('today')인 날짜 칸의 키 — 아직 실리지 않은 서식(팀·개인)이면 null.
+ * 프로필을 읽지 않는다(칸의 키만 본다) — 글을 고칠 때마다 불러도 가볍다.
+ */
+export function todayDateKeys(id: string): string[] | null {
+  const data = mergedData().find((d) => d.id === id);
+  if (!data) return null;
+  return data.sections
+    .flatMap((s) => s.fields)
+    .filter((f) => f.type === 'date' && f.default === 'today')
+    .map((f) => f.key);
+}
+
 // ── 해석 (프로필 토큰·인사말 주입) ──────────────────────────────────────────
 
 function resolveField(f: EmailField, p: UserProfile): EmailField {

@@ -215,7 +215,8 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
     return (
       <div key={t.id} className="hm-item">
         <div className={cx('hm-row', bucket === 'done' && 'is-done', dim && 'is-dim', flash === t.id && 'is-flash')} data-task={t.id}>
-          {/* 기다리는 중도 체크해서 끝낸다 — 전에는 이 자리가 누를 수 없는 표지(…)라, 회신을 받아도 '내 차례'로 바꾼 뒤에야 끝낼 수 있었다(v0.29.2) */}
+          {/* 기다리는 중도 체크해서 끝낸다 — 전에는 이 자리가 누를 수 없는 표지(…)라, 회신을 받아도 '내 차례'로 바꾼 뒤에야 끝낼 수 있었다(v0.29.2).
+              모양도 다른 할 일의 체크 칸과 같다 — 점선으로 그렸더니 누를 수 없는 것으로 읽혔다(v0.34.2) */}
           <button
             type="button"
             className={cx('hm-chk', bucket === 'waiting' && 'is-wait')}
