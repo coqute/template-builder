@@ -123,6 +123,8 @@ export type PlannerOp =
   | { type: 'task.add'; draft: TaskDraft; id?: string }
   | { type: 'task.update'; id: string; patch: TaskPatch }
   | { type: 'task.done'; id: string; done: boolean }
+  /** 할 일을 일지 사안에 잇는다 — 손으로 넣은 할 일을 일지에 기록했을 때, 그 블록이 이 할 일의 일지 사안이 된다 */
+  | { type: 'task.link'; id: string; anchor: WorklogAnchor }
   | { type: 'task.remove'; id: string }
   | { type: 'task.restore'; task: Task }
   | { type: 'candidate.hide'; key: string; hidden: boolean }

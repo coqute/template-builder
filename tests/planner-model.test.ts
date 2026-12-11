@@ -7,10 +7,13 @@ import type { PlannerApi } from '../src/planner/api';
 import { classifyEvents, detectClient, diffEvents, eventsOn, kindOf } from '../src/planner/classify';
 import { addDays } from '../src/planner/dates';
 import { agendaDays, bucketOf, buildStrip, closedInWorklog, groupTasks, recentPastEvents, summarize, visibleCandidates, waitingDays } from '../src/planner/model';
+import { findAnchor } from '../src/planner/anchor';
 import { applyOp, emptyState, newTaskId } from '../src/planner/ops';
+import { casePins } from '../src/planner/pins';
 import type { Candidate } from '../src/planner/sources/worklog';
 import type { PlannerState, RawEvent, Task, TaskDraft, WorklogAnchor } from '../src/planner/types';
-import { appendToWorklog, doneBlock, eventBlock, hasEventBlock } from '../src/planner/worklogWrite';
+import { appendedAnchor, appendToWorklog, doneBlock, eventBlock, hasEventBlock } from '../src/planner/worklogWrite';
+import { parseWorklog } from '../src/worklog/format';
 
 // 2026-11-23은 월요일
 const TODAY = '2026-11-23';
@@ -223,9 +226,34 @@ describe('일지에 덧붙이기 (worklogWrite.ts)', () => {
     const before = '[2026-11-23] 오늘 작업\n\n■ (홍길동/메신저) 이벤트 설정 문의\n▶ 설정 방법 안내\n';
     const { api, files } = fakeApi({ [name]: before });
     const r = await appendToWorklog(api, { folder: 'AB Z+ 작업', date: TODAY, title: '무시', block: '■ 체크리스트 갱신\n▶ 처리 완료' });
-    expect(r).toEqual({ ok: true, name, created: false });
+    // 붙인 블록의 ■ 줄을 가리키는 닻을 함께 돌려준다 — 할 일을 그 블록에 잇는 데 쓴다 (v0.34.1)
+    expect(r).toEqual({ ok: true, name, created: false, anchor: { folder: 'AB Z+ 작업', name, date: TODAY, caseKey: '체크리스트갱신', nth: 0, line: 6, title: '체크리스트 갱신', source: '' } });
     expect(files[name]).toBe(`${before.trimEnd()}\n\n■ 체크리스트 갱신\n▶ 처리 완료\n`);
     expect(files[name].startsWith(before.trimEnd())).toBe(true);
+    expect(files[name].split('\n')[5]).toBe('■ 체크리스트 갱신');
+  });
+
+  it('닻은 방금 붙인 블록을 가리킨다 — 같은 제목의 사안이 앞에 있어도, 블록에 사안이 둘이면 첫 사안', async () => {
+    const name = '[2026-11-23] 오늘 작업.txt';
+    const before = '[2026-11-23] 오늘 작업\n\n■ 체크리스트 갱신\n▶ 항목 정리\n\n■ (홍길동/메일) 다른 사안\n▶ 안내\n';
+    const { api, files } = fakeApi({ [name]: before });
+    const r = await appendToWorklog(api, { folder: 'AB Z+ 작업', date: TODAY, title: '무시', block: '■ 체크리스트 갱신\n▶ 처리 완료\n\n■ 덧붙인 둘째 사안\n▶ 확인' });
+    if (!r.ok) throw new Error(r.error);
+    // 같은 제목 가운데 둘째(nth 1) — 앞의 것이 아니라 방금 붙인 것
+    expect(r.anchor).toMatchObject({ caseKey: '체크리스트갱신', nth: 1, line: 9, title: '체크리스트 갱신' });
+    expect(files[name].split('\n')[8]).toBe('■ 체크리스트 갱신');
+    const found = findAnchor(parseWorklog(files[name]), r.anchor as WorklogAnchor);
+    expect(found?.startLine).toBe(9);
+  });
+
+  it('머리 줄의 요청자·채널과 고객사 표지도 닻에 담긴다. 블록에 ■ 사안이 없으면 닻이 없다', async () => {
+    const name = '[2026-11-23] 오늘 작업.txt';
+    const { api } = fakeApi({ [name]: '[2026-11-23] 오늘 작업\n\n■ 가\n' });
+    const tagged = await appendToWorklog(api, { folder: 'AB Z+ 작업', date: TODAY, title: '무시', block: '■ (홍길동/메일) 알림 분류 기준 문의\n▶ 기준 안내' });
+    expect(tagged).toMatchObject({ ok: true, anchor: { title: '알림 분류 기준 문의', source: '홍길동/메일', nth: 0 } });
+    const none = await appendToWorklog(api, { folder: 'AB Z+ 작업', date: TODAY, title: '무시', block: '▶ 머리 줄 없이 적은 줄' });
+    expect(none).toMatchObject({ ok: true, anchor: null });
+    expect(appendedAnchor({ folder: 'AB Z+ 작업', name, date: TODAY }, '[2026-11-23] 오늘 작업\n', '')).toBeNull();
   });
 
   it('읽은 뒤 파일이 바뀌었으면 바뀐 내용 뒤에 다시 붙인다', async () => {
@@ -239,15 +267,59 @@ describe('일지에 덧붙이기 (worklogWrite.ts)', () => {
     const r = await appendToWorklog(api, { folder: 'AB Z+ 작업', date: TODAY, title: '무시', block: '■ 나' });
     expect(r.ok).toBe(true);
     expect(files[name]).toBe('[2026-11-23] 오늘 작업\n\n■ 가\n\n■ 루틴이 덧붙인 사안\n\n■ 나\n');
+    // 닻의 줄 번호는 실제로 저장한 글(루틴이 덧붙인 뒤) 기준이다
+    expect(r).toMatchObject({ anchor: { title: '나', line: 7 } });
   });
 
   it('그날 일지가 없으면 그 블록으로 새로 만들고, 같은 회의 블록이 있으면 쓰지 않는다', async () => {
     const { api, files } = fakeApi({});
     const made = await appendToWorklog(api, { folder: 'AB Z+ 작업', date: '2026-11-20', title: 'MX 주간 미팅', block: '■ MX 주간 미팅 회의 (캘린더 일정)', skipIfEventExists: true });
-    expect(made).toEqual({ ok: true, name: '[2026-11-20] MX 주간 미팅.txt', created: true });
+    expect(made).toMatchObject({ ok: true, name: '[2026-11-20] MX 주간 미팅.txt', created: true, anchor: { name: '[2026-11-20] MX 주간 미팅.txt', date: '2026-11-20', line: 3, nth: 0 } });
     expect(files['[2026-11-20] MX 주간 미팅.txt']).toBe('[2026-11-20] MX 주간 미팅\n\n■ MX 주간 미팅 회의 (캘린더 일정)\n');
     const again = await appendToWorklog(api, { folder: 'AB Z+ 작업', date: '2026-11-20', title: 'MX 주간 미팅', block: '■ MX 주간 미팅 회의 (캘린더 일정)', skipIfEventExists: true });
     expect(again).toMatchObject({ ok: false, duplicate: true });
+  });
+});
+
+describe('일지의 ■ 줄 표지 (pins.ts) — 그 사안에 달린 할 일·일정', () => {
+  const FILE = { folder: 'AB Z+ 작업', name: '[2026-11-18] 점검.txt' };
+  const TEXT = '[2026-11-18] 점검\n\n■ (홍길동/메일) 수집 누락 원인 문의\n▶ 로그 회수\n\n■ 체크리스트 갱신\n▶ 처리 완료\n';
+  const doc = parseWorklog(TEXT);
+  const SECOND: WorklogAnchor = { ...ANCHOR, caseKey: '체크리스트갱신', line: 6, title: '체크리스트 갱신', source: '' };
+  const done = (s: PlannerState, title: string) => applyOp(s, { type: 'task.done', id: s.tasks.find((t) => t.title === title)?.id ?? '', done: true }, ctx).state;
+
+  it('남은 할 일은 기한·상태로, 끝낸 할 일은 옅은 "끝낸 할 일"로 — 끝낸 뒤 일지에 기록한 할 일도 일지에서 찾아간다 (v0.34.1)', () => {
+    let s = stateOf([
+      { title: '백업 절차 확인', due: '2026-11-27', origin: { kind: 'worklog', anchor: ANCHOR } },
+      { title: '체크리스트 갱신', origin: { kind: 'worklog', anchor: SECOND } },
+      { title: '일지와 잇지 않은 일' },
+    ]);
+    s = done(s, '체크리스트 갱신');
+    const pins = casePins(s, FILE, doc);
+    expect(pins).toEqual([
+      { line: 3, id: `task:${s.tasks[0].id}`, label: '11/27 할 일' },
+      { line: 6, id: `task:${s.tasks[1].id}`, label: '끝낸 할 일', done: true },
+    ]);
+  });
+
+  it('한 줄에 남은 것과 끝낸 것이 함께면 남은 것이 앞이고 옅지 않다 — 누르면 남은 할 일로 간다', () => {
+    let s = stateOf([
+      { title: '먼저 끝낸 일', origin: { kind: 'worklog', anchor: ANCHOR } },
+      { title: '회신 기다리는 일', state: 'waiting', waitingOn: '제조사', origin: { kind: 'worklog', anchor: ANCHOR } },
+    ]);
+    s = done(s, '먼저 끝낸 일');
+    expect(casePins(s, FILE, doc)).toEqual([{ line: 3, id: `task:${s.tasks[1].id}`, label: '기다리는 중 외 1' }]);
+  });
+
+  it('다른 파일의 사안·직접 입력·찾지 못한 닻에는 표지가 없다. 이어 둔 달력 일정은 그대로 나온다', () => {
+    let s = stateOf([
+      { title: '다른 날 일지의 일', origin: { kind: 'worklog', anchor: { ...ANCHOR, name: '[2026-11-19] 점검.txt', date: '2026-11-19' } } },
+      { title: '직접 넣은 일' },
+    ]);
+    expect(casePins(s, FILE, doc)).toEqual([]);
+    s = applyOp(s, { type: 'link.set', link: { calendarId: 'primary', eventId: 'ev1', anchor: SECOND } }, ctx).state;
+    expect(casePins(s, FILE, doc)).toEqual([{ line: 6, id: 'event:primary/ev1', label: '달력 일정' }]);
+    expect(casePins(s, FILE, parseWorklog('[2026-11-18] 점검\n'))).toEqual([]);
   });
 });
 

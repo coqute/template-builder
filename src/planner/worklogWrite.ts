@@ -5,10 +5,10 @@
  */
 import { caseHead, caseTag, tagCases } from '../worklog/customers';
 import { appendBlockText, caseKey, newWorklogText, parseWorklog, toFileTitle } from '../worklog/format';
-import { followupHead } from './anchor';
+import { anchorOf, followupHead, type AnchorFile } from './anchor';
 import type { PlannerApi } from './api';
 import type { HomeEvent } from './classify';
-import type { Task } from './types';
+import type { Task, WorklogAnchor } from './types';
 
 /**
  * 끝낸 할 일 → 일지 블록. 일지 사안에서 온 것은 그 사안의 후속으로 적는다 (`(M/D 문의 후속)` — 루틴 형식).
@@ -43,7 +43,21 @@ export function hasEventBlock(text: string, block: string): boolean {
   return parseWorklog(text).blocks.some((b) => b.calendar && caseKey(b) === caseKey(want) && (b.client ?? '') === (want.client ?? ''));
 }
 
-export type AppendResult = { ok: true; name: string; created: boolean } | { ok: false; error: string; duplicate?: boolean };
+/**
+ * 방금 끝에 붙인 블록의 첫 ■ 사안을 가리키는 닻 — 저장한 글의 끝에서 센다(같은 제목의 사안이 앞에 있어도 방금 붙인 것을 가리킨다).
+ * 블록에 ■ 사안이 없으면 null.
+ */
+export function appendedAnchor(file: AnchorFile, text: string, block: string): WorklogAnchor | null {
+  const added = parseWorklog(block).blocks.filter((b) => b.kind === 'case').length;
+  if (added === 0) return null;
+  const doc = parseWorklog(text);
+  const all = doc.blocks.filter((b) => b.kind === 'case');
+  const hit = all[all.length - added];
+  return hit ? anchorOf(file, doc, hit) : null;
+}
+
+/** `anchor` — 붙인 블록의 첫 ■ 사안. 할 일·일정을 그 블록에 이을 때 쓴다 */
+export type AppendResult = { ok: true; name: string; created: boolean; anchor: WorklogAnchor | null } | { ok: false; error: string; duplicate?: boolean };
 
 export interface AppendRequest {
   folder: string;
@@ -63,8 +77,9 @@ export async function appendToWorklog(api: PlannerApi, req: AppendRequest): Prom
   const block = req.block.replace(/\s+$/, '');
   if (!hit) {
     const title = toFileTitle(req.title).slice(0, 80) || '작업';
-    const made = await api.worklogCreate({ folder: req.folder, date: req.date, title, text: newWorklogText(req.date, title, block) });
-    if (made.ok) return { ok: true, name: made.name, created: true };
+    const text = newWorklogText(req.date, title, block);
+    const made = await api.worklogCreate({ folder: req.folder, date: req.date, title, text });
+    if (made.ok) return { ok: true, name: made.name, created: true, anchor: appendedAnchor({ folder: req.folder, name: made.name, date: req.date }, text, block) };
     return { ok: false, error: made.code === 'exists' ? '그날 일지가 방금 생겼습니다 — 다시 눌러 주세요.' : made.error };
   }
   const read = await api.worklogRead(hit);
@@ -72,8 +87,9 @@ export async function appendToWorklog(api: PlannerApi, req: AppendRequest): Prom
   let base = read.text;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (req.skipIfEventExists && hasEventBlock(base, block)) return { ok: false, error: '그 일지에 같은 회의 블록이 이미 있습니다.', duplicate: true };
-    const saved = await api.worklogSave({ folder: hit.folder, name: hit.name, text: appendBlockText(base, block), base, bom: read.bom, crlf: read.crlf });
-    if (saved.ok) return { ok: true, name: hit.name, created: false };
+    const text = appendBlockText(base, block);
+    const saved = await api.worklogSave({ folder: hit.folder, name: hit.name, text, base, bom: read.bom, crlf: read.crlf });
+    if (saved.ok) return { ok: true, name: hit.name, created: false, anchor: appendedAnchor({ folder: hit.folder, name: hit.name, date: hit.date }, text, block) };
     if (saved.code !== 'changed') return { ok: false, error: saved.error };
     // 읽은 뒤 바뀌었다(루틴이 덧붙였거나 메모장에서 고침) — 바뀐 내용 뒤에 다시 붙인다
     base = saved.disk;

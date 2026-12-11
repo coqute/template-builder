@@ -22,6 +22,7 @@ import { plannerApi } from '../planner/api';
 import { LinkDialog, type LinkRequest } from '../planner/components/LinkDialog';
 import { md } from '../planner/dates';
 import { eventKey } from '../planner/ops';
+import { casePins } from '../planner/pins';
 import type { PlannerState, WorklogAnchor } from '../planner/types';
 import type { WorklogEntry } from '../../electron/worklog-types';
 import { folderClient } from '../planner/usePlanner';
@@ -156,22 +157,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   /** 이 일지의 ■ 줄에 붙일 표지 — 그 사안에 달린 할 일·달력 일정 */
   const pins = useMemo((): LinePin[] => {
     if (!plan || !wl.current) return [];
-    const cur = wl.current;
-    const mine = (a: WorklogAnchor) => a.folder === cur.folder && a.name === cur.name;
-    const byLine = new Map<number, { labels: string[]; id: string }>();
-    const add = (a: WorklogAnchor, label: string, id: string) => {
-      const line = findAnchor(doc, a)?.startLine;
-      if (!line) return;
-      const hit = byLine.get(line);
-      if (hit) hit.labels.push(label);
-      else byLine.set(line, { labels: [label], id });
-    };
-    for (const task of plan.tasks) {
-      if (task.doneAt || task.origin.kind !== 'worklog' || !mine(task.origin.anchor)) continue;
-      add(task.origin.anchor, task.state === 'waiting' ? '기다리는 중' : task.due ? `${md(task.due)} 할 일` : '할 일', `task:${task.id}`);
-    }
-    for (const link of plan.links) if (mine(link.anchor)) add(link.anchor, '달력 일정', `event:${eventKey(link)}`);
-    return [...byLine].map(([line, v]) => ({ line, id: v.id, label: v.labels.length > 1 ? `${v.labels[0]} 외 ${v.labels.length - 1}` : v.labels[0] }));
+    return casePins(plan, wl.current, doc);
   }, [plan, wl.current, doc]);
 
   const onPin = useCallback(

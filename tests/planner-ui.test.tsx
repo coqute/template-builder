@@ -1169,3 +1169,155 @@ describe('홈 화면 — 아이콘 띠 · 끝낸 일 · 메모 표시 (v0.32.0)'
     expect(store.get('tb:home-done')).toBe('0');
   });
 });
+
+// 2026-12-11 — "직접 추가한 할 일을 일지에 넣으면 직접 입력으로만 나온다": 기록한 블록과 할 일을 서로 잇는다
+describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 이어진다 (v0.34.1)', () => {
+  let slot: HTMLElement;
+  beforeEach(() => {
+    store.clear();
+    slot = document.createElement('div');
+    document.body.append(slot);
+  });
+  afterEach(() => {
+    cleanup();
+    slot.remove();
+    (window as unknown as { reportApi: unknown }).reportApi = undefined;
+  });
+  const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+  const rowOf = (id: string) => tasksBox().querySelector(`[data-task="${id}"]`) as HTMLElement;
+
+  it('끝낸 뒤 [오늘 일지에 기록] → [완료만 기록] — 할 일 줄의 "직접 입력"이 `일지 M/D ↗`로 바뀌고, 누르면 방금 적은 블록으로 간다', async () => {
+    store.set('tb:home-done', '1'); // 끝낸 일을 펴 둔다 — 끝낸 줄에서 확인한다
+    const { api, state } = fakeApi({ tasks: [{ title: '남은 일', due: TODAY }, { title: '체크리스트 갱신' }] });
+    const files: Record<string, string> = {};
+    api.worklogCreate.mockImplementation(async (req: { date: string; title: string; text: string }) => {
+      const name = `[${req.date}] ${req.title}.txt`;
+      files[name] = req.text;
+      return { ok: true as const, name, mtimeMs: 1, size: 1 };
+    });
+    const { navigate } = renderHome(api, null, slot);
+    await within(await screen.findByTestId('home-tasks')).findByText('체크리스트 갱신');
+    const id = state().tasks[1].id;
+    expect(rowOf(id).textContent).toContain('직접 입력');
+    expect(within(rowOf(id)).queryByRole('button', { name: /^일지 / })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /체크리스트 갱신 — 끝냄으로/ }));
+    await waitFor(() => expect(state().tasks[1].doneAt).not.toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: '오늘 일지에 기록' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '완료만 기록' }));
+
+    const name = `[${TODAY}] 체크리스트 갱신.txt`;
+    await waitFor(() => expect(state().tasks[1].origin.kind).toBe('worklog'));
+    expect(files[name]).toBe(`[${TODAY}] 체크리스트 갱신\n\n■ 체크리스트 갱신\n▶ 처리 완료\n`);
+    const anchor = { folder: FOLDER, name, date: TODAY, caseKey: '체크리스트갱신', nth: 0, line: 3, title: '체크리스트 갱신', source: '' };
+    expect(state().tasks[1]).toMatchObject({ title: '체크리스트 갱신', origin: { kind: 'worklog', anchor } });
+    expect(state().tasks[1].doneAt).not.toBeNull(); // 끝낸 것은 그대로다
+    expect(state().tasks[0].origin).toEqual({ kind: 'manual' }); // 다른 할 일은 건드리지 않는다
+
+    // 줄의 출처가 누를 수 있는 일지 링크가 됐다
+    await waitFor(() => expect(rowOf(id).textContent).not.toContain('직접 입력'));
+    fireEvent.click(within(rowOf(id)).getByRole('button', { name: new RegExp(`^일지 ${md(TODAY)}`) }));
+    expect(navigate).toHaveBeenLastCalledWith('worklog', { kind: 'worklog-open', anchor });
+    // 알림에서도 바로 간다
+    navigate.mockClear();
+    expect((await screen.findByText(/오늘 일지를 만들어 기록했습니다: .* — 이 할 일과 이었습니다/)).textContent).toContain(name);
+    fireEvent.click(screen.getByRole('button', { name: '일지에서 보기' }));
+    expect(navigate).toHaveBeenCalledWith('worklog', { kind: 'worklog-open', anchor });
+
+    // 바뀐 기록에 한 줄로 남고, 되돌리면 직접 입력으로 돌아간다
+    fireEvent.click(within(slot).getByRole('button', { name: '바뀐 기록' }));
+    const logBox = (await screen.findAllByRole('dialog')).find((d) => d.textContent?.includes('바뀐 기록')) as HTMLElement;
+    await waitFor(() => expect(logBox.textContent).toContain('일지에 이음'));
+    const entries = (await api.plannerLog()).entries;
+    expect(entries[0]).toMatchObject({ op: 'task.link', id });
+  });
+
+  it('남은 할 일: 펼친 상자의 [일지에 기록]에서 블록을 만들어 넣어도 이어진다 — 같은 제목의 사안이 그날 일지에 이미 있으면 방금 넣은 쪽을 가리킨다', async () => {
+    const { api, state } = fakeApi({ tasks: [{ title: '체크리스트 갱신', client: 'AB Z+' }] });
+    const name = `[${TODAY}] 오늘 작업.txt`;
+    const files: Record<string, string> = { [name]: `[${TODAY}] 오늘 작업\n\n■ 체크리스트 갱신\n▶ 항목 정리\n` };
+    api.worklogList.mockImplementation(async () => ({ ok: true as const, files: [{ folder: FOLDER, name, date: TODAY, title: '오늘 작업', size: 1, mtimeMs: 1 }] as never[] }));
+    api.worklogRead.mockImplementation(async () => ({ ok: true as const, text: files[name], mtimeMs: 1, size: 1, bom: false, crlf: false, legacyEncoding: false }));
+    api.worklogSave.mockImplementation(async (req: { name: string; text: string; base: string }) => {
+      if (files[req.name] !== req.base) return { ok: false as const, code: 'changed' as const, disk: files[req.name], mtimeMs: 2, size: 1 };
+      files[req.name] = req.text;
+      return { ok: true as const, mtimeMs: 2, size: 1 };
+    });
+    Object.assign(api, {
+      aiComplete: vi.fn(async () => ({
+        ok: true as const,
+        json: { notes: [], acts: [{ text: '점검 항목 3개 고쳐 반영', facts: [], }], deliverables: [], questions: [] },
+        model: 'claude-opus-5-5',
+        usage: { input: 100, output: 50, cacheRead: 0 },
+        fallbackUsed: false,
+        ms: 10,
+      })),
+      aiCancel: vi.fn(async () => ({ ok: true })),
+      onAiProgress: vi.fn(() => () => {}),
+    });
+    renderHome(api);
+    fireEvent.click(await within(await screen.findByTestId('home-tasks')).findByText('체크리스트 갱신', { selector: 'button' }));
+    fireEvent.click(await screen.findByRole('button', { name: '일지에 기록' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/일지에 넣으면 그 블록이 이 할 일과 이어집니다/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByPlaceholderText(/제조사지원 회신 받아/), { target: { value: '점검 항목 3개 고쳐 반영함' } });
+    await act(async () => (within(dialog).getByRole('button', { name: /블록 만들기/ }) as HTMLButtonElement).click());
+    const put = await within(dialog).findByRole('button', { name: '오늘 일지 끝에 넣기' });
+    await act(async () => put.click());
+
+    await waitFor(() => expect(state().tasks[0].origin.kind).toBe('worklog'));
+    expect(files[name]).toBe(`[${TODAY}] 오늘 작업\n\n■ 체크리스트 갱신\n▶ 항목 정리\n\n■ 체크리스트 갱신\n\n▶ 점검 항목 3개 고쳐 반영\n`);
+    // 같은 제목의 둘째 사안(방금 넣은 것) — 앞의 것이 아니다
+    expect(state().tasks[0]).toMatchObject({ doneAt: null, origin: { kind: 'worklog', anchor: { folder: FOLDER, name, date: TODAY, nth: 1, line: 6, title: '체크리스트 갱신' } } });
+    const id = state().tasks[0].id;
+    await waitFor(() => expect(within(rowOf(id)).getByRole('button', { name: new RegExp(`^일지 ${md(TODAY)}`) })).toBeTruthy());
+    expect(rowOf(id).textContent).not.toContain('직접 입력');
+    expect(await screen.findByText(/오늘 일지 끝에 기록했습니다: .* — 이 할 일과 이었습니다/)).toBeTruthy();
+  });
+
+  it('이미 일지 사안에서 온 할 일은 기록해도 가리키던 사안을 그대로 둔다', async () => {
+    const anchor = { folder: FOLDER, name: `[${addDays(TODAY, -5)}] 점검.txt`, date: addDays(TODAY, -5), caseKey: '수집누락원인문의', nth: 0, line: 3, title: '수집 누락 원인 문의', source: '홍길동/메일' };
+    const { api, state, outside } = fakeApi({ tasks: [{ title: '남은 일', due: TODAY }, { title: '수집 누락 원인 문의', origin: { kind: 'worklog', anchor } }] });
+    outside({ type: 'task.done', id: state().tasks[1].id, done: true });
+    api.worklogCreate.mockImplementation(async (req: { date: string; title: string }) => ({ ok: true as const, name: `[${req.date}] ${req.title}.txt`, mtimeMs: 1, size: 1 }));
+    store.set('tb:home-done', '1');
+    renderHome(api);
+    const id = state().tasks[1].id;
+    await waitFor(() => expect(rowOf(id)).toBeTruthy());
+    fireEvent.click(within(rowOf(id)).getByText('수집 누락 원인 문의', { selector: 'button' }));
+    fireEvent.click(await screen.findByRole('button', { name: '일지에 기록' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '완료만 기록' }));
+    const toastLine = await screen.findByText(/오늘 일지를 만들어 기록했습니다/);
+    expect(toastLine.textContent).not.toContain('이었습니다');
+    expect(state().tasks[1].origin).toEqual({ kind: 'worklog', anchor });
+    expect((await api.plannerLog()).entries.some((e) => e.op === 'task.link')).toBe(false);
+  });
+
+  it('일지의 "끝낸 할 일" 표지에서 넘어오면 끝낸 일을 펴서 그 줄로 간다 — 켜 둔 것으로 적어 두지는 않는다', async () => {
+    const anchor = { folder: FOLDER, name: `[${TODAY}] 체크리스트 갱신.txt`, date: TODAY, caseKey: '체크리스트갱신', nth: 0, line: 3, title: '체크리스트 갱신', source: '' };
+    const { api, state, outside } = fakeApi({ tasks: [{ title: '남은 일', due: TODAY }, { title: '체크리스트 갱신', origin: { kind: 'worklog', anchor } }] });
+    const [open, done] = state().tasks.map((t) => t.id);
+    outside({ type: 'task.done', id: done, done: true });
+    const proto = Element.prototype as unknown as { scrollIntoView?: (o?: unknown) => void };
+    const orig = proto.scrollIntoView;
+    const went: string[] = [];
+    proto.scrollIntoView = function (this: Element) {
+      went.push(this.getAttribute('data-task') ?? '');
+    };
+    try {
+      // 남은 할 일로 넘어올 때는 끝낸 일을 펴지 않는다
+      renderHome(api, { kind: 'home-focus', taskId: open });
+      await waitFor(() => expect(went).toContain(open), { timeout: 3000 });
+      expect(tasksBox().querySelector('[data-bucket="done"]')).toBeNull();
+      cleanup();
+
+      renderHome(api, { kind: 'home-focus', taskId: done });
+      await waitFor(() => expect(went).toContain(done), { timeout: 3000 });
+      expect(within(tasksBox().querySelector('[data-bucket="done"]') as HTMLElement).getByText('체크리스트 갱신')).toBeTruthy();
+      expect(within(screen.getByRole('region', { name: '할 일' })).getByRole('button', { name: '끝낸 일 보기' }).getAttribute('aria-pressed')).toBe('true');
+      expect(store.get('tb:home-done')).toBeUndefined();
+    } finally {
+      proto.scrollIntoView = orig;
+    }
+  });
+});

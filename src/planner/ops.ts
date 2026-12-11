@@ -275,6 +275,13 @@ export function applyOp(state: PlannerState, op: PlannerOp, ctx: OpContext): { s
       const after: Task = { ...before, doneAt: op.done ? ctx.now : null, updatedAt: ctx.now, by: ctx.by };
       return { state: { ...state, rev, tasks: replace(after) }, log: log({ id: op.id, before, after }) };
     }
+    case 'task.link': {
+      const before = find(op.id);
+      const anchor = cleanAnchor(op.anchor);
+      if (!anchor) throw new PlannerError('할 일과 이을 일지 사안의 값이 모자랍니다.');
+      const after: Task = { ...before, origin: { kind: 'worklog', anchor }, updatedAt: ctx.now, by: ctx.by };
+      return { state: { ...state, rev, tasks: replace(after) }, log: log({ id: op.id, before, after }) };
+    }
     case 'task.remove': {
       const before = find(op.id);
       return { state: { ...state, rev, tasks: state.tasks.filter((x) => x.id !== op.id) }, log: log({ id: op.id, before }) };
@@ -347,6 +354,7 @@ export function undoOps(entry: PlannerLogEntry): PlannerOp[] | null {
       return entry.id ? [{ type: 'task.remove', id: entry.id }] : null;
     case 'task.update':
     case 'task.done':
+    case 'task.link':
       return entry.id && before ? [{ type: 'task.remove', id: entry.id }, { type: 'task.restore', task: before as Task }] : null;
     case 'task.remove':
       return before ? [{ type: 'task.restore', task: before as Task }] : null;
