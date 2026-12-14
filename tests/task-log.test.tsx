@@ -290,12 +290,13 @@ function setup(o: { task?: Task; status?: { canRead: boolean; message?: string }
   );
   return { api, calls, finish: (r: AiCompleteResult) => finish(r), onAppend, onPlainDone, onMemo, onClose };
 }
-const make = () => screen.getByRole('button', { name: /블록 만들기/ }) as HTMLButtonElement;
+// 실행 단추는 표식으로 찾는다 — 적힌 글자는 이 단추를 처음 누르는 테스트 한 곳에서만 본다
+const make = () => screen.getByTestId('ai-run') as HTMLButtonElement;
 /**
  * 앱이 가까운 메일을 골라 둘 때까지 기다린다 — 목록이 그려진 직후에는 아직 고르기 전일 수 있다(고르기는 그린 뒤의 효과다).
  * 목록만 보고 바로 확인하면 테스트를 한꺼번에 돌릴 때 가끔 그 사이에 걸려 실패했다.
  */
-const autoPicked = () => waitFor(() => expect(screen.getByTestId('mail-narrow').textContent).toContain('골라 두었습니다'));
+const autoPicked = () => waitFor(() => expect(screen.getByTestId('mail-narrow').hasAttribute('data-auto-picked')).toBe(true));
 
 describe('할 일 → 오늘 일지 창', () => {
   it('열면 요청자 이름으로 제목만 조회하고, 고른 스레드만 읽어 블록을 만든 뒤 고쳐서 넣는다', async () => {
@@ -319,6 +320,7 @@ describe('할 일 → 오늘 일지 창', () => {
     expect(screen.getByText('RE: 알림 분류 기준 변경 요청 건')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '가까운 메일만 보기' }));
 
+    expect(make().textContent).toContain('블록 만들기');
     await act(async () => make().click());
     expect(t.api.mailThread).toHaveBeenCalledTimes(1);
     expect(t.api.mailThread).toHaveBeenCalledWith('aaaaaa01');
@@ -350,7 +352,7 @@ describe('할 일 → 오늘 일지 창', () => {
     const memo = screen.getByPlaceholderText(/제조사지원 회신 받아/) as HTMLTextAreaElement;
     fireEvent.change(memo, { target: { value: '원인 안내하고 패치 전달함' } });
     expect((screen.getAllByRole('radio')[0] as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByTestId('mail-narrow').textContent).not.toContain('골라 두었습니다');
+    expect(screen.getByTestId('mail-narrow').hasAttribute('data-auto-picked')).toBe(false);
     await act(async () => make().click());
     expect(t.onMemo).toHaveBeenCalledWith('원인 안내하고 패치 전달함');
     expect(t.api.mailThread).not.toHaveBeenCalled();
@@ -372,7 +374,8 @@ describe('할 일 → 오늘 일지 창', () => {
     await act(async () => make().click());
     expect(screen.getByText(/메일을 읽지 못했습니다: 메일을 거르지 못해 본문을 읽지 않았습니다/)).toBeTruthy();
     expect(t.calls).toHaveLength(0);
-    await act(async () => screen.getByRole('button', { name: '완료만 기록' }).click());
+    expect(screen.getByTestId('tasklog-plain').textContent).toBe('완료만 기록');
+    await act(async () => screen.getByTestId('tasklog-plain').click());
     expect(t.onPlainDone).toHaveBeenCalled();
   });
 
@@ -398,7 +401,7 @@ describe('할 일 → 오늘 일지 창', () => {
     await waitFor(() => expect(screen.getAllByRole('radio')).toHaveLength(2));
     await autoPicked();
     expect(screen.getByText(/직접 만든 할 일이라 이어진 일지 사안이 없습니다/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '완료만 기록' })).toBeNull();
+    expect(screen.queryByTestId('tasklog-plain')).toBeNull();
     // 사안이 없어도 할 일의 제목·고객사로 가까운 메일을 골라 둔다 — 고른 동안 머리줄에 요청자와 채널이 붙는다
     expect(screen.getByText('■ (홍길동/메일) 수집 누락 원인 안내')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('radio')[0]);
@@ -416,7 +419,7 @@ describe('할 일 → 오늘 일지 창', () => {
     expect((screen.getAllByRole('radio') as HTMLInputElement[]).map((r) => r.checked)).toEqual([false, false, true]);
     fireEvent.change(screen.getByPlaceholderText(/제조사지원 회신 받아/), { target: { value: '수집 누락 원인 문의 회신함' } });
     expect((screen.getAllByRole('radio') as HTMLInputElement[]).map((r) => r.checked)).toEqual([false, false, true]);
-    expect(screen.getByTestId('mail-narrow').textContent).not.toContain('골라 두었습니다');
+    expect(screen.getByTestId('mail-narrow').hasAttribute('data-auto-picked')).toBe(false);
   });
 
   it('가까운 메일이 없으면 접지 않고 다 보이고, 미리 고르지 않는다', async () => {

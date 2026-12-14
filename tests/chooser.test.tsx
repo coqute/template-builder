@@ -2,12 +2,11 @@
  * 고르기 단추와 창 (v0.34.0) — 화면 안에 목록 단을 따로 두지 않는다. 지금 연 것의 이름이 적힌 자리가 고르는 단추이고,
  * 누르면 그 아래에 목록이 뜬다. (작업일지 화면에서의 쓰임은 tests/worklog-customers-ui.test.tsx)
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { Chooser, type ChooserHandle } from '../src/components/Chooser';
+import { declsOf, readCss, rulesInside } from './css-rules';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -191,23 +190,23 @@ describe('고르기 단추', () => {
 });
 
 describe('고르기 단추 — 모양', () => {
-  const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-  const rule = (sel: string) => css.match(new RegExp(`${sel.replace(/[.[\]='-]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  const css = readCss('src/styles/tokens.css');
 
   it('단추는 테두리가 있는 칸이고 열리면 테두리가 짙어진다 — 창은 고정 자리 · 왼쪽 위에서 커진다', () => {
-    expect(rule('.tb-choose')).toContain('border: 1px solid var(--rule)');
-    expect(rule(".tb-choose[aria-expanded='true']")).toContain('border-color: var(--fg)');
-    expect(rule('.tb-chooser')).toContain('position: fixed');
-    expect(rule('.tb-chooser')).toContain('transform-origin: top left');
+    expect(declsOf(css, '.tb-choose').border).toBe('1px solid var(--rule)');
+    expect(declsOf(css, ".tb-choose[aria-expanded='true']")['border-color']).toBe('var(--fg)');
+    expect(declsOf(css, '.tb-chooser')).toMatchObject({ position: 'fixed', 'transform-origin': 'top left' });
   });
 
   it('지금 연 줄은 가라앉은 바탕과 왼쪽 띠로 보인다 · 끝에 닿은 ‹ ›는 흐리게 두고 올려도 바뀌지 않는다', () => {
-    expect(rule(".tb-pick[aria-current='true']")).toContain('inset 2px 0 0 var(--fg)');
-    expect(css).toContain(".tb-step[aria-disabled='true'], .tb-step[aria-disabled='true']:hover { background: transparent; color: var(--fg-faint); cursor: default; }");
+    expect(Object.values(declsOf(css, ".tb-pick[aria-current='true']")).join(' ')).toContain('inset 2px 0 0 var(--fg)');
+    for (const sel of [".tb-step[aria-disabled='true']", ".tb-step[aria-disabled='true']:hover"]) {
+      expect(declsOf(css, sel), sel).toMatchObject({ background: 'transparent', color: 'var(--fg-faint)', cursor: 'default' });
+    }
   });
 
   it('움직임 줄이기 설정을 따른다', () => {
-    const reduced = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+    const reduced = rulesInside(css, '@media (prefers-reduced-motion: reduce)').map((r) => r.selector);
     for (const sel of ['.tb-choose', '.tb-choose .cv', '.tb-step']) expect(reduced).toContain(sel);
   });
 });

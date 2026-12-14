@@ -499,7 +499,7 @@ describe('서술 → 문의 창 — 대화 → 블록과 같은 흐름', () => {
     return { calls, finish: (r: AiCompleteResult) => finish(r), onInsert, onTextChange };
   }
   const write = (text: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
-  const make = () => screen.getByRole('button', { name: /문의 글 만들기/ }) as HTMLButtonElement;
+  const make = () => screen.getByTestId('ai-run') as HTMLButtonElement;
 
   it('서술을 적어 만들고, 결과를 고친 뒤 고른 것만 서식에 넣는다', async () => {
     const t = open();

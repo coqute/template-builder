@@ -365,7 +365,7 @@ export function ItemEditor({
             </span>
           )}
           <span className="relative" data-add-menu={addOpen ? '' : undefined}>
-            <IconBtn title="턴·블록 추가" onClick={() => setAddOpen((o) => !o)} expanded={addOpen}>
+            <IconBtn title="턴·블록 추가" testId="turn-add" onClick={() => setAddOpen((o) => !o)} expanded={addOpen}>
               <Plus size={13} />
             </IconBtn>
             {addOpen && (
@@ -692,7 +692,7 @@ function LineRows({
   };
 
   return (
-    <div className={variant === 'list' ? 'vx-lines' : 'vx-lines vx-lines--detail'} role="group" aria-label={ariaLabel}>
+    <div className={variant === 'list' ? 'vx-lines' : 'vx-lines vx-lines--detail'} role="group" aria-label={ariaLabel} data-testid="lines" data-lines={variant}>
       {rows.map((s, i) => {
         const kind = lineKind(s);
         const meta = LINE_META[kind];
@@ -702,6 +702,7 @@ function LineRows({
               type="button"
               className="vx-mark vx-li-mark"
               aria-label={`${meta.label} 줄 메뉴`}
+              data-testid="line-mark"
               aria-haspopup="menu"
               aria-expanded={menuAt === i}
               tabIndex={-1}
@@ -719,6 +720,7 @@ function LineRows({
                     key={k}
                     type="button"
                     role="menuitemradio"
+                    data-pick-kind={k}
                     aria-checked={kind === k}
                     disabled={k === 'note' && i === 0 && kind === 'dash'}
                     onMouseDown={(e) => e.preventDefault()}
@@ -1080,6 +1082,7 @@ function ContentBlockEditor({
                 }
               }}
               aria-label="턴 내용"
+              data-testid="turn-text"
               spellCheck={false}
               title="줄 앞에 *<- (미결) *==> (결론) > (노트) -> <- 를 치면 턴 종류가, - 를 치면 목록 줄로 바뀝니다"
               className="vx-text"
@@ -1132,12 +1135,14 @@ function MenuBtn({
 /** 손댈 때만 보이는 아이콘 버튼 — 보이지 않을 때 Tab이 멈추지 않도록 Tab 순서에서 뺀다 */
 function IconBtn({
   title,
+  testId,
   disabled,
   expanded,
   onClick,
   children,
 }: {
   title: string;
+  testId?: string;
   disabled?: boolean;
   expanded?: boolean;
   onClick: () => void;
@@ -1148,6 +1153,7 @@ function IconBtn({
       type="button"
       title={title}
       aria-label={title}
+      data-testid={testId}
       aria-expanded={expanded}
       tabIndex={-1}
       disabled={disabled}

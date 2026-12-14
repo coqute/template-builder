@@ -125,7 +125,7 @@ export function Agenda({ today, days, past, cal, changes, linked, notes, focus, 
               </button>
             )}
             {actions.edit && e.canWrite && e.ref && !pastRow && (
-              <button type="button" className="hm-mini" onClick={() => actions.edit?.(e)}>
+              <button type="button" className="hm-mini" data-testid="event-edit" onClick={() => actions.edit?.(e)}>
                 고치기·옮기기
               </button>
             )}

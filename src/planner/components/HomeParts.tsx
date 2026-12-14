@@ -59,7 +59,7 @@ export function SummaryBar({ today, summary, calendar, onJump }: SummaryProps) {
           '오늘과 앞으로 2주 동안 정해진 일정이 없습니다'
         )}
       </div>
-      <div className="hm-tiles" role="group" aria-label="요약">
+      <div className="hm-tiles" role="group" aria-label="요약" data-testid="home-tiles">
         {tile(summary.late, '기한 지남', 'late', true)}
         {tile(summary.today, '오늘 할 일', 'today')}
         {tile(summary.week, '이번 주 할 일', 'week')}

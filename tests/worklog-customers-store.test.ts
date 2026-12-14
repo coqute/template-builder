@@ -11,6 +11,9 @@ import { APP_INFO_NAME, readAppInfo, readStore, writeAppInfo } from '../electron
 import { callTool, type ToolEnv } from '../electron/planner-tool';
 import { cleanFolderName, renameFolder } from '../electron/worklog-folders';
 import { applyCustomerSettings } from '../src/worklog/customers';
+import { allowSlowDisk, removeDir } from './disk';
+
+allowSlowDisk();
 
 const FOLDER = '고객사 작업';
 const ETC = '기타 작업 내용';
@@ -36,7 +39,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   applyCustomerSettings({});
-  await rm(tmp, { recursive: true, force: true });
+  await removeDir(tmp);
 });
 
 describe('고객사 설정 파일 (app.json)', () => {

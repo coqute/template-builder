@@ -128,7 +128,7 @@ function TaskEditor({ task, actions, onClose }: { task: Task; actions: TaskActio
           <button type="button" aria-pressed={task.state === 'todo'} onClick={() => task.state !== 'todo' && save({ state: 'todo' })}>
             내 차례
           </button>
-          <button type="button" aria-pressed={task.state === 'waiting'} onClick={() => task.state !== 'waiting' && save({ state: 'waiting' })}>
+          <button type="button" data-testid="task-edit-waiting" aria-pressed={task.state === 'waiting'} onClick={() => task.state !== 'waiting' && save({ state: 'waiting' })}>
             기다리는 중
           </button>
         </span>

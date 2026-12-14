@@ -11,6 +11,8 @@ interface BtnProps {
   disabled?: boolean;
   /** 툴팁 대체 — 비활성 사유 등 (기본은 "라벨 (단축키)") */
   hint?: string;
+  /** 테스트가 이름 글자 대신 붙잡는 표식 */
+  testId?: string;
   onClick: () => void;
 }
 
@@ -31,13 +33,14 @@ const BTN_SECONDARY =
 const PRIMARY_STYLE = { background: 'var(--accent)', color: 'var(--bg)' } as const;
 
 /** 툴바 표준 버튼 — DocType 모듈들이 슬롯 포털에 렌더 */
-export function Btn({ label, shortcut, icon, primary, disabled, hint, onClick }: BtnProps) {
+export function Btn({ label, shortcut, icon, primary, disabled, hint, testId, onClick }: BtnProps) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
+      data-testid={testId}
       className={[BTN_BASE, 'px-2', primary ? BTN_PRIMARY : BTN_SECONDARY].join(' ')}
       style={primary ? PRIMARY_STYLE : undefined}
       title={hint ?? (shortcut ? `${label} (${shortcut})` : label)}
@@ -52,6 +55,8 @@ export function Btn({ label, shortcut, icon, primary, disabled, hint, onClick }:
 export interface ToolItem {
   /** 단추의 이름 — 말풍선의 첫 줄이고, 화면 낭독기가 읽는 이름이다 */
   label: string;
+  /** 테스트가 이름 글자 대신 붙잡는 표식 */
+  testId?: string;
   shortcut?: string;
   icon: React.ReactNode;
   /** 말풍선의 둘째 줄 — 하는 일, 또는 지금 누를 수 없는 까닭 */
@@ -84,6 +89,7 @@ export function IconBar({ items, label = '그 밖의 기능' }: { items: ToolIte
             type="button"
             className="tb-ib"
             aria-label={it.label}
+            data-testid={it.testId}
             aria-pressed={it.pressed}
             aria-disabled={it.disabled || undefined}
             title={`${it.label}${it.hint ? ` — ${it.hint}` : ''}${it.shortcut ? ` (${it.shortcut})` : ''}`}
@@ -194,6 +200,7 @@ export function OpenSplitButton({
         className={`${BTN_BASE} ${BTN_SECONDARY} rounded-l-none border-l-0 px-1`}
         title={recentFiles.length ? '최근 파일' : '최근 파일 없음'}
         aria-label="최근 파일"
+        data-testid="recent-files"
         aria-expanded={open}
       >
         <ChevronDown size={12} />

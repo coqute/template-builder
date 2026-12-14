@@ -17,7 +17,7 @@ describe('툴바 드롭다운 — 잘리는 툴바 밖에 뜬다', () => {
         <OpenSplitButton onOpen={() => {}} recentFiles={['C:/보고/샘플 보기.md']} onOpenRecent={onClick} />
       </header>,
     );
-    act(() => screen.getByLabelText('최근 파일').click());
+    act(() => screen.getByTestId('recent-files').click());
     const menu = screen.getByRole('menu');
     expect(container.contains(menu)).toBe(false);
     expect(menu.parentElement).toBe(document.body);
@@ -32,12 +32,12 @@ describe('툴바 드롭다운 — 잘리는 툴바 밖에 뜬다', () => {
 
   it('바깥을 누르거나 Esc면 닫힌다 — 메뉴 안을 누르는 것은 바깥이 아니다', () => {
     render(<OpenSplitButton onOpen={() => {}} recentFiles={['C:/보고/샘플 보기.md']} />);
-    act(() => screen.getByLabelText('최근 파일').click());
+    act(() => screen.getByTestId('recent-files').click());
     fireEvent.mouseDown(screen.getByRole('menu'));
     expect(screen.queryByRole('menu')).not.toBeNull();
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('menu')).toBeNull();
-    act(() => screen.getByLabelText('최근 파일').click());
+    act(() => screen.getByTestId('recent-files').click());
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -49,7 +49,7 @@ describe('툴바 드롭다운 — 잘리는 툴바 밖에 뜬다', () => {
         <OpenSplitButton onOpen={() => {}} recentFiles={['C:/보고/2026-10-12.md']} onOpenRecent={onOpenRecent} />
       </header>,
     );
-    act(() => screen.getByLabelText('최근 파일').click());
+    act(() => screen.getByTestId('recent-files').click());
     const menu = screen.getByRole('menu');
     expect(container.contains(menu)).toBe(false);
     act(() => screen.getByRole('menuitem').click());

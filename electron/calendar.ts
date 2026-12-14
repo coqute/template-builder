@@ -6,6 +6,8 @@
  *   범위 검사는 여기서 한다(gmail/credentials.ts에는 달력 함수를 더하지 않는다).
  * - 마지막으로 읽은 일정은 앱 데이터 폴더의 `calendar-cache.json`에 둔다. 일정의 설명(본문)은 받지도 저장하지도 않는다.
  * - baseline = 사용자가 마지막으로 [확인]한 때의 일정. renderer가 지금 일정과 견줘 바뀐 것을 찾는다.
+ * - 앱을 막 켰을 때는 그 파일의 일정을 먼저 보인다(`calendar:last`) — 기억(5분)은 실행이 끝나면 사라지므로, 다시 켜면
+ *   토큰을 새로 받고 일정을 읽는 동안(실측 0.9~1.3초) 화면이 비어 있었다. 새로 읽은 것이 오면 화면이 바꾼다.
  * - 일정은 달력 목록을 기다리지 않고 읽는다: 지난번 목록(기억 또는 `calendar-cache.json`)으로 읽기 시작하고 새 목록은 함께 받는다.
  *   같은 조건의 요청이 겹치면(켤 때 미리 읽기 + 화면의 첫 요청) 한 번만 부른다.
  */
@@ -32,6 +34,7 @@ import type {
   CalendarEventsRequest,
   CalendarEventsResult,
   CalendarInfo,
+  CalendarLastResult,
   CalendarListResult,
   CalendarStatus,
   CalendarWriteResult,
@@ -60,6 +63,8 @@ interface CacheFile {
   baselineAt: number | null;
   /** 마지막으로 읽은 달력 목록 — 앱을 막 켰을 때 새 목록을 기다리지 않고 일정을 읽기 시작하는 데 쓴다 */
   calendars?: CalendarInfo[];
+  /** 그때 읽은 달력의 ID(고른 달력 + 공휴일 달력) — 켜자마자 보일 때 함께 준다 */
+  read?: string[];
 }
 
 /** 5분 기억 — 탭을 오갈 때마다 다시 부르지 않게 */
@@ -119,6 +124,7 @@ async function readCache(): Promise<CacheFile | null> {
       baseline: Array.isArray(raw.baseline) ? raw.baseline : null,
       baselineAt: typeof raw.baselineAt === 'number' ? raw.baselineAt : null,
       ...(cleanList(raw.calendars) ? { calendars: cleanList(raw.calendars) } : {}),
+      ...(Array.isArray(raw.read) && raw.read.every((x) => typeof x === 'string') ? { read: raw.read } : {}),
     };
   } catch {
     return null; // 없거나 깨진 캐시 — 다시 읽으면 새로 쓴다
@@ -155,10 +161,44 @@ async function writing<T extends { ok: boolean }>(run: (deps: CalendarDeps) => P
       // 쓰기 전에 시작한 읽기에 합류하지 않게 — 다음 요청은 새로 읽는다
       flying.clear();
       epoch++;
+      // 보관해 둔 일정도 바뀌기 전 것이다 — 다음에 켤 때 먼저 보이지 않게 조건을 지운다(읽지 못했을 때 보이는 용도로는 남는다)
+      void serial(async () => {
+        const cache = await readCache();
+        if (cache?.key) await writeCache({ ...cache, key: '' });
+      }).catch(() => undefined);
     }
     return result;
   } catch (err) {
     return classify(err);
+  }
+}
+
+/** 요청을 고르게 하고, 읽는 조건(기억·보관의 열쇠)을 만든다 */
+function asked(req: CalendarEventsRequest): { want: CalendarEventsRequest; key: string } {
+  const calendars = Array.isArray(req?.calendars) ? req.calendars.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [];
+  const want: CalendarEventsRequest = {
+    from: String(req?.from ?? ''),
+    to: String(req?.to ?? ''),
+    calendars: calendars.length ? calendars : ['primary'],
+    ...(req?.holidays === true ? { holidays: true } : {}),
+  };
+  return { want, key: `${want.from}|${want.to}|${[...new Set(want.calendars)].sort().join(',')}${want.holidays ? '|+holidays' : ''}` };
+}
+
+/**
+ * 지난번에 읽어 둔 일정 — 같은 조건으로 읽어 보관한 것만 준다(다른 날·다른 달력의 것은 주지 않는다). 부르지 않는다.
+ * 연결을 끊었으면 주지 않는다(자격증명과 범위는 파일 읽기뿐이라 매번 본다).
+ */
+async function lastEvents(req: CalendarEventsRequest): Promise<CalendarLastResult> {
+  try {
+    const { scopes } = await access();
+    if (!scopes.canRead) return null;
+    const { key } = asked(req);
+    const cache = await readCache();
+    if (!cache || !cache.readAt || cache.key !== key) return null;
+    return { events: cache.events, ...(cache.read ? { calendars: cache.read } : {}), readAt: cache.readAt, baseline: cache.baseline };
+  } catch {
+    return null;
   }
 }
 
@@ -168,14 +208,7 @@ async function writing<T extends { ok: boolean }>(run: (deps: CalendarDeps) => P
  */
 async function readEvents(req: CalendarEventsRequest): Promise<CalendarEventsResult> {
   try {
-    const calendars = Array.isArray(req?.calendars) ? req.calendars.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [];
-    const want: CalendarEventsRequest = {
-      from: String(req?.from ?? ''),
-      to: String(req?.to ?? ''),
-      calendars: calendars.length ? calendars : ['primary'],
-      ...(req?.holidays === true ? { holidays: true } : {}),
-    };
-    const key = `${want.from}|${want.to}|${[...new Set(want.calendars)].sort().join(',')}${want.holidays ? '|+holidays' : ''}`;
+    const { want, key } = asked(req);
 
     const hit = memo.get(key);
     if (!req?.force && hit && Date.now() - hit.readAt < MEMO_MS) {
@@ -227,6 +260,7 @@ async function fetchEvents(want: CalendarEventsRequest, key: string, force: bool
         baseline: kept ?? got.events,
         baselineAt: kept ? (prev?.baselineAt ?? readAt) : readAt,
         ...(calendars ? { calendars } : {}),
+        read: got.calendars,
       }).catch(
         () => undefined, // 캐시를 못 써도 읽은 일정은 돌려준다
       );
@@ -278,6 +312,9 @@ export function registerCalendarIpc(): void {
   });
 
   ipcMain.handle('calendar:events', (_evt, req: CalendarEventsRequest): Promise<CalendarEventsResult> => readEvents(req));
+
+  /** 지난번에 읽어 둔 일정 — 앱을 막 켰을 때 화면이 먼저 보인다 */
+  ipcMain.handle('calendar:last', (_evt, req: CalendarEventsRequest): Promise<CalendarLastResult> => lastEvents(req));
 
   /** [확인] — 견줄 기준을 마지막으로 읽은 일정으로 바꾼다 */
   ipcMain.handle('calendar:ack', async (): Promise<{ ok: boolean }> => {

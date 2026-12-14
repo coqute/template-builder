@@ -112,7 +112,7 @@ export function EventDialog({ event, date, busy, onSubmit, onClose }: Props) {
       <div className="hm-form">
         <label className="is-wide">
           제목
-          <input className="hm-in" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          <input className="hm-in" data-testid="event-title" value={title} autoFocus onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
         </label>
         <label>
           날짜

@@ -331,7 +331,7 @@ function mountWorklog() {
   const list = () => {
     // 다른 act 안에서 불려도 바로 그려지게 한다(겹친 act는 바깥 것이 끝날 때까지 그리지 않는다)
     if (!panel()) act(() => flushSync(() => chooser().click()));
-    return document.querySelector('[role=group][aria-label="작업일지 목록"]') as HTMLElement;
+    return document.querySelector('[data-testid="worklog-list"]') as HTMLElement;
   };
   return {
     view,
@@ -514,7 +514,7 @@ describe('작업일지 화면 — 목록은 고르기 창에서', () => {
     const ui = await start();
     expect(ui.view.container.querySelector('aside')).toBeNull();
     expect(ui.view.container.querySelector('.split-view')).toBeNull();
-    expect(document.querySelector('[aria-label="작업일지 목록"]')).toBeNull(); // 닫혀 있는 동안에는 목록을 그리지 않는다
+    expect(document.querySelector('[data-testid="worklog-list"]')).toBeNull(); // 닫혀 있는 동안에는 목록을 그리지 않는다
     const b = ui.chooser();
     expect(b.getAttribute('aria-haspopup')).toBe('dialog');
     expect(b.getAttribute('aria-expanded')).toBe('false');
@@ -526,6 +526,7 @@ describe('작업일지 화면 — 목록은 고르기 창에서', () => {
   it('단추를 누르면 그 아래에 창이 뜨고 찾기 칸에 커서가 간다 — 다시 누르면 닫힌다', async () => {
     const ui = await start();
     act(() => ui.chooser().click());
+    expect(ui.list().getAttribute('aria-label')).toBe('작업일지 목록'); // 읽히는 이름은 여기서만 본다
     const panel = ui.panel()!;
     expect(panel.parentElement).toBe(document.body);
     expect(panel.classList.contains('tb-chooser')).toBe(true);
@@ -666,7 +667,7 @@ describe('대화 → 블록 — 고객사', () => {
     const dlg = dialog('wl-chat-title')!;
     const select = dlg.querySelector('select[aria-label="고객사"]') as HTMLSelectElement | null;
     if (pick && select) fireEvent.change(select, { target: { value: pick } });
-    fireEvent.click(screen.getByRole('button', { name: /블록 만들기/ }));
+    fireEvent.click(screen.getByTestId('ai-run'));
     await waitFor(() => expect(ai.calls).toHaveLength(1));
     await act(async () => {
       ai.finish(ok(BLOCKS));

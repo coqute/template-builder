@@ -65,6 +65,7 @@ export function TaskDialog({ initial, busy, onSubmit, onClose }: Props) {
   return (
     <Modal
       title="할 일 추가"
+      testId="task-dialog"
       subtitle="제목만 적어도 됩니다 — 나머지 칸은 나중에 할 일을 눌러 고칠 수 있습니다."
       width={460}
       labelId="hm-taskadd-title"
@@ -91,6 +92,7 @@ export function TaskDialog({ initial, busy, onSubmit, onClose }: Props) {
           제목
           <input
             className="hm-in"
+            data-testid="task-title"
             value={title}
             autoFocus
             placeholder="무엇을 해야 하는지"
@@ -112,7 +114,7 @@ export function TaskDialog({ initial, busy, onSubmit, onClose }: Props) {
             <button type="button" aria-pressed={!waiting} onClick={() => setWaiting(false)}>
               내 차례
             </button>
-            <button type="button" aria-pressed={waiting} onClick={() => setWaiting(true)}>
+            <button type="button" data-testid="task-waiting" aria-pressed={waiting} onClick={() => setWaiting(true)}>
               기다리는 중
             </button>
           </span>

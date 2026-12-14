@@ -77,7 +77,7 @@ export function AiRunFooter({ ai, idle, busyLabel, runLabel, canRun, onRun, onCl
           취소
         </button>
       )}
-      <button type="button" className={BTN_SOLID} style={SOLID_STYLE} disabled={busy || !canRun} onClick={onRun}>
+      <button type="button" data-testid="ai-run" className={BTN_SOLID} style={SOLID_STYLE} disabled={busy || !canRun} onClick={onRun}>
         {busy ? (
           <span className="flex items-center gap-1.5">
             <Loader2 size={13} className="animate-spin" /> {busyLabel}

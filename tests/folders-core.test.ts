@@ -4,12 +4,15 @@
  * 실제 임시 폴더에 쓰고 읽는다. 이름은 모두 합성 값이다.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { MAX_ENTRIES, MAX_ROOTS, addAttached, buildRoots, cleanAttached, hiddenName, listDir, removeAttached, resolveInside, runnableName } from '../electron/folders-core';
 import { readAppInfo, writeAppInfo } from '../electron/planner-store';
 import { GROUP_OVER, arrange, logName, worklogRef } from '../src/folders/tree';
+import { allowSlowDisk, removeDir } from './disk';
+
+allowSlowDisk();
 
 let tmp = '';
 const put = async (rel: string, body = 'x') => {
@@ -22,7 +25,7 @@ beforeEach(async () => {
   tmp = await mkdtemp(path.join(os.tmpdir(), 'tb-folders-'));
 });
 afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
+  await removeDir(tmp);
 });
 
 describe('붙인 폴더 목록', () => {

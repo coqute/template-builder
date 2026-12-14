@@ -381,7 +381,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       {toolbarSlot &&
         createPortal(
           <>
-            <Btn label="할 일 추가" shortcut="Ctrl+N" icon={<Plus size={14} />} primary onClick={openAdd} />
+            <Btn label="할 일 추가" testId="task-add" shortcut="Ctrl+N" icon={<Plus size={14} />} primary onClick={openAdd} />
             <Btn label="새로 고침" shortcut="작업일지·달력을 다시 읽음" icon={<RefreshCw size={14} />} disabled={p.busy} onClick={() => void p.refresh(true)} />
             {/* 끝낸 일 보기는 여기에 없다 — 할 일 구역의 머리에 있다(그 목록을 바꾸는 단추라서) */}
             <IconBar
@@ -394,7 +394,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                   hint: hiddenCount === 0 ? '숨긴 것이 없습니다' : `${hiddenCount}건 — 다시 보이게 할 수 있습니다`,
                   onClick: () => setHiddenOpen(true),
                 },
-                { label: '바뀐 기록', icon: <History size={15} />, hint: '앱·명령줄·Claude가 고친 것 — 되돌릴 수 있습니다', onClick: () => void openLog() },
+                { label: '바뀐 기록', testId: 'planner-log-open', icon: <History size={15} />, hint: '앱·명령줄·Claude가 고친 것 — 되돌릴 수 있습니다', onClick: () => void openLog() },
                 { label: 'Google 달력 열기', icon: <CalendarDays size={15} />, hint: '브라우저에서 엽니다', gap: true, onClick: () => void openOutside(CALENDAR_URL, 'Google 달력을') },
                 { label: '저장 폴더 열기', icon: <FolderOpen size={15} />, hint: p.storePath, onClick: () => void api.plannerReveal() },
               ]}
@@ -473,7 +473,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
         </Modal>
       )}
       {log && (
-        <Modal title="바뀐 기록" subtitle="앱·명령줄·Claude가 할 일 저장소를 고친 것 — 최근 것부터. 할 일마다 가장 최근 기록을 되돌릴 수 있습니다." width={620} onClose={() => setLog(null)}>
+        <Modal title="바뀐 기록" testId="planner-log" subtitle="앱·명령줄·Claude가 할 일 저장소를 고친 것 — 최근 것부터. 할 일마다 가장 최근 기록을 되돌릴 수 있습니다." width={620} onClose={() => setLog(null)}>
           {log.length === 0 && <p className="text-[12.5px] text-fg-muted">아직 기록이 없습니다.</p>}
           {log.map((e, i) => {
             const line = logLine(e);
@@ -491,7 +491,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                 </span>
                 <span className="hm-sp" />
                 {newest && undoOps(e) && (
-                  <button type="button" className="hm-mini" onClick={() => void undoEntry(e)}>
+                  <button type="button" className="hm-mini" data-testid="log-undo" onClick={() => void undoEntry(e)}>
                     되돌리기
                   </button>
                 )}
@@ -568,7 +568,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
             </p>
           )}
           <div className="hm-cols">
-            <section aria-label="할 일" ref={listRef}>
+            <section aria-label="할 일" data-testid="home-task-section" ref={listRef}>
               <div className="hm-h">
                 <h2>할 일</h2>
                 <small>남은 작업과 앞으로 할 작업</small>
@@ -582,6 +582,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                 className="hm-in"
                 value={draft}
                 aria-label="할 일 추가"
+                data-testid="task-quick-add"
                 placeholder="할 일을 적고 Enter — 끝에 11/27 처럼 쓰면 기한이 됩니다"
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -660,7 +661,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
             <b>할 일 {openTasks}</b> · 기다림 {p.groups.waiting.length} · 후보 {p.candidates.length}
           </span>
           <span>일정 {agendaCount}건 (2주)</span>
-          <span>
+          <span data-testid="home-calendar-status" data-read-at={p.cal.readAt ?? undefined}>
             <i className={p.cal.status?.canRead && !p.cal.error ? 'is-on' : undefined} />
             {!p.cal.status
               ? '달력 확인 중'
@@ -671,7 +672,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                   : `Google 달력 연결됨${canWrite ? ' (쓰기 가능)' : ''}${p.cal.readAt ? ` · ${clock(p.cal.readAt)} 확인` : ''}`}
           </span>
           {p.notion.status?.connected && (
-            <span data-testid="home-notion-status">
+            <span data-testid="home-notion-status" data-read-at={p.notion.readAt ?? undefined}>
               <i className={!p.notion.error && p.notion.readAt ? 'is-on' : undefined} />
               {p.notion.error ? 'Notion을 읽지 못함' : p.notion.readAt ? `Notion 연결됨 · ${clock(p.notion.readAt)} 확인` : notionSettings.sources.length ? 'Notion 확인 중' : 'Notion — 볼 DB를 고르지 않음'}
             </span>

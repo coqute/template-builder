@@ -17,12 +17,11 @@
     "noFallthroughCasesInSwitch": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["node", "vitest/globals"],
+    "types": ["node", "vitest/globals", "vite/client"],
     "paths": {
       "@/*": ["./src/*"],
       "@core/*": ["./src/core/*"]
-    },
-    "baseUrl": "."
+    }
   },
   "include": ["src", "tests"],
   "exclude": ["node_modules", "dist", "release", "electron"]
