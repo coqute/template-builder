@@ -4,8 +4,6 @@
  * 사이드바를 접으면 떼지 않고 좁은 띠가 된다(v0.33.0) — 로고·화면 줄·설정이 제자리에 남는다.
  * 화면(워크스페이스)과 폴더 통로는 가짜로 바꿔 틀의 동작만 본다.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
@@ -47,12 +45,14 @@ import { App } from '../src/App';
 import { AppSidebar } from '../src/components/AppSidebar';
 import { Toolbar } from '../src/components/Toolbar';
 import { SIDEBAR_KEY } from '../src/lib/sidebar';
+import { declsOf, readCss, rulesWhere } from './css-rules';
 
 const setWidth = (w: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: w });
 const header = () => document.querySelector('header') as HTMLElement;
 // 도움말 서랍도 aside다(늘 실려 있다) — 사이드바는 이름표로 찾는다
 const side = () => document.querySelector('aside[aria-label="사이드바"]') as HTMLElement | null;
-const nav = () => within(side() as HTMLElement).getByRole('navigation', { name: '화면' });
+// 화면 줄 묶음은 표식으로 찾는다 — 읽히는 이름('화면')은 아래 첫 테스트에서만 본다
+const nav = () => within(side() as HTMLElement).getByTestId('side-nav');
 const line = (name: string) => within(nav()).getByRole('button', { name: new RegExp(`^${name}`) });
 // 사이드바에는 "홈" 단추가 둘이다(로고·홈 줄) — 로고는 표지로 찾는다
 const logo = (where: HTMLElement) => within(where).getByTestId('home-logo');
@@ -73,6 +73,7 @@ describe('앱 틀 — 사이드바와 머리 줄', () => {
     render(<App />);
     expect(screen.getByTestId('ws-home')).toBeTruthy(); // 켜면 홈
     expect(side()).not.toBeNull();
+    expect(within(side() as HTMLElement).getByRole('navigation', { name: '화면' })).toBe(nav());
     // 홈 · 홈 바로 아래(top) · 쓰기 묶음 — 등록부의 순서 그대로
     expect(within(nav()).getAllByRole('button').slice(0, 4).map((b) => b.textContent)).toEqual(['홈', '작업일지', '주간보고서', '이메일']);
     expect(within(nav()).getByText('쓰기')).toBeTruthy();
@@ -110,17 +111,17 @@ describe('앱 틀 — 사이드바와 머리 줄', () => {
   });
 
   it('켜진 줄은 채우지 않는다 — 흰 칸 + 테 + 굵은 글자 (채움은 실행 단추에만)', () => {
-    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-    const on = css.split('\n').find((l) => l.startsWith(".tb-it[aria-current='page']")) ?? '';
-    expect(on).toContain('background: var(--bg);');
-    expect(on).toContain('border-color: var(--rule-strong);');
-    expect(on).toContain('font-weight: 700;');
-    expect(on).not.toContain('--accent');
+    const css = readCss('src/styles/tokens.css');
+    const on = declsOf(css, ".tb-it[aria-current='page']");
+    expect(on).toMatchObject({ background: 'var(--bg)', 'border-color': 'var(--rule-strong)', 'font-weight': '700' });
+    expect(Object.values(on).join(' ')).not.toContain('--accent');
     // 로고에는 어느 상태에서도 테두리·바탕을 켜지 않는다(v0.27.2)
-    const rules = css.slice(css.indexOf('.tb-logo {')).split('\n\n')[0];
-    expect(rules).toContain('border: 0;');
-    expect(rules).not.toMatch(/border-color|bg-elevated/);
-    expect(css).not.toContain(".tb-logo[aria-current='page']");
+    expect(declsOf(css, '.tb-logo')).toMatchObject({ border: '0' });
+    for (const r of rulesWhere(css, (sel) => sel.includes('.tb-logo'))) {
+      expect(r.selector).not.toContain('aria-current');
+      expect(r.decls, r.selector).not.toHaveProperty('border-color');
+      expect(Object.values(r.decls).join(' '), r.selector).not.toContain('bg-elevated');
+    }
   });
 
   it('사이드바를 접으면 좁은 띠가 된다 — 로고·화면 줄·설정이 그대로 남고, Ctrl+\\ 로 다시 편다', () => {
@@ -179,23 +180,20 @@ describe('앱 틀 — 사이드바와 머리 줄', () => {
   });
 
   it('접고 펴도 자리를 옮기는 규칙이 없다 — 띠에서 바뀌는 것은 폭과 글자·붙인 폴더의 보임뿐', () => {
-    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-    const lines = css.split('\n').map((l) => l.trim());
-    expect(lines).toContain('.tb-side[data-rail] { width: 48px; }');
-    const railRules = lines.filter((l) => /^\.tb-(side|frame)(\[data-anim\])?\[data-rail\]/.test(l) || /^\.tb-frame\[data-anim\] \.tb-side\[data-rail\]/.test(l));
+    const css = readCss('src/styles/tokens.css');
+    expect(declsOf(css, '.tb-side[data-rail]')).toEqual({ width: '48px' });
+    const railRules = rulesWhere(css, (sel) => /^\.tb-(side|frame)(\[data-anim\])?\[data-rail\]/.test(sel) || /^\.tb-frame\[data-anim\] \.tb-side\[data-rail\]/.test(sel));
     expect(railRules.length).toBeGreaterThan(4);
     // 로고·맨 윗줄·접기 단추·설정 칸·화면 줄의 자리와 크기는 건드리지 않는다
-    for (const l of railRules) {
-      expect(l, l).not.toMatch(/\.tb-logo|\.tb-side-top|\.tb-side-toggle|\.tb-side-foot|\.tb-screens/);
-      if (l.includes('::after')) continue; // 묶음 이름 자리의 가는 줄 — 제 칸 안에 놓일 뿐이다
-      expect(l, l).not.toMatch(/\b(margin|height|top|bottom|transform|gap)[a-z-]*\s*:/);
+    for (const r of railRules) {
+      expect(r.selector).not.toMatch(/\.tb-logo|\.tb-side-top|\.tb-side-toggle|\.tb-side-foot|\.tb-screens/);
+      if (r.selector.includes('::after')) continue; // 묶음 이름 자리의 가는 줄 — 제 칸 안에 놓일 뿐이다
+      for (const prop of Object.keys(r.decls)) expect(prop, r.selector).not.toMatch(/\b(margin|height|top|bottom|transform|gap)\b/);
     }
     // 머리 줄의 이름만 접기 단추만큼 비켜 선다
-    expect(lines).toContain('.tb-frame[data-rail] .tb-head-l { padding-left: 32px; }');
+    expect(declsOf(css, '.tb-frame[data-rail] .tb-head-l')).toEqual({ 'padding-left': '32px' });
     // 접기 단추는 틀을 기준으로 놓인다 — 사이드바의 폭과 무관하게 같은 자리
-    const tg = lines.find((l) => l.startsWith('.tb-side-toggle {')) ?? '';
-    expect(tg).toContain('position: absolute;');
-    expect(tg).toContain('left: 56px;');
+    expect(declsOf(css, '.tb-side-toggle')).toMatchObject({ position: 'absolute', left: '56px' });
   });
 
   it('좁은 창에서는 접힌 채로 시작하고, 편 것을 기억한다', () => {

@@ -29,7 +29,9 @@ describe('AppSidebar — 화면 줄', () => {
 describe('OpenSplitButton', () => {
   it('최근 파일 없으면 드롭다운 버튼 비활성', () => {
     render(<OpenSplitButton onOpen={() => {}} recentFiles={[]} />);
-    expect((screen.getByLabelText('최근 파일') as HTMLButtonElement).disabled).toBe(true);
+    const recent = screen.getByTestId('recent-files') as HTMLButtonElement;
+    expect(recent.getAttribute('aria-label')).toBe('최근 파일');
+    expect(recent.disabled).toBe(true);
   });
 
   it('드롭다운 열고 항목 클릭 → onOpenRecent(경로)', () => {
@@ -41,7 +43,7 @@ describe('OpenSplitButton', () => {
         onOpenRecent={onOpenRecent}
       />,
     );
-    fireEvent.click(screen.getByLabelText('최근 파일'));
+    fireEvent.click(screen.getByTestId('recent-files'));
     fireEvent.click(screen.getByRole('menuitem', { name: /b\.md/ }));
     expect(onOpenRecent).toHaveBeenCalledWith('C:\\r\\b.md');
   });

@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -14,6 +14,9 @@ import { callTool, handleRpc, serveStdio, TOOLS, type ToolEnv } from '../electro
 import { followupHead } from '../src/planner/anchor';
 import { addDays } from '../src/planner/dates';
 import type { PlannerState, WorklogAnchor } from '../src/planner/types';
+import { allowSlowDisk, removeDir } from './disk';
+
+allowSlowDisk();
 
 const TODAY = '2026-11-24';
 const FOLDER = 'AB Z+ 작업';
@@ -43,7 +46,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
+  await removeDir(tmp);
 });
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

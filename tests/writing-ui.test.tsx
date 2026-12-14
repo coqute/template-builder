@@ -75,7 +75,8 @@ function renderItem(it: ClientItem) {
 describe('대화 턴 입력 — 키 동작', () => {
   it('Ctrl+Enter는 턴을 만들지 않는다 (전역 임시보관함 단축키에 양보)', () => {
     const h = renderItem(item([{ kind: 'dialog', indent: 1, turns: [{ kind: 'in', text: '문의' }] }]));
-    const ta = screen.getAllByLabelText('턴 내용')[0];
+    const ta = screen.getAllByTestId('turn-text')[0];
+    expect(ta.getAttribute('aria-label')).toBe('턴 내용');
     fireEvent.keyDown(ta, { key: 'Enter', ctrlKey: true });
     expect(h.onAddTurn).not.toHaveBeenCalled();
   });
@@ -84,7 +85,7 @@ describe('대화 턴 입력 — 키 동작', () => {
     const h = renderItem(
       item([{ kind: 'dialog', indent: 1, turns: [{ kind: 'in', text: '문의' }, { kind: 'out', text: '' }] }]),
     );
-    const [first, second] = screen.getAllByLabelText('턴 내용');
+    const [first, second] = screen.getAllByTestId('turn-text');
     fireEvent.keyDown(first, { key: 'Enter' });
     expect(h.onAddTurn).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(second);
@@ -92,19 +93,19 @@ describe('대화 턴 입력 — 키 동작', () => {
 
   it('Enter — 다음 턴이 없으면 반대 방향 턴을 추가한다', () => {
     const h = renderItem(item([{ kind: 'dialog', indent: 1, turns: [{ kind: 'in', text: '문의' }] }]));
-    fireEvent.keyDown(screen.getByLabelText('턴 내용'), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByTestId('turn-text'), { key: 'Enter' });
     expect(h.onAddTurn).toHaveBeenCalledWith(0, { kind: 'out', text: '' }, 1);
   });
 
   it('줄 앞에 *<- 를 치면 미결 대응으로 바뀐다', () => {
     const h = renderItem(item([{ kind: 'dialog', indent: 1, turns: [{ kind: 'out', text: '' }] }]));
-    fireEvent.change(screen.getByLabelText('턴 내용'), { target: { value: '*<- 제조사 문의 예정' } });
+    fireEvent.change(screen.getByTestId('turn-text'), { target: { value: '*<- 제조사 문의 예정' } });
     expect(h.onUpdateTurn).toHaveBeenCalledWith(0, 0, { kind: 'out', pending: true, text: '제조사 문의 예정' });
   });
 
   it('마커 줄이 섞인 여러 줄을 붙여넣으면 턴으로 나뉜다', () => {
     const h = renderItem(item([{ kind: 'dialog', indent: 1, turns: [{ kind: 'in', text: '' }] }]));
-    fireEvent.change(screen.getByLabelText('턴 내용'), { target: { value: '-> 재시작해도 동일\n<- 로그 요청' } });
+    fireEvent.change(screen.getByTestId('turn-text'), { target: { value: '-> 재시작해도 동일\n<- 로그 요청' } });
     expect(h.onReplaceTurn).toHaveBeenCalledWith(0, 0, [
       { kind: 'in', text: '재시작해도 동일' },
       { kind: 'out', text: '로그 요청' },
@@ -133,7 +134,8 @@ describe('대화 턴 입력 — 키 동작', () => {
 
   it('+ 메뉴 — 고른 종류의 턴을 마지막 대화 이력에 붙이고, 마지막 턴이 비어 있으면 그 턴의 종류만 바꾼다', () => {
     const h = renderItem(item([{ kind: 'dialog', indent: 1, turns: [{ kind: 'in', text: '문의' }] }]));
-    act(() => screen.getByLabelText('턴·블록 추가').click());
+    expect(screen.getByTestId('turn-add').getAttribute('aria-label')).toBe('턴·블록 추가');
+    act(() => screen.getByTestId('turn-add').click());
     const pendingOpt = [...document.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.includes('미결'))!;
     act(() => (pendingOpt as HTMLElement).click());
     expect(h.onAddTurn).toHaveBeenCalledWith(0, { kind: 'out', pending: true, text: '' });
@@ -141,7 +143,7 @@ describe('대화 턴 입력 — 키 동작', () => {
 
   it('+ 메뉴 — 빈 마지막 턴은 새로 쌓지 않는다', () => {
     const h = renderItem(item([{ kind: 'dialog', indent: 1, turns: [{ kind: 'in', text: '문의' }, { kind: 'out', text: '' }] }]));
-    act(() => screen.getByLabelText('턴·블록 추가').click());
+    act(() => screen.getByTestId('turn-add').click());
     const concl = [...document.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.includes('결론'))!;
     act(() => (concl as HTMLElement).click());
     expect(h.onAddTurn).not.toHaveBeenCalled();
@@ -155,7 +157,7 @@ describe('비주얼 편집기 — 되돌리기·추가 후 포커스·접기', (
   it('항목 추가 후 Ctrl+Z로 되돌린다 · 다시 실행은 Ctrl+Shift+Z', () => {
     const onMd = vi.fn();
     const { container } = render(<VisualWeeklyEditor md={md} onMd={onMd} />);
-    const add = screen.getAllByRole('button', { name: /항목 추가/ })[0];
+    const add = screen.getAllByTestId('add-item')[0];
     act(() => add.click());
     act(() => screen.getByRole('menuitem', { name: /대화 이력/ }).click());
     const afterAdd = onMd.mock.calls.at(-1)![0] as string;
@@ -169,8 +171,8 @@ describe('비주얼 편집기 — 되돌리기·추가 후 포커스·접기', (
 
   it('항목 추가 후 새 항목의 고객사 칸에 포커스', () => {
     render(<VisualWeeklyEditor md={md} onMd={() => {}} />);
-    act(() => screen.getAllByRole('button', { name: /항목 추가/ })[0].click());
-    act(() => screen.getByRole('menuitem', { name: /목록/ }).click());
+    act(() => screen.getAllByTestId('add-item')[0].click());
+    act(() => screen.getByTestId('add-item-bullets').click());
     const focused = document.activeElement as HTMLElement;
     expect(focused.getAttribute('data-field')).toBe('client');
     expect(focused.closest('[id]')?.id).toBe('vitem-0-0-1');
@@ -178,9 +180,9 @@ describe('비주얼 편집기 — 되돌리기·추가 후 포커스·접기', (
 
   it('일자 접기 — 입력칸이 사라지고 요약만 남는다', () => {
     render(<VisualWeeklyEditor md={md} onMd={() => {}} />);
-    const before = screen.getAllByLabelText('턴 내용').length;
+    const before = screen.getAllByTestId('turn-text').length;
     act(() => screen.getAllByTitle('접기')[0].click());
-    expect(screen.getAllByLabelText('턴 내용').length).toBe(before - 2);
+    expect(screen.getAllByTestId('turn-text').length).toBe(before - 2);
     expect(screen.getByText('아직 작성 전')).toBeTruthy();
   });
 
@@ -191,8 +193,8 @@ describe('비주얼 편집기 — 되돌리기·추가 후 포커스·접기', (
     render(<VisualWeeklyEditor md={src} onMd={onMd} />);
     expect(screen.queryByText(/일정 예정 — 다음 주/)).toBeNull();
     expect(screen.queryByRole('region', { name: '지난주 미결' })).toBeNull();
-    act(() => screen.getAllByRole('button', { name: /항목 추가/ })[0].click());
-    act(() => screen.getByRole('menuitem', { name: /목록/ }).click());
+    act(() => screen.getAllByTestId('add-item')[0].click());
+    act(() => screen.getByTestId('add-item-bullets').click());
     const out = onMd.mock.calls.at(-1)![0] as string;
     expect(out.match(/^@PLAN .+$/gm)).toEqual(['@PLAN 2026-10-20 10:00 MX(주간미팅)', '@PLAN 2026-10-22 (종일) ABZ+ 수집서버 패치']);
   });

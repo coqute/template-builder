@@ -18,6 +18,7 @@ import type {
   CalendarDeleteResult,
   CalendarEventsRequest,
   CalendarEventsResult,
+  CalendarLastResult,
   CalendarListResult,
   CalendarStatus,
   CalendarWriteResult,
@@ -27,6 +28,7 @@ import type {
   MailSearchResult,
   MailStatus,
   MailThreadResult,
+  NotionLastResult,
   NotionRecentRequest,
   NotionRecentResult,
   NotionSourcesResult,
@@ -51,6 +53,8 @@ export interface PlannerApi {
   /** 달력 목록 — main이 5분 기억한다. `force`면 지금 것을 읽는다(설정 화면·[새로 고침]) */
   calendarList(req?: { force?: boolean }): Promise<CalendarListResult>;
   calendarEvents(req: CalendarEventsRequest): Promise<CalendarEventsResult>;
+  /** 지난번에 읽어 둔 일정(파일) — 앱을 막 켰을 때 새로 읽는 동안 먼저 보인다. 없는 통로(미리보기)도 있다 */
+  calendarLast?(req: CalendarEventsRequest): Promise<CalendarLastResult>;
   calendarAck(): Promise<{ ok: boolean }>;
   calendarInsert(input: EventInput): Promise<CalendarWriteResult>;
   calendarPatch(req: { ref: EventRef; patch: Partial<EventInput> }): Promise<CalendarWriteResult>;
@@ -62,6 +66,7 @@ export interface PlannerApi {
   notionSources(): Promise<NotionSourcesResult>;
   notionResolve(input: string): Promise<NotionSourcesResult>;
   notionRecent(req: NotionRecentRequest): Promise<NotionRecentResult>;
+  notionLast?(req: NotionRecentRequest): Promise<NotionLastResult>;
   /** 메일 — 읽기만. 제목만 조회(main이 5분 기억)한 뒤 고른 스레드만 본문을 읽는다 */
   mailStatus(): Promise<MailStatus>;
   mailSearch(req: MailSearchRequest): Promise<MailSearchResult>;

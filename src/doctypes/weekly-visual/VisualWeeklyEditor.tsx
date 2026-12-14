@@ -874,6 +874,7 @@ function AddItemButton({ title, onPick }: { title: string; onPick: (body: ItemBo
       <button
         type="button"
         className="vx-add"
+        data-testid="add-item"
         title={title}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -884,11 +885,11 @@ function AddItemButton({ title, onPick }: { title: string; onPick: (body: ItemBo
       {open && (
         <div className="vx-menu" role="menu" aria-label="새 항목의 본문">
           <div className="vx-menu-h">본문 모양</div>
-          <button ref={firstRef} type="button" role="menuitem" onClick={() => pick('bullets')}>
+          <button ref={firstRef} type="button" role="menuitem" data-testid="add-item-bullets" onClick={() => pick('bullets')}>
             <span className="vx-glyph">-</span>
             목록 — 한 일 · &gt; 상세
           </button>
-          <button type="button" role="menuitem" onClick={() => pick('dialog')}>
+          <button type="button" role="menuitem" data-testid="add-item-dialog" onClick={() => pick('dialog')}>
             <span className="vx-glyph">-&gt;</span>
             대화 이력 — 상대 발화 · 내 대응
           </button>

@@ -94,7 +94,7 @@ export function AppSidebar({ home, top, write, active, onNavigate, collapsed, on
             <StampLogo theme={theme} size={28} />
           )}
         </div>
-        <nav className="tb-side-scroll scrollbar-thin" aria-label="화면">
+        <nav className="tb-side-scroll scrollbar-thin" aria-label="화면" data-testid="side-nav">
           <div className="tb-screens">
             <ul>
               {home && item(home)}

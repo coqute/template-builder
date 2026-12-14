@@ -12,6 +12,8 @@ interface Props {
   /** 최대 너비(px) */
   width?: number;
   labelId?: string;
+  /** 테스트가 이 창을 제목 글자 대신 붙잡는 표식 */
+  testId?: string;
 }
 
 /**
@@ -19,7 +21,7 @@ interface Props {
  * 가운데에서 살짝 작게 시작해 부드럽게 커지며 열리고, 바깥·Esc·[×]로 닫을 때는 줄어든 뒤에 사라진다(lib/motion).
  * 안의 단추가 직접 닫는 경우(저장·취소)는 바로 사라진다.
  */
-export function Modal({ title, subtitle, children, footer, onClose, width = 720, labelId = 'modal-title' }: Props) {
+export function Modal({ title, subtitle, children, footer, onClose, width = 720, labelId = 'modal-title', testId }: Props) {
   const panel = useRef<HTMLDivElement | null>(null);
   const scrim = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
@@ -51,6 +53,7 @@ export function Modal({ title, subtitle, children, footer, onClose, width = 720,
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelId}
+        data-testid={testId}
         className="flex max-h-[88vh] w-full flex-col rounded-card border border-rule-strong bg-bg-elevated outline-none"
         style={{ boxShadow: 'var(--shadow-pop)', maxWidth: width }}
         onMouseDown={(e) => e.stopPropagation()}

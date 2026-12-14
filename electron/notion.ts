@@ -3,14 +3,28 @@
  * 설계: docs/home-schedule-design.md §19.10
  *
  * - 읽기만 한다. Notion에 쓰는 통로는 없다.
+ * - 마지막으로 읽은 페이지 목록(제목·주소·고친 때)은 앱 데이터 폴더의 `notion-cache.json`에 둔다 — 앱을 막 켰을 때 새로 읽는 동안
+ *   먼저 보인다(`notion:last`). 기억(5분)은 실행이 끝나면 사라진다. 키를 바꾸거나 지우면 이 파일도 지운다.
  * - 키는 OS 암호화(safeStorage)로 앱 데이터 폴더의 `notion-key.bin`에 두고 renderer로 돌려주지 않는다(상태만).
  *   어떤 DB를 볼지는 플래너 설정(planner.json)에 있다 — 코드에는 DB 주소·ID를 적지 않는다.
  */
-import { ipcMain } from 'electron';
+import { app, ipcMain } from 'electron';
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import { writeFileAtomic } from './atomic';
 import { encryptionAvailable, makeKeyStore } from './secure-store';
 import { listSources, readRecent, resolveSource } from './notion-core';
 import { notionRequest } from '../src/planner/remote';
-import type { NotionFailure, NotionPage, NotionRecentRequest, NotionRecentResult, NotionSourcesResult, NotionStatus, PlannerSettings } from '../src/planner/types';
+import type {
+  NotionFailure,
+  NotionLastResult,
+  NotionPage,
+  NotionRecentRequest,
+  NotionRecentResult,
+  NotionSourcesResult,
+  NotionStatus,
+  PlannerSettings,
+} from '../src/planner/types';
 
 /** Notion 연결(통합)의 키 — 새 키는 `ntn_`, 예전 키는 `secret_`로 시작한다 */
 const KEY_RE = /^(?:ntn_|secret_)[A-Za-z0-9_-]{20,}$/;
@@ -28,11 +42,66 @@ const keys = makeKeyStore('notion-key.bin', 'NOTION_TOKEN');
 
 const unknown = (err: unknown): NotionFailure => ({ ok: false, code: 'unknown', message: err instanceof Error ? err.message : '알 수 없는 오류' });
 
-/** 키가 바뀌었다 — 기억해 둔 것과 읽고 있던 것을 버린다 */
+/** notion-cache.json — 마지막으로 읽은 페이지 목록 */
+interface CacheFile {
+  /** 읽은 조건 `since|loose|DB 목록` */
+  key: string;
+  readAt: number;
+  pages: NotionPage[];
+  failed: string[];
+}
+
+function cacheFile(): string {
+  return path.join(app.getPath('userData'), 'notion-cache.json');
+}
+
+// 보관 파일을 쓰고 지우는 일은 줄을 세운다 — 읽은 것을 쓰는 중에 키를 지워도 지운 것이 마지막이 되게
+let cacheChain: Promise<unknown> = Promise.resolve();
+function serial<T>(job: () => Promise<T>): Promise<T> {
+  const run = cacheChain.then(job);
+  cacheChain = run.catch(() => undefined);
+  return run;
+}
+
+async function readCache(): Promise<CacheFile | null> {
+  try {
+    const raw = JSON.parse(await fs.readFile(cacheFile(), 'utf8')) as Partial<CacheFile> | null;
+    if (!raw || typeof raw.key !== 'string' || typeof raw.readAt !== 'number' || !Array.isArray(raw.pages)) return null;
+    return { key: raw.key, readAt: raw.readAt, pages: raw.pages, failed: Array.isArray(raw.failed) ? raw.failed.filter((x): x is string => typeof x === 'string') : [] };
+  } catch {
+    return null; // 없거나 깨진 파일 — 다시 읽으면 새로 쓴다
+  }
+}
+
+/** 요청을 고르게 하고, 읽는 조건(기억·보관의 열쇠)을 만든다 */
+function asked(req: NotionRecentRequest): { want: NotionRecentRequest; key: string } {
+  const sources = Array.isArray(req?.sources) ? [...new Set(req.sources.filter((x): x is string => typeof x === 'string' && x.trim() !== ''))].sort() : [];
+  const since = String(req?.since ?? '');
+  const want: NotionRecentRequest = { sources, since, loose: req?.loose === true };
+  return { want, key: `${since}|${want.loose ? 1 : 0}|${sources.join(',')}` };
+}
+
+/** 키가 바뀌었다 — 기억해 둔 것과 읽고 있던 것을 버리고, 보관해 둔 목록도 지운다(다른 키로는 보이지 않을 수 있는 페이지다) */
 function forget(): void {
   memo.clear();
   flying.clear();
   epoch++;
+  void serial(() => fs.rm(cacheFile(), { force: true })).catch(() => undefined);
+}
+
+/**
+ * 지난번에 읽어 둔 페이지 — 같은 조건으로 읽어 보관한 것만 준다. 부르지 않는다. 키가 없으면 주지 않는다.
+ */
+async function lastRecent(req: NotionRecentRequest): Promise<NotionLastResult> {
+  try {
+    if (!(await keys.resolve())) return null;
+    const { key } = asked(req);
+    const cache = await serial(readCache);
+    if (!cache || !cache.readAt || cache.key !== key) return null;
+    return { pages: cache.pages, failed: cache.failed, readAt: cache.readAt };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -41,10 +110,7 @@ function forget(): void {
  */
 async function recent(req: NotionRecentRequest): Promise<NotionRecentResult> {
   try {
-    const sources = Array.isArray(req?.sources) ? [...new Set(req.sources.filter((x): x is string => typeof x === 'string' && x.trim() !== ''))].sort() : [];
-    const since = String(req?.since ?? '');
-    const want: NotionRecentRequest = { sources, since, loose: req?.loose === true };
-    const key = `${since}|${want.loose ? 1 : 0}|${sources.join(',')}`;
+    const { want, key } = asked(req);
     const hit = memo.get(key);
     if (!req?.force && hit && Date.now() - hit.readAt < MEMO_MS) return { ok: true, pages: hit.pages, failed: hit.failed, readAt: hit.readAt, fromCache: true };
     const going = flying.get(key);
@@ -70,6 +136,12 @@ async function fetchRecent(want: NotionRecentRequest, key: string): Promise<Noti
     if (startedAt === epoch) {
       if (memo.size >= MEMO_MAX) memo.clear();
       memo.set(key, { pages: got.pages, failed: got.failed, readAt });
+      // 다음에 켤 때 먼저 보일 것 — 못 써도 읽은 것은 돌려준다. 쓰는 사이 키가 바뀌었으면 쓰지 않는다
+      void serial(async () => {
+        if (startedAt !== epoch) return;
+        await fs.mkdir(path.dirname(cacheFile()), { recursive: true });
+        await writeFileAtomic(cacheFile(), JSON.stringify({ key, readAt, pages: got.pages, failed: got.failed } satisfies CacheFile, null, 1), { prefix: '.tb-notion-' });
+      }).catch(() => undefined);
     }
     return { ok: true, pages: got.pages, failed: got.failed, readAt, fromCache: false };
   } catch (err) {
@@ -136,4 +208,7 @@ export function registerNotionIpc(): void {
   });
 
   ipcMain.handle('notion:recent', (_evt, req: NotionRecentRequest): Promise<NotionRecentResult> => recent(req));
+
+  /** 지난번에 읽어 둔 페이지 — 앱을 막 켰을 때 화면이 먼저 보인다 */
+  ipcMain.handle('notion:last', (_evt, req: NotionRecentRequest): Promise<NotionLastResult> => lastRecent(req));
 }

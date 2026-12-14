@@ -259,7 +259,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
         ) : (
           <>
             {onPlainDone && (
-              <button type="button" className={BTN_GHOST} disabled={busy} title="전과 같이 '처리 완료' 한 줄만 오늘 일지에 적습니다" onClick={onPlainDone}>
+              <button type="button" data-testid="tasklog-plain" className={BTN_GHOST} disabled={busy} title="전과 같이 '처리 완료' 한 줄만 오늘 일지에 적습니다" onClick={onPlainDone}>
                 완료만 기록
               </button>
             )}
@@ -363,7 +363,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
                 {ranked && (
                   <>
                     {ranked.length > 0 && (
-                      <p className="mt-1.5 text-[11.5px] text-fg-soft" data-testid="mail-narrow">
+                      <p className="mt-1.5 text-[11.5px] text-fg-soft" data-testid="mail-narrow" data-auto-picked={autoPicked && picked === autoPicked ? '' : undefined}>
                         {narrowNote}
                         {autoPicked && picked === autoPicked ? ' 가장 가까운 메일을 골라 두었습니다 — 다르면 바꾸세요.' : ''}
                       </p>

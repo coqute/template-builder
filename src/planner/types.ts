@@ -261,6 +261,12 @@ export type CalendarEventsResult =
       cached?: { events: RawEvent[]; readAt: number };
     };
 
+/**
+ * 지난번에 읽어 둔 일정 — 앱을 막 켰을 때 새로 읽는 동안 먼저 보인다(파일에서 읽는다, 부르지 않는다).
+ * 같은 조건(기간·달력)으로 읽어 둔 것이 없으면 null
+ */
+export type CalendarLastResult = { events: RawEvent[]; calendars?: string[]; readAt: number; baseline: RawEvent[] | null } | null;
+
 /** `fromCache` — main이 기억해 둔 목록을 돌려준 것인가(5분, 홈을 열 때마다 다시 부르지 않게) */
 export type CalendarListResult = { ok: true; calendars: CalendarInfo[]; fromCache?: boolean } | { ok: false; code: CalendarErrorCode; message: string };
 
@@ -336,6 +342,9 @@ export type NotionRecentResult =
       failed: string[];
     }
   | NotionFailure;
+
+/** 지난번에 읽어 둔 페이지 — 앱을 막 켰을 때 새로 읽는 동안 먼저 보인다. 같은 조건으로 읽어 둔 것이 없으면 null */
+export type NotionLastResult = { pages: NotionPage[]; failed: string[]; readAt: number } | null;
 
 // ── 메일 (읽기만) ────────────────────────────────────────────────────────────
 // 할 일을 일지에 기록할 때 그 사안의 메일을 근거로 쓴다. 먼저 제목만 조회해 고르고, 고른 스레드만 본문을 읽는다.

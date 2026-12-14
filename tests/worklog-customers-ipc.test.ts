@@ -22,6 +22,9 @@ vi.mock('electron', () => ({
 import { applyToStore, readAppInfo, readLog, readStore, writeAppInfo } from '../electron/planner-store';
 import { registerWorklogIpc } from '../electron/worklog';
 import { applyCustomerSettings, folderDefaultClient } from '../src/worklog/customers';
+import { allowSlowDisk, removeDir } from './disk';
+
+allowSlowDisk();
 
 const OLD = 'AB Z+ 작업';
 const NEW = '고객사 작업';
@@ -57,7 +60,7 @@ beforeEach(async () => {
 afterEach(async () => {
   delete process.env.TB_PLANNER_DIR;
   applyCustomerSettings({});
-  await rm(tmp, { recursive: true, force: true });
+  await removeDir(tmp);
 });
 
 describe('설정 읽기', () => {

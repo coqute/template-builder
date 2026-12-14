@@ -1,4 +1,4 @@
-﻿# 코드 수정 후 원클릭 재배포: 빌드 → 설치된 앱을 그 자리에서 업데이트 (작업표시줄 고정·바탕화면/시작메뉴 아이콘 유지)
+﻿# 코드 수정 후 원클릭 재배포: 테스트 → 빌드 → 설치된 앱을 그 자리에서 업데이트 (작업표시줄 고정·바탕화면/시작메뉴 아이콘 유지)
 # 사용: npm run release:win
 #
 # 왜 `--updated`인가 (2026-11-10):
@@ -10,6 +10,11 @@
 #   --force-run을 주지 않으므로 설치 뒤 앱이 저절로 뜨지 않는다. 앱이 켜져 있으면 설치 프로그램이 닫는다(작성 중 초안은 앱이 자동 보존).
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
+
+# 빌드 전에 전체 테스트를 돌린다 — 하나라도 실패하면 빌드도 설치도 하지 않는다.
+# 전에는 타입 검사만 하고 넘어가서, 깨진 테스트가 설치를 마친 뒤에야 드러났다(2026-12-11).
+npm test
+if ($LASTEXITCODE -ne 0) { throw "테스트 실패 (exit $LASTEXITCODE) — 빌드와 설치를 하지 않았습니다." }
 
 npm run build:electron
 if ($LASTEXITCODE -ne 0) { throw "빌드 실패 (exit $LASTEXITCODE)" }

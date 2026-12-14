@@ -5,6 +5,10 @@
  *   달력·Notion(인터넷 호출)은 읽은 지 5분이 지났을 때만 다시 부른다: main이 5분 기억하고(달력 목록·일정·Notion),
  *   홈이 보이는 동안에는 1분마다 "읽은 지 5분이 지났는가"를 본다. [새로 고침]은 기억을 건너뛴다.
  * - 마지막으로 읽은 것은 창이 떠 있는 동안 기억해 둔다(`Kept`) — 탭을 바꿨다 돌아와도 빈 화면에서 다시 시작하지 않는다.
+ * - 앱을 막 켰을 때(이 창에서 아직 읽은 적이 없을 때)는 main이 파일에 남겨 둔 지난번 달력·Notion을 먼저 보이고, 새로 읽은 것이
+ *   오면 바꾼다. 전에는 다시 켤 때마다 토큰을 새로 받고 읽는 동안(실측 0.9~1.3초) 일정 칸이 비어 있었다.
+ * - 달력·Notion을 새로 읽으면 화면의 것과 견줘 바뀐 것만 바꾼다(reuse.ts) — 내용이 같으면 읽은 시각만 바뀌고, 일정 목록·띠·바뀐 일정을
+ *   다시 계산하지 않는다. 바뀐 항목만 새 객체가 된다.
  * - 원본(작업일지·달력·Notion)은 여기서 바꾸지 않는다. 고치는 것은 플래너 저장소뿐이고 `apply(동작)` 하나로만 한다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +18,7 @@ import { classifyEvents, detectClient, diffEvents, sortEvents, type EventChange,
 import { addDays, todayIso } from './dates';
 import { agendaDays, buildStrip, closedInWorklog, groupTasks, recentPastEvents, summarize, visibleCandidates } from './model';
 import { calendarRequest, notionFrom, notionRequest } from './remote';
+import { keepObject, keepSame, sameValue } from './reuse';
 import { linkMeetingNotes, notionByDate, sourcesToRead } from './sources/notion';
 import { scanWorklogs, type Candidate, type WorklogScan } from './sources/worklog';
 import { DEFAULT_NOTION, DEFAULT_SETTINGS, undoOps } from './ops';
@@ -105,6 +110,32 @@ interface Kept {
 
 const kept = new WeakMap<object, Kept>();
 
+const eventId = (e: RawEvent): string => `${e.calendarId}/${e.id}`;
+const pageId = (p: NotionPage): string => p.id;
+const text = (x: string): string => x;
+
+/** 새로 읽은 달력을 화면의 것에 얹는다 — 같은 일정·같은 목록은 전의 객체 그대로 */
+function mergeCalendar(prev: CalendarView, next: CalendarView): CalendarView {
+  return keepObject(prev, {
+    status: sameValue(prev.status, next.status) ? prev.status : next.status,
+    calendars: keepSame(prev.calendars, next.calendars, text),
+    raw: keepSame(prev.raw, next.raw, eventId),
+    baseline: prev.baseline && next.baseline ? keepSame(prev.baseline, next.baseline, eventId) : next.baseline,
+    readAt: next.readAt,
+    error: next.error,
+  });
+}
+
+function mergeNotion(prev: NotionView, next: NotionView): NotionView {
+  return keepObject(prev, {
+    status: sameValue(prev.status, next.status) ? prev.status : next.status,
+    pages: keepSame(prev.pages, next.pages, pageId),
+    failed: keepSame(prev.failed, next.failed, text),
+    readAt: next.readAt,
+    error: next.error,
+  });
+}
+
 function keptOf(source: object): Kept {
   let k = kept.get(source);
   if (!k) {
@@ -184,12 +215,25 @@ export function usePlanner() {
       // 읽을 달력 = 설정에서 고른 것 + (켜 두었으면) 구독 중인 공휴일 달력. 공휴일 달력의 ID는 main이 달력 목록에서 찾는다 —
       // 전에는 여기서 목록을 먼저 받고 나서야 일정을 불렀다(목록을 기다리는 만큼 늦었다). 요청은 main의 "켤 때 미리 읽기"와
       // 같은 함수로 만든다: 미리 읽어 둔 것을 그대로 받는다.
-      const r = await api.calendarEvents({ ...calendarRequest(settings, todayIso(), status.canList), force });
+      const req = calendarRequest(settings, todayIso(), status.canList);
+      let landed = false;
+      const fresh = api.calendarEvents({ ...req, force }).finally(() => {
+        landed = true;
+      });
+      fresh.catch(() => undefined); // 아래에서 일찍 돌아가도 처리 안 된 거절로 남지 않게
+      // 앱을 막 켰다 — 지난번에 읽어 둔 일정을 먼저 보인다. 새로 읽은 것이 이미 왔으면 건너뛴다
+      if (!force && keep.calAt === 0 && typeof api.calendarLast === 'function') {
+        const last = await api.calendarLast(req).catch(() => null);
+        if (!alive.current) return null;
+        if (last && !landed) setCal({ status, calendars: last.calendars ?? settings.calendars, raw: last.events, baseline: last.baseline, readAt: last.readAt, error: null });
+      }
+      const r = await fresh;
       if (!alive.current) return null;
       // main이 기억해 둔 것을 돌려줬으면 readAt은 그때의 시각이다 — 그 시각에서 5분이 지나면 다시 읽을 때다
       keep.calAt = r.ok ? r.readAt : Date.now();
       if (r.ok) {
-        setCal({ status, calendars: r.calendars ?? settings.calendars, raw: r.events, baseline: r.baseline, readAt: r.readAt, error: null });
+        // 화면의 것(방금 먼저 보인 지난번 것 · 5분 전에 읽은 것)과 견줘 바뀐 일정만 바꾼다
+        setCal((prev) => mergeCalendar(prev, { status, calendars: r.calendars ?? settings.calendars, raw: r.events, baseline: r.baseline, readAt: r.readAt, error: null }));
         return { raw: r.events, baseline: r.baseline };
       }
       setCal((prev) => ({
@@ -245,10 +289,21 @@ export function usePlanner() {
           setNotion({ status, pages: [], failed: [], readAt: null, error: null });
           return;
         }
-        const r = await api.notionRecent({ ...req, force });
+        let landed = false;
+        const fresh = api.notionRecent({ ...req, force }).finally(() => {
+          landed = true;
+        });
+        fresh.catch(() => undefined);
+        // 앱을 막 켰다 — 지난번에 읽어 둔 페이지를 먼저 보인다
+        if (!force && keep.notionAt === 0 && typeof api.notionLast === 'function') {
+          const last = await api.notionLast(req).catch(() => null);
+          if (!alive.current) return;
+          if (last && !landed) setNotion({ status, pages: last.pages, failed: last.failed, readAt: last.readAt, error: null });
+        }
+        const r = await fresh;
         if (!alive.current) return;
         keep.notionAt = r.ok ? r.readAt : Date.now();
-        if (r.ok) setNotion({ status, pages: r.pages, failed: r.failed, readAt: r.readAt, error: null });
+        if (r.ok) setNotion((prev) => mergeNotion(prev, { status, pages: r.pages, failed: r.failed, readAt: r.readAt, error: null }));
         else setNotion((prev) => ({ status, pages: prev.pages, failed: [], readAt: prev.readAt, error: r.message }));
       } catch (err) {
         keep.notionAt = Date.now();

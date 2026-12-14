@@ -5,8 +5,6 @@
  * - 말풍선은 요소의 title을 읽는다 — 떠 있는 동안에만 title을 떼고(OS 말풍선이 겹치지 않게) 떠나면 되돌린다.
  * - 움직일 수 없는 곳(테스트 환경)에서는 접힘이 기다리지 않고 바로 끝난다.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { History } from 'lucide-react';
@@ -14,6 +12,8 @@ import { AppSidebar } from '../src/components/AppSidebar';
 import { parseTip, TipLayer } from '../src/components/TipLayer';
 import { IconBar } from '../src/components/ToolbarButton';
 import { foldAway, markMoving } from '../src/lib/motion';
+import { declsOf, readCss, rulesInside, rulesWhere } from './css-rules';
+import * as motion from '../src/lib/motion';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -61,12 +61,12 @@ describe('아이콘 띠 — ⋯ 메뉴 대신 늘 보이는 단추', () => {
   });
 
   it('켜진 단추·말풍선은 강조색으로 채우지 않는다 — 채움은 결과를 내는 단추에만', () => {
-    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-    const on = css.split('\n').find((l) => l.startsWith(".tb-ib[aria-pressed='true']")) ?? '';
-    expect(on).toContain('border-color: var(--rule-strong);');
-    expect(on).not.toContain('--accent');
+    const css = readCss('src/styles/tokens.css');
+    const on = declsOf(css, ".tb-ib[aria-pressed='true']");
+    expect(on['border-color']).toBe('var(--rule-strong)');
+    expect(Object.values(on).join(' ')).not.toContain('--accent');
     // 움직임 줄이기를 켜면 새로 넣은 전환도 모두 멈춘다
-    const reduced = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+    const reduced = rulesInside(css, '@media (prefers-reduced-motion: reduce)').map((r) => r.selector);
     for (const cls of ['.tb-it', '.tb-ib', '.tb-btn', '.tb-unfold', '.tb-tip']) expect(reduced).toContain(cls);
   });
 });
@@ -126,6 +126,36 @@ describe('말풍선 — title을 읽어 바로 띄운다', () => {
     fireEvent.pointerOver(blank);
     expect(screen.queryByRole('tooltip')).toBeNull();
     expect(a.title).toBe('바뀐 기록 — 되돌릴 수 있습니다 (Ctrl+H)');
+  });
+
+  it('뜨는 쪽은 가장 가까운 표시(data-tip-side)를 따른다 — 오른쪽 표시 안에 아래 표시가 있으면 아래로', () => {
+    vi.useFakeTimers();
+    render(
+      <>
+        <div data-tip-side="right">
+          <button type="button" title="옆으로 뜨는 단추">
+            r
+          </button>
+          <span data-tip-side="below">
+            <button type="button" title="아래로 뜨는 단추">
+              d
+            </button>
+          </span>
+        </div>
+        <button type="button" title="표시 없는 단추">
+          n
+        </button>
+        <TipLayer />
+      </>,
+    );
+    const sideOf = (label: string) => {
+      fireEvent.pointerOver(screen.getByText(label));
+      tick(200);
+      return screen.getByRole('tooltip').getAttribute('data-side');
+    };
+    expect(sideOf('r')).toBe('right');
+    expect(sideOf('d')).toBe('below');
+    expect(sideOf('n')).toBe('below');
   });
 
   it('옆 단추로 옮기면 기다리지 않고 바로 갈린다', () => {
@@ -201,10 +231,9 @@ describe('사이드바를 손으로 접고 펼 때의 표지', () => {
   });
 
   it('폭은 이 표지가 있을 때만 천천히 바뀐다 — 창 크기를 따라 저절로 바뀔 때는 바로 놓인다', () => {
-    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-    const moving = css.split('\n').filter((l) => /transition[^;]*\bwidth\b/.test(l) && l.includes('.tb-side'));
+    const moving = readCss('src/styles/tokens.css').filter((r) => /\bwidth\b/.test(r.decls.transition ?? '') && r.selector.includes('.tb-side'));
     expect(moving.length).toBeGreaterThan(0);
-    for (const l of moving) expect(l).toContain('.tb-frame[data-anim]');
+    for (const r of moving) expect(r.selector).toContain('.tb-frame[data-anim]');
   });
 });
 
@@ -221,7 +250,6 @@ describe('사이드바 — 켜진 줄', () => {
     expect(side.getAttribute('data-tip-side')).toBe('right');
     // 로고만은 아래로 — 오른쪽에 뜨면 바로 옆의 접기 단추와 화면 이름을 가린다. 말풍선은 가장 가까운 표시를 따른다
     expect(side.querySelector('.tb-side-top')?.getAttribute('data-tip-side')).toBe('below');
-    expect(readFileSync(path.join(process.cwd(), 'src/components/TipLayer.tsx'), 'utf8')).toContain("el.closest('[data-tip-side]')?.getAttribute('data-tip-side') === 'right'");
     const on = () => [...side.querySelectorAll(".tb-screens .tb-it[aria-current='page']")].map((b) => b.textContent);
     expect(side.querySelector('.tb-cell')).toBeNull();
     expect(on()).toEqual(['주간보고서']);
@@ -229,11 +257,10 @@ describe('사이드바 — 켜진 줄', () => {
     expect(on()).toEqual(['이메일']);
     expect(side.querySelector('.tb-cell')).toBeNull();
     // 줄 자신의 표시(흰 칸 + 테)를 쓴다 — 칸에 자리를 내주려고 그 표시를 지우던 규칙도, 칸을 옮기던 코드도 없다
-    const css = readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-    expect(css).not.toContain('.tb-cell');
-    expect(css).not.toMatch(/\.tb-screens \.tb-it\[aria-current='page'\]/);
-    expect(css).toMatch(/\.tb-it\[aria-current='page'\] \{[^}]*border-color: var\(--rule-strong\)[^}]*background: var\(--bg\)/);
-    expect(readFileSync(path.join(process.cwd(), 'src/components/AppSidebar.tsx'), 'utf8')).not.toMatch(/glideY|tb-cell|useLayoutEffect/);
-    expect(readFileSync(path.join(process.cwd(), 'src/lib/motion.ts'), 'utf8')).not.toContain('glideY');
+    const css = readCss('src/styles/tokens.css');
+    expect(rulesWhere(css, (sel) => sel.includes('.tb-cell'))).toEqual([]);
+    expect(rulesWhere(css, (sel) => /\.tb-screens \.tb-it\[aria-current='page'\]/.test(sel))).toEqual([]);
+    expect(declsOf(css, ".tb-it[aria-current='page']")).toMatchObject({ 'border-color': 'var(--rule-strong)', background: 'var(--bg)' });
+    expect(Object.keys(motion)).not.toContain('glideY');
   });
 });

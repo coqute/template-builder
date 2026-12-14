@@ -23,6 +23,7 @@ import type {
   CalendarDeleteResult,
   CalendarEventsRequest,
   CalendarEventsResult,
+  CalendarLastResult,
   CalendarListResult,
   CalendarStatus,
   CalendarWriteResult,
@@ -32,6 +33,7 @@ import type {
   PlannerResult,
   PlannerLogResult,
   PlannerStatResult,
+  NotionLastResult,
   NotionRecentRequest,
   NotionRecentResult,
   NotionSourcesResult,
@@ -155,6 +157,8 @@ const api = {
   calendarStatus: () => ipcRenderer.invoke('calendar:status') as Promise<CalendarStatus>,
   calendarList: (req?: { force?: boolean }) => ipcRenderer.invoke('calendar:list', req) as Promise<CalendarListResult>,
   calendarEvents: (req: CalendarEventsRequest) => ipcRenderer.invoke('calendar:events', req) as Promise<CalendarEventsResult>,
+  /** 지난번에 읽어 둔 일정 — 앱을 막 켰을 때 새로 읽는 동안 먼저 보인다 */
+  calendarLast: (req: CalendarEventsRequest) => ipcRenderer.invoke('calendar:last', req) as Promise<CalendarLastResult>,
   // [확인] — 바뀐 일정을 견주는 기준을 마지막으로 읽은 일정으로 바꾼다
   calendarAck: () => ipcRenderer.invoke('calendar:ack') as Promise<{ ok: boolean }>,
   calendarInsert: (input: EventInput) => ipcRenderer.invoke('calendar:insert', input) as Promise<CalendarWriteResult>,
@@ -168,6 +172,7 @@ const api = {
   notionSources: () => ipcRenderer.invoke('notion:sources') as Promise<NotionSourcesResult>,
   notionResolve: (input: string) => ipcRenderer.invoke('notion:resolve', input) as Promise<NotionSourcesResult>,
   notionRecent: (req: NotionRecentRequest) => ipcRenderer.invoke('notion:recent', req) as Promise<NotionRecentResult>,
+  notionLast: (req: NotionRecentRequest) => ipcRenderer.invoke('notion:last', req) as Promise<NotionLastResult>,
   // 메일 읽기 — 제목만 조회한 뒤 고른 스레드만 읽는다 (읽기만, 내용은 저장하지 않는다)
   mailStatus: () => ipcRenderer.invoke('mail:status') as Promise<MailStatus>,
   mailSearch: (req: MailSearchRequest) => ipcRenderer.invoke('mail:search', req) as Promise<MailSearchResult>,

@@ -6,7 +6,7 @@
  * Electron·자격증명·토큰·Notion 호출은 가짜로 대신하고, Google 달력은 가짜 fetch가 답한다. 값은 모두 합성이다.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { applyToStore } from '../electron/planner-store';
@@ -14,7 +14,10 @@ import { DOC_TYPE_KEY, START_KEY, startsAtHome } from '../src/lib/startMode';
 import { todayIso } from '../src/planner/dates';
 import { DEFAULT_SETTINGS } from '../src/planner/ops';
 import { calendarRequest, notionRequest } from '../src/planner/remote';
-import type { CalendarEventsResult, NotionRecentResult, PlannerSettings } from '../src/planner/types';
+import type { CalendarEventsResult, CalendarLastResult, NotionLastResult, NotionRecentResult, PlannerSettings } from '../src/planner/types';
+import { allowSlowDisk, removeDir } from './disk';
+
+allowSlowDisk();
 
 type Handler = (evt: unknown, ...args: unknown[]) => unknown;
 
@@ -149,7 +152,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllGlobals();
   delete process.env.TB_PLANNER_DIR;
-  await rm(tmp, { recursive: true, force: true });
+  await removeDir(tmp);
 });
 
 describe('화면과 main이 만드는 요청은 같다 (remote.ts · startMode.ts)', () => {
@@ -287,6 +290,90 @@ describe('planner:warm — 켤 때 미리 읽기', () => {
     expect(await call('notion:recent', notionRequest(SETTINGS, todayIso()))).toMatchObject({ ok: false, code: 'no-key' });
     expect(g.calls).toHaveLength(0);
     expect(readRecent).not.toHaveBeenCalled();
+  });
+});
+
+describe('calendar:last · notion:last — 다시 켰을 때 지난번에 읽어 둔 것 (v0.34.4)', () => {
+  const NOTION_REQ = notionRequest(SETTINGS, todayIso());
+  const PAGE = { id: 'p1', sourceId: 'ds-support', title: '합성 지원 기록', createdAt: '2026-12-01T01:00:00.000Z', editedAt: '2026-12-01T02:00:00.000Z', url: 'https://www.notion.so/p1' };
+  const notionCache = () => readFile(path.join(mocks.userData, 'notion-cache.json'), 'utf8');
+
+  it('달력 — 읽은 적이 없으면 없다. 읽고 나서 다시 켜면 부르지 않고 그 일정을 준다', async () => {
+    const g = google();
+    await boot();
+    expect(await call('calendar:last', REQ)).toBeNull();
+    const read = await call<CalendarEventsResult>('calendar:events', REQ);
+    if (!read.ok) throw new Error('읽지 못했다');
+
+    await boot(); // 다시 켰다 — 기억은 비고 파일은 남았다
+    const before = g.calls.length;
+    const last = await call<CalendarLastResult>('calendar:last', REQ);
+    expect(last).toMatchObject({ events: read.events, calendars: ALL, readAt: read.readAt });
+    expect(g.calls.length).toBe(before); // 부르지 않았다
+  });
+
+  it('달력 — 다른 조건(다른 달력·다른 기간)으로 읽어 둔 것은 주지 않는다', async () => {
+    google();
+    await boot();
+    await call('calendar:events', REQ);
+    await boot();
+    expect(await call('calendar:last', { ...REQ, calendars: ['primary'] })).toBeNull();
+    expect(await call('calendar:last', { ...REQ, to: '2099-01-01' })).toBeNull();
+    expect(await call('calendar:last', { ...REQ, holidays: false })).toBeNull();
+    expect(await call('calendar:last', REQ)).not.toBeNull();
+  });
+
+  it('달력 — 일정을 쓴 뒤에 다시 읽지 못하고 껐으면, 바뀌기 전의 일정을 먼저 보이지 않는다', async () => {
+    google();
+    await boot();
+    await call('calendar:events', REQ);
+    expect(await call('calendar:insert', { summary: '새 일정', allDay: true, start: '2026-12-26', end: '2026-12-26' })).toMatchObject({ ok: true });
+    await vi.waitFor(async () => expect(JSON.parse(await readFile(path.join(mocks.userData, 'calendar-cache.json'), 'utf8')).key).toBe(''));
+    await boot();
+    expect(await call('calendar:last', REQ)).toBeNull();
+    // 다시 읽으면 그때부터는 준다
+    await call('calendar:events', REQ);
+    await boot();
+    expect(await call('calendar:last', REQ)).not.toBeNull();
+  });
+
+  it('달력 — 연결을 끊었으면(읽을 권한이 없으면) 남아 있는 파일을 주지 않는다', async () => {
+    google();
+    await boot();
+    await call('calendar:events', REQ);
+    mocks.scope = 'https://www.googleapis.com/auth/gmail.modify';
+    await boot();
+    expect(await call('calendar:last', REQ)).toBeNull();
+  });
+
+  it('Notion — 읽은 것을 파일에 남기고, 다시 켜면 부르지 않고 그것을 준다. 다른 조건이면 주지 않는다', async () => {
+    const readRecent = vi.fn(async () => ({ ok: true, pages: [PAGE], failed: ['ds-meeting'] }));
+    mocks.readRecent = readRecent;
+    await boot();
+    expect(await call('notion:last', NOTION_REQ)).toBeNull();
+    const read = await call<NotionRecentResult>('notion:recent', NOTION_REQ);
+    if (!read.ok) throw new Error('읽지 못했다');
+    await vi.waitFor(async () => expect(JSON.parse(await notionCache()).readAt).toBe(read.readAt));
+
+    await boot();
+    expect(await call<NotionLastResult>('notion:last', NOTION_REQ)).toEqual({ pages: [PAGE], failed: ['ds-meeting'], readAt: read.readAt });
+    expect(await call('notion:last', { ...NOTION_REQ, sources: ['ds-support'] })).toBeNull();
+    expect(readRecent).toHaveBeenCalledTimes(1);
+  });
+
+  it('Notion — 키를 지우거나 바꾸면 남겨 둔 목록도 지운다. 키가 없으면 주지 않는다', async () => {
+    mocks.readRecent = async () => ({ ok: true, pages: [PAGE], failed: [] });
+    await boot();
+    await call('notion:recent', NOTION_REQ);
+    await vi.waitFor(async () => expect(JSON.parse(await notionCache()).pages).toHaveLength(1));
+    mocks.notionKey = null;
+    expect(await call('notion:last', NOTION_REQ)).toBeNull(); // 파일은 있어도 키가 없다
+    mocks.notionKey = 'ntn_fake';
+    expect(await call('notion:last', NOTION_REQ)).not.toBeNull();
+
+    await call('notion:key-clear');
+    expect(await call('notion:last', NOTION_REQ)).toBeNull();
+    await expect(notionCache()).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 

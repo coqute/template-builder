@@ -2,8 +2,6 @@
  * 홈 화면 — 요약 줄·2주 띠·할 일 입력·끝냄과 되돌리기·후보·빈 상태·달력 미연결·시작 화면.
  * main 대신 메모리 통로로 같은 계약을 흉내 낸다. 값은 모두 합성이다.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { Toaster } from 'sonner';
@@ -14,8 +12,10 @@ import { DOC_TYPE_MODULES } from '../src/doctypes';
 import { saveStartMode, useDocType } from '../src/hooks/useDocType';
 import { buildTaskDraft } from '../src/planner/components/TaskDialog';
 import { addDays, mondayOf, todayIso } from '../src/planner/dates';
+import { usePlanner } from '../src/planner/usePlanner';
 import { applyOp, emptyState, newTaskId, PlannerError } from '../src/planner/ops';
 import type { CalendarStatus, NotionPage, NotionSource, PlannerLogEntry, PlannerOp, PlannerState, RawEvent, TaskDraft } from '../src/planner/types';
+import { declsOf, readCss, rulesWhere } from './css-rules';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -129,6 +129,13 @@ function renderHome(api: unknown, intent: DocIntent | null = null, toolbarSlot: 
 }
 
 const tasksBox = () => screen.getByTestId('home-tasks');
+/** 토스트에 달린 동작 단추(되돌리기 등) — 적힌 글자가 아니라 토스트 안의 단추 자리로 찾는다 */
+const toastAction = () =>
+  waitFor(() => {
+    const b = document.querySelector<HTMLButtonElement>('[data-sonner-toast] button[data-action]');
+    if (!b) throw new Error('토스트에 동작 단추가 없다');
+    return b;
+  });
 
 describe('홈 화면', () => {
   beforeEach(() => store.clear());
@@ -151,14 +158,14 @@ describe('홈 화면', () => {
     expect(within(box).getByText('고객 회신')).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('home-next').textContent).toContain('MX 주간 미팅'));
     expect(screen.getByTestId('home-next').textContent).toContain('14:00');
-    expect(screen.getByRole('group', { name: '요약' }).textContent).toBe('1기한 지남1오늘 할 일0이번 주 할 일' + (tomorrow <= addDays(mondayOf(TODAY), 6) ? '1' : '0') + '이번 주 일정1기다리는 중');
+    expect(screen.getByTestId('home-tiles').textContent).toBe('1기한 지남1오늘 할 일0이번 주 할 일' + (tomorrow <= addDays(mondayOf(TODAY), 6) ? '1' : '0') + '이번 주 일정1기다리는 중');
     expect(screen.getByTestId('home-status').textContent).toContain('할 일 3 · 기다림 1');
   });
 
   it('입력칸에 적고 Enter — 끝의 M/D는 기한이 되고, 체크하면 끝남·되돌리기', async () => {
     const { api, state } = fakeApi();
     renderHome(api);
-    const input = await screen.findByLabelText('할 일 추가');
+    const input = await screen.findByTestId('task-quick-add');
     const d = new Date();
     d.setDate(d.getDate() + 2);
     fireEvent.change(input, { target: { value: `백업 절차 확인 ${d.getMonth() + 1}/${d.getDate()}` } });
@@ -170,7 +177,9 @@ describe('홈 화면', () => {
     fireEvent.click(screen.getByRole('button', { name: /백업 절차 확인 — 끝냄으로/ }));
     await waitFor(() => expect(state().tasks[0].doneAt).not.toBeNull());
     await waitFor(() => expect(screen.queryByTestId('home-tasks')).toBeNull()); // 열린 일이 없어 빈 상태로
-    fireEvent.click(await screen.findByRole('button', { name: '되돌리기' }));
+    const undoBtn = await toastAction();
+    expect(undoBtn.textContent).toBe('되돌리기');
+    fireEvent.click(undoBtn);
     await waitFor(() => expect(state().tasks[0].doneAt).toBeNull());
     await within(await screen.findByTestId('home-tasks')).findByText('백업 절차 확인');
   });
@@ -179,12 +188,18 @@ describe('홈 화면', () => {
     const { api, state } = fakeApi();
     const slot = document.body.appendChild(document.createElement('div'));
     renderHome(api, null, slot);
-    await screen.findByLabelText('할 일 추가', { selector: 'input' });
-    expect(screen.queryByRole('dialog', { name: '할 일 추가' })).toBeNull();
-    fireEvent.click(within(slot).getByRole('button', { name: /할 일 추가/ }));
+    const quick = await screen.findByTestId('task-quick-add');
+    expect(screen.queryByTestId('task-dialog')).toBeNull();
+    fireEvent.click(within(slot).getByTestId('task-add'));
 
-    const dlg = screen.getByRole('dialog', { name: '할 일 추가' });
-    const title = within(dlg).getByLabelText('제목') as HTMLInputElement;
+    const dlg = screen.getByTestId('task-dialog');
+    const title = within(dlg).getByTestId('task-title') as HTMLInputElement;
+    // 읽히는 이름은 여기서만 본다 — 다른 테스트는 표식으로 찾는다
+    expect(quick.getAttribute('aria-label')).toBe('할 일 추가');
+    expect(within(slot).getByRole('button', { name: /^할 일 추가/ })).toBe(within(slot).getByTestId('task-add'));
+    expect(screen.getByRole('dialog', { name: '할 일 추가' })).toBe(dlg);
+    expect(within(dlg).getByLabelText('제목')).toBe(title);
+    expect(within(dlg).getByTestId('task-waiting').textContent).toBe('기다리는 중');
     expect(title.value).toBe('');
     fireEvent.change(title, { target: { value: '수집 서버  패치 일정 회신' } });
     fireEvent.change(within(dlg).getByLabelText(/^기한/), { target: { value: addDays(TODAY, 3) } });
@@ -193,13 +208,13 @@ describe('홈 화면', () => {
     fireEvent.change(within(dlg).getByLabelText(/^메모/), { target: { value: '패치 파일은 받아 둠' } });
     // 기다리는 대상 칸은 '기다리는 중'을 골랐을 때만 나온다
     expect(within(dlg).queryByLabelText(/^기다리는 대상/)).toBeNull();
-    fireEvent.click(within(dlg).getByRole('button', { name: '기다리는 중' }));
+    fireEvent.click(within(dlg).getByTestId('task-waiting'));
     fireEvent.change(within(dlg).getByLabelText(/^기다리는 대상/), { target: { value: '고객 회신' } });
     fireEvent.click(within(dlg).getByRole('button', { name: '추가' }));
 
     await waitFor(() => expect(state().tasks).toHaveLength(1));
     expect(state().tasks[0]).toMatchObject({ title: '수집 서버 패치 일정 회신', due: addDays(TODAY, 3), client: 'AB Z+', who: '홍길동', note: '패치 파일은 받아 둠', state: 'waiting', waitingOn: '고객 회신', origin: { kind: 'manual' } });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '할 일 추가' })).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('task-dialog')).toBeNull());
     await within(await screen.findByTestId('home-tasks')).findByText('수집 서버 패치 일정 회신');
     // 더한 줄을 찾기 쉽게 잠깐 테두리를 두른다
     await waitFor(() => expect(document.querySelector(`[data-task="${state().tasks[0].id}"]`)?.className).toContain('is-flash'));
@@ -210,15 +225,15 @@ describe('홈 화면', () => {
     const { api, state } = fakeApi();
     const slot = document.body.appendChild(document.createElement('div'));
     renderHome(api, null, slot);
-    const input = (await screen.findByLabelText('할 일 추가', { selector: 'input' })) as HTMLInputElement;
+    const input = (await screen.findByTestId('task-quick-add')) as HTMLInputElement;
     const d = new Date();
     d.setDate(d.getDate() + 2);
     const typed = `점검 결과 보고 ${d.getMonth() + 1}/${d.getDate()}`;
     fireEvent.change(input, { target: { value: typed } });
-    fireEvent.click(within(slot).getByRole('button', { name: /할 일 추가/ }));
+    fireEvent.click(within(slot).getByTestId('task-add'));
 
-    const dlg = screen.getByRole('dialog', { name: '할 일 추가' });
-    const title = within(dlg).getByLabelText('제목') as HTMLInputElement;
+    const dlg = screen.getByTestId('task-dialog');
+    const title = within(dlg).getByTestId('task-title') as HTMLInputElement;
     expect(title.value).toBe('점검 결과 보고');
     expect((within(dlg).getByLabelText(/^기한/) as HTMLInputElement).value).toBe(addDays(TODAY, 2));
     // 제목을 지우면 넣지 않고 알린다
@@ -228,12 +243,12 @@ describe('홈 화면', () => {
     expect(state().tasks).toHaveLength(0);
     // 취소하면 닫히고, 입력칸에 적어 둔 글은 그대로다
     fireEvent.click(within(dlg).getByRole('button', { name: '취소' }));
-    expect(screen.queryByRole('dialog', { name: '할 일 추가' })).toBeNull();
+    expect(screen.queryByTestId('task-dialog')).toBeNull();
     expect(input.value).toBe(typed);
     // 다시 열어 Enter로 넣으면 입력칸이 비워진다.
     // Enter의 기본 동작은 막는다(false = 막음) — 창이 닫히며 초점이 돌아간 [할 일 추가] 단추를 같은 Enter가 다시 누르지 않게
-    fireEvent.click(within(slot).getByRole('button', { name: /할 일 추가/ }));
-    const again = within(screen.getByRole('dialog', { name: '할 일 추가' })).getByLabelText('제목');
+    fireEvent.click(within(slot).getByTestId('task-add'));
+    const again = within(screen.getByTestId('task-dialog')).getByTestId('task-title');
     // 한글을 조합하는 중의 Enter는 글자를 확정하는 키다 — 넣지 않는다
     expect(fireEvent.keyDown(again, { key: 'Enter', isComposing: true })).toBe(true);
     expect(state().tasks).toHaveLength(0);
@@ -257,7 +272,7 @@ describe('홈 화면', () => {
     renderHome(api);
     fireEvent.click(await screen.findByRole('button', { name: '방화벽 정책 신청' }));
     const editor = screen.getByRole('group', { name: '방화벽 정책 신청 고치기' });
-    fireEvent.click(within(editor).getByRole('button', { name: '기다리는 중' }));
+    fireEvent.click(within(editor).getByTestId('task-edit-waiting'));
     await waitFor(() => expect(state().tasks[0].state).toBe('waiting'));
     await waitFor(() => expect(tasksBox().querySelector('[data-bucket="waiting"]')).not.toBeNull());
     expect(state().tasks[0].waitingSince).toBe(TODAY);
@@ -273,10 +288,12 @@ describe('홈 화면', () => {
     expect(check.className).toContain('is-wait');
     expect(check.getAttribute('aria-pressed')).toBe('false');
     expect((check as HTMLButtonElement).disabled).toBe(false);
-    // 모양도 다른 할 일의 체크 칸과 같다 — 점선 테두리는 누를 수 없는 표지처럼 읽혔다 (v0.34.2)
-    const css = readFileSync(path.join(process.cwd(), 'src/styles/planner.css'), 'utf8');
-    expect(css).not.toMatch(/\.hm-chk\.is-wait\s*\{/);
-    expect(/\.hm-chk[^{}]*\{[^}]*dashed/.test(css)).toBe(false);
+    // 모양도 다른 할 일의 체크 칸과 같다 — 기다리는 줄만 따로 그리는 규칙이 없고 테두리는 실선이다
+    // (v0.34.2: 점선 테두리는 누를 수 없는 표지처럼 읽혔다)
+    const chk = rulesWhere(readCss('src/styles/planner.css'), (sel) => sel.includes('.hm-chk'));
+    expect(declsOf(chk, '.hm-chk').border).toMatch(/\bsolid\b/);
+    expect(chk.filter((r) => r.selector.includes('is-wait'))).toEqual([]);
+    for (const r of chk) expect(Object.values(r.decls).join(' '), r.selector).not.toMatch(/dashed|dotted/);
 
     fireEvent.click(check);
     await waitFor(() => expect(state().tasks[0].doneAt).not.toBeNull());
@@ -284,7 +301,7 @@ describe('홈 화면', () => {
     expect(state().tasks[0]).toMatchObject({ state: 'waiting', waitingOn: '담당C' });
     await waitFor(() => expect(waiting()).toBeNull());
 
-    fireEvent.click(await screen.findByRole('button', { name: '되돌리기' }));
+    fireEvent.click(await toastAction());
     await waitFor(() => expect(state().tasks[0].doneAt).toBeNull());
     await waitFor(() => expect(waiting()).not.toBeNull());
     expect(within(waiting()!).getByText('제조사 회신 확인')).toBeTruthy();
@@ -404,11 +421,11 @@ describe('홈 화면 — 달력 일정의 동작 (2026-11-24 점검)', () => {
     renderHome(api);
     await openRow('e1');
     expect(within(wrapOf('e1')).queryByRole('button', { name: /달력에서 열기/ })).toBeNull();
-    expect(within(wrapOf('e1')).getByRole('button', { name: '고치기·옮기기' })).toBeTruthy();
+    expect(within(wrapOf('e1')).getByTestId('event-edit').textContent).toBe('고치기·옮기기');
     fireEvent.click(rowOf('e1')); // 접는다
     await openRow('e2');
     expect(within(wrapOf('e2')).getByRole('button', { name: /달력에서 열기/ })).toBeTruthy();
-    expect(within(wrapOf('e2')).queryByRole('button', { name: '고치기·옮기기' })).toBeNull();
+    expect(within(wrapOf('e2')).queryByTestId('event-edit')).toBeNull();
     expect(within(wrapOf('e2')).queryByRole('button', { name: '지우기' })).toBeNull();
     expect(within(wrapOf('e2')).getByRole('button', { name: '이 일정 숨기기' })).toBeTruthy();
   });
@@ -421,9 +438,9 @@ describe('홈 화면 — 달력 일정의 동작 (2026-11-24 점검)', () => {
 
     // 장소만 고친다 — 제목이 없던 일정의 자리 글과 시각은 보내지 않는다
     await openRow('e1');
-    fireEvent.click(screen.getByRole('button', { name: '고치기·옮기기' }));
+    fireEvent.click(screen.getByTestId('event-edit'));
     let dialog = await screen.findByRole('dialog');
-    expect((within(dialog).getByLabelText('제목') as HTMLInputElement).value).toBe('(제목 없음)');
+    expect((within(dialog).getByTestId('event-title') as HTMLInputElement).value).toBe('(제목 없음)');
     fireEvent.change(within(dialog).getByLabelText('장소 (선택)'), { target: { value: '본사 3층' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '고치기' }));
     await waitFor(() => expect(api.calendarPatch).toHaveBeenCalledTimes(1));
@@ -432,7 +449,7 @@ describe('홈 화면 — 달력 일정의 동작 (2026-11-24 점검)', () => {
 
     // 시작만 한 시간 당긴다 — 끝은 다음 날 01:00 그대로
     await openRow('e1');
-    fireEvent.click(screen.getByRole('button', { name: '고치기·옮기기' }));
+    fireEvent.click(screen.getByTestId('event-edit'));
     dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('시작'), { target: { value: '21:00' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '고치기' }));
@@ -445,7 +462,7 @@ describe('홈 화면 — 달력 일정의 동작 (2026-11-24 점검)', () => {
 
     // 아무것도 고치지 않으면 달력에 쓰지 않는다
     await openRow('e1');
-    fireEvent.click(screen.getByRole('button', { name: '고치기·옮기기' }));
+    fireEvent.click(screen.getByTestId('event-edit'));
     dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '고치기' }));
     expect(await screen.findByText('바뀐 것이 없어 달력에 쓰지 않았습니다.')).toBeTruthy();
@@ -495,7 +512,7 @@ describe('홈 화면 — 달력 일정의 동작 (2026-11-24 점검)', () => {
 
     // 앱에서 장소를 고친다 — 내가 고친 것은 "바뀜"으로 띄우지 않는다
     await openRow('e1');
-    fireEvent.click(screen.getByRole('button', { name: '고치기·옮기기' }));
+    fireEvent.click(screen.getByTestId('event-edit'));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('장소 (선택)'), { target: { value: '본사 3층' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '고치기' }));
@@ -639,6 +656,148 @@ describe('홈 화면 — 떠났다 돌아올 때 (기억해 둔 것 · 읽는 �
     expect(statusText()).toContain('Google 달력 연결됨');
     expect(row('e1')).not.toBeNull();
     expect(within(tasksBox()).getByText('오늘 할 일')).toBeTruthy();
+  });
+
+  /** 붙잡아 둔 응답 — open()할 때까지 기다린다 */
+  function held<T>(value: T) {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (open = r));
+    return { open: () => open(), wait: async () => (await gate, value) };
+  }
+  const calReadAt = () => screen.getByTestId('home-calendar-status').dataset.readAt;
+  const OLD = Date.now() - 40 * 60 * 1000;
+
+  it('앱을 막 켰을 때는 지난번에 읽어 둔 일정·Notion을 먼저 보이고, 새로 읽은 것이 오면 바꾼다', async () => {
+    const source: NotionSource = { id: 'ds-meet', name: '회의', url: 'https://www.notion.so/ds-meet' };
+    const { api } = fakeApi({ notion: { sources: [source], meetings: 'ds-meet', pages: [] } });
+    const NOW = Date.now();
+    const freshCal = held({ ok: true as const, events: [event('e2', '분기 점검 회의', addDays(TODAY, 1), '10:00', '11:00')], readAt: NOW, fromCache: false, baseline: null });
+    const freshNotion = held({ ok: true as const, pages: [], readAt: NOW, fromCache: false, failed: [] as string[] });
+    api.calendarEvents.mockImplementation(() => freshCal.wait());
+    api.notionRecent.mockImplementation(() => freshNotion.wait());
+    const calendarLast = vi.fn(async (_req: unknown) => ({ events: [event('e1', 'MX 주간 미팅', addDays(TODAY, 1), '14:00', '15:00')], calendars: ['primary'], readAt: OLD, baseline: null }));
+    const notionLast = vi.fn(async (_req: unknown) => ({ pages: [], failed: [] as string[], readAt: OLD }));
+    Object.assign(api, { calendarLast, notionLast });
+
+    renderHome(api);
+    // 새로 읽기가 끝나지 않았는데도 지난번 것이 보인다 — 읽은 시각도 그때의 것
+    await waitFor(() => expect(row('e1')).not.toBeNull());
+    expect(calReadAt()).toBe(String(OLD));
+    await waitFor(() => expect(screen.getByTestId('home-notion-status').dataset.readAt).toBe(String(OLD)));
+    // 지난번 것은 새로 읽는 것과 같은 조건으로 묻는다(다른 날·다른 달력의 것이 보이지 않게)
+    const { force: _f, ...askedCal } = (api.calendarEvents.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(calendarLast.mock.calls[0]?.[0]).toEqual(askedCal);
+    const { force: _g, ...askedNotion } = api.notionRecent.mock.calls[0]![0] as Record<string, unknown>;
+    expect(notionLast.mock.calls[0]?.[0]).toEqual(askedNotion);
+
+    freshCal.open();
+    freshNotion.open();
+    await waitFor(() => expect(row('e2')).not.toBeNull());
+    expect(row('e1')).toBeNull();
+    expect(calReadAt()).toBe(String(NOW));
+    await waitFor(() => expect(screen.getByTestId('home-notion-status').dataset.readAt).toBe(String(NOW)));
+
+    // 다른 탭에 갔다 돌아올 때는 묻지 않는다 — 창이 기억해 둔 것이 더 새것이다
+    cleanup();
+    renderHome(api);
+    await waitFor(() => expect(api.calendarEvents.mock.calls.length).toBeGreaterThan(1));
+    expect(row('e2')).not.toBeNull();
+    expect(calendarLast).toHaveBeenCalledTimes(1);
+    expect(notionLast).toHaveBeenCalledTimes(1);
+  });
+
+  it('새로 읽은 것이 먼저 왔으면 지난번 것으로 되돌리지 않는다', async () => {
+    const NOW = Date.now();
+    const { api } = fakeApi();
+    api.calendarEvents.mockImplementation(async () => ({ ok: true as const, events: [event('e2', '분기 점검 회의', addDays(TODAY, 1), '10:00', '11:00')], readAt: NOW, fromCache: false, baseline: null }));
+    const late = held({ events: [event('e1', 'MX 주간 미팅', addDays(TODAY, 1), '14:00', '15:00')], calendars: ['primary'], readAt: OLD, baseline: null });
+    const calendarLast = vi.fn((_req: unknown) => late.wait());
+    Object.assign(api, { calendarLast });
+    renderHome(api);
+    await waitFor(() => expect(calendarLast).toHaveBeenCalled());
+    late.open();
+    await waitFor(() => expect(row('e2')).not.toBeNull());
+    expect(row('e1')).toBeNull();
+    expect(calReadAt()).toBe(String(NOW));
+  });
+
+  it('지난번에 읽어 둔 것이 없거나 통로가 답하지 못해도 새로 읽은 것은 보인다', async () => {
+    const { api } = fakeApi({ events: [event('e2', '분기 점검 회의', addDays(TODAY, 1), '10:00', '11:00')] });
+    Object.assign(api, { calendarLast: vi.fn(async () => Promise.reject(new Error('통로 없음'))), notionLast: vi.fn(async () => null) });
+    renderHome(api);
+    await waitFor(() => expect(row('e2')).not.toBeNull());
+    expect(statusText()).toContain('Google 달력 연결됨');
+  });
+
+  it('새로 읽은 달력이 화면의 것과 같으면 읽은 시각만 바뀐다 — 일정 목록을 다시 만들지 않고, 바뀐 일정만 새것이 된다', async () => {
+    const { api } = fakeApi();
+    let at = 1000;
+    let title = '분기 점검 회의';
+    // 읽을 때마다 새 객체로 온다(통로를 건너오면 늘 그렇다)
+    api.calendarEvents.mockImplementation(async () => ({
+      ok: true as const,
+      events: [event('e1', 'MX 주간 미팅', addDays(TODAY, 1), '14:00', '15:00'), event('e2', title, addDays(TODAY, 2), '10:00', '11:00')],
+      readAt: at,
+      fromCache: false,
+      baseline: null,
+    }));
+    (window as unknown as { reportApi: unknown }).reportApi = api;
+    const { result } = renderHook(() => usePlanner());
+    await waitFor(() => expect(result.current.cal.raw).toHaveLength(2));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    const first = result.current;
+
+    // 읽은 시각까지 같으면(main이 기억해 둔 것) 아무것도 바꾸지 않는다
+    await act(async () => void (await result.current.reloadCalendar()));
+    expect(result.current.cal).toBe(first.cal);
+
+    at = 2000; // 같은 내용을 새로 읽었다
+    await act(async () => void (await result.current.reloadCalendar()));
+    expect(result.current.cal.readAt).toBe(2000);
+    expect(result.current.cal.raw).toBe(first.cal.raw);
+    expect(result.current.events).toBe(first.events); // 분류한 일정 · 날짜별 목록을 다시 계산하지 않았다
+    expect(result.current.agenda).toBe(first.agenda);
+
+    title = '분기 점검 회의 (장소 변경)';
+    at = 3000;
+    await act(async () => void (await result.current.reloadCalendar()));
+    expect(result.current.cal.raw).not.toBe(first.cal.raw);
+    expect(result.current.cal.raw[0]).toBe(first.cal.raw[0]); // 그대로인 일정은 전의 객체
+    expect(result.current.cal.raw[1]).not.toBe(first.cal.raw[1]);
+    expect(result.current.cal.raw[1]?.summary).toBe(title);
+    expect(result.current.events).not.toBe(first.events);
+  });
+
+  it('새로 읽은 Notion이 화면의 것과 같으면 목록을 그대로 둔다 — 고친 페이지가 있을 때만 바뀐다', async () => {
+    const source: NotionSource = { id: 'ds-meet', name: '회의', url: 'https://www.notion.so/ds-meet' };
+    const { api } = fakeApi({ notion: { sources: [source], meetings: 'ds-meet', pages: [] } });
+    const day = `${TODAY}T01:00:00.000Z`;
+    let at = 1000;
+    let edited = day;
+    api.notionRecent.mockImplementation(async () => ({
+      ok: true as const,
+      pages: [{ id: 'p1', sourceId: 'ds-meet', title: '합성 회의록', createdAt: day, editedAt: edited, url: 'https://www.notion.so/p1' }],
+      readAt: at,
+      fromCache: false,
+      failed: [] as string[],
+    }));
+    (window as unknown as { reportApi: unknown }).reportApi = api;
+    const { result } = renderHook(() => usePlanner());
+    await waitFor(() => expect(result.current.notion.pages).toHaveLength(1));
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    const first = result.current;
+
+    at = 2000;
+    await act(async () => void (await result.current.reloadNotion()));
+    expect(result.current.notion.readAt).toBe(2000);
+    expect(result.current.notion.pages).toBe(first.notion.pages);
+    expect(result.current.notionDays).toBe(first.notionDays);
+
+    edited = `${TODAY}T02:30:00.000Z`;
+    at = 3000;
+    await act(async () => void (await result.current.reloadNotion()));
+    expect(result.current.notion.pages).not.toBe(first.notion.pages);
+    expect(result.current.notion.pages[0]?.editedAt).toBe(edited);
   });
 
   it('돌아오면 저장소는 다시 읽어 그 사이 바뀐 것을 받고, 달력은 통로에 다시 묻는다(force 없이 — main이 기억해 둔 것을 준다)', async () => {
@@ -802,7 +961,7 @@ describe('홈 화면 — 앱 밖에서 바뀐 것 (명령줄·MCP 도구)', () =
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('바뀐 기록')).toBeTruthy();
     // 같은 할 일의 기록은 가장 최근 것(기한을 고친 기록)만 되돌릴 수 있다
-    const undo = await within(dialog).findAllByRole('button', { name: '되돌리기' });
+    const undo = await within(dialog).findAllByTestId('log-undo');
     expect(undo).toHaveLength(1);
     expect(within(dialog).getAllByText('Claude')).toHaveLength(2);
     expect(dialog.textContent).toContain('고침');
@@ -1137,8 +1296,8 @@ describe('홈 화면 — 아이콘 띠 · 끝낸 일 · 메모 표시 (v0.32.0)'
     fireEvent.click(hidden);
     expect(screen.queryByRole('dialog', { name: /숨긴/ })).toBeNull();
     // 바뀐 기록은 한 번에 열린다(전에는 ⋯ → 바뀐 기록)
-    fireEvent.click(within(slot).getByRole('button', { name: '바뀐 기록' }));
-    expect(within(await screen.findByRole('dialog')).getByText('바뀐 기록')).toBeTruthy();
+    fireEvent.click(within(slot).getByTestId('planner-log-open'));
+    expect(await screen.findByTestId('planner-log')).toBeTruthy();
   });
 
   it('[끝낸 일]은 할 일 구역의 머리에 있다 — 켜면 끝낸 일과 메모 표시가 보이고, 켜 둔 것이 남는다', async () => {
@@ -1146,7 +1305,8 @@ describe('홈 화면 — 아이콘 띠 · 끝낸 일 · 메모 표시 (v0.32.0)'
     outside({ type: 'task.done', id: state().tasks[1].id, done: true });
     renderHome(api, null, slot);
     await screen.findByText('남은 일', { selector: 'button' });
-    const section = screen.getByRole('region', { name: '할 일' });
+    const section = screen.getByTestId('home-task-section');
+    expect(screen.getByTestId('home-task-section')).toBe(section);
     const toggle = within(section).getByRole('button', { name: '끝낸 일 보기' });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(toggle.textContent).toBe('끝낸 일 1');
@@ -1168,10 +1328,10 @@ describe('홈 화면 — 아이콘 띠 · 끝낸 일 · 메모 표시 (v0.32.0)'
     cleanup();
     renderHome(api, null, slot);
     await screen.findByText('남은 일', { selector: 'button' });
-    expect(within(screen.getByRole('region', { name: '할 일' })).getByRole('button', { name: '끝낸 일 보기' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(screen.getByTestId('home-task-section')).getByRole('button', { name: '끝낸 일 보기' }).getAttribute('aria-pressed')).toBe('true');
     expect(await within(tasksBox()).findByText('끝낸 일감')).toBeTruthy();
     // 다시 누르면 접히고, 그것도 남는다
-    fireEvent.click(within(screen.getByRole('region', { name: '할 일' })).getByRole('button', { name: '끝낸 일 보기' }));
+    fireEvent.click(within(screen.getByTestId('home-task-section')).getByRole('button', { name: '끝낸 일 보기' }));
     expect(within(tasksBox()).queryByText('끝낸 일감')).toBeNull();
     expect(store.get('tb:home-done')).toBe('0');
   });
@@ -1211,7 +1371,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     fireEvent.click(screen.getByRole('button', { name: /체크리스트 갱신 — 끝냄으로/ }));
     await waitFor(() => expect(state().tasks[1].doneAt).not.toBeNull());
     fireEvent.click(await screen.findByRole('button', { name: '오늘 일지에 기록' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '완료만 기록' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByTestId('tasklog-plain'));
 
     const name = `[${TODAY}] 체크리스트 갱신.txt`;
     await waitFor(() => expect(state().tasks[1].origin.kind).toBe('worklog'));
@@ -1232,8 +1392,8 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     expect(navigate).toHaveBeenCalledWith('worklog', { kind: 'worklog-open', anchor });
 
     // 바뀐 기록에 한 줄로 남고, 되돌리면 직접 입력으로 돌아간다
-    fireEvent.click(within(slot).getByRole('button', { name: '바뀐 기록' }));
-    const logBox = (await screen.findAllByRole('dialog')).find((d) => d.textContent?.includes('바뀐 기록')) as HTMLElement;
+    fireEvent.click(within(slot).getByTestId('planner-log-open'));
+    const logBox = await screen.findByTestId('planner-log');
     await waitFor(() => expect(logBox.textContent).toContain('일지에 이음'));
     const entries = (await api.plannerLog()).entries;
     expect(entries[0]).toMatchObject({ op: 'task.link', id });
@@ -1268,7 +1428,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/일지에 넣으면 그 블록이 이 할 일과 이어집니다/)).toBeTruthy();
     fireEvent.change(within(dialog).getByPlaceholderText(/제조사지원 회신 받아/), { target: { value: '점검 항목 3개 고쳐 반영함' } });
-    await act(async () => (within(dialog).getByRole('button', { name: /블록 만들기/ }) as HTMLButtonElement).click());
+    await act(async () => (within(dialog).getByTestId('ai-run') as HTMLButtonElement).click());
     const put = await within(dialog).findByRole('button', { name: '오늘 일지 끝에 넣기' });
     await act(async () => put.click());
 
@@ -1293,7 +1453,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     await waitFor(() => expect(rowOf(id)).toBeTruthy());
     fireEvent.click(within(rowOf(id)).getByText('수집 누락 원인 문의', { selector: 'button' }));
     fireEvent.click(await screen.findByRole('button', { name: '일지에 기록' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '완료만 기록' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByTestId('tasklog-plain'));
     const toastLine = await screen.findByText(/오늘 일지를 만들어 기록했습니다/);
     expect(toastLine.textContent).not.toContain('이었습니다');
     expect(state().tasks[1].origin).toEqual({ kind: 'worklog', anchor });
@@ -1321,7 +1481,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
       renderHome(api, { kind: 'home-focus', taskId: done });
       await waitFor(() => expect(went).toContain(done), { timeout: 3000 });
       expect(within(tasksBox().querySelector('[data-bucket="done"]') as HTMLElement).getByText('체크리스트 갱신')).toBeTruthy();
-      expect(within(screen.getByRole('region', { name: '할 일' })).getByRole('button', { name: '끝낸 일 보기' }).getAttribute('aria-pressed')).toBe('true');
+      expect(within(screen.getByTestId('home-task-section')).getByRole('button', { name: '끝낸 일 보기' }).getAttribute('aria-pressed')).toBe('true');
       expect(store.get('tb:home-done')).toBeUndefined();
     } finally {
       proto.scrollIntoView = orig;

@@ -67,6 +67,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    // 화면 묶음은 설치 폴더의 파일에서 바로 읽는다(내려받지 않는다) — 500 kB 기준은 웹 배포용이라 맞지 않는다.
+    // 지금 1.2 MB쯤이다. 눈에 띄게 불어나면(1.5 MB) 다시 알리게 둔다
+    chunkSizeWarningLimit: 1500,
   },
   test: {
     globals: true,

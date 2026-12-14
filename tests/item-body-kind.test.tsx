@@ -134,13 +134,14 @@ describe('턴 ↔ 목록 줄 (본문 블록 나누기·합치기)', () => {
 describe('비주얼 편집기 — 항목 추가 때 본문 모양 고르기, 만든 뒤 바꾸기', () => {
   const lastMd = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)![0] as string;
   const addVia = (name: RegExp) => {
-    act(() => screen.getAllByRole('button', { name: /항목 추가/ })[0].click());
+    act(() => screen.getAllByTestId('add-item')[0].click());
     act(() => screen.getByRole('menuitem', { name }).click());
   };
 
   it('[항목 추가] → 메뉴에서 목록·대화 이력을 고른다 (목록이 먼저, 포커스도 목록)', () => {
     render(<VisualWeeklyEditor md={MD} onMd={() => {}} />);
-    act(() => screen.getAllByRole('button', { name: /항목 추가/ })[0].click());
+    expect(screen.getAllByTestId('add-item')[0].textContent).toContain('항목 추가');
+    act(() => screen.getAllByTestId('add-item')[0].click());
     const items = screen.getAllByRole('menuitem').map((b) => b.textContent);
     expect(items[0]).toMatch(/목록/);
     expect(items[1]).toMatch(/대화 이력/);

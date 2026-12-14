@@ -119,7 +119,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
   const entryOf = (h: SearchHit) => files.find((f) => f.folder === h.folder && f.name === h.name);
 
   return (
-    <div role="group" aria-label="작업일지 목록" className="flex min-h-0 flex-1 flex-col">
+    <div role="group" aria-label="작업일지 목록" data-testid="worklog-list" className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-rule p-2">
         <label className="flex items-center gap-1.5 rounded-sharp border border-rule-input bg-bg px-2 py-1.5 focus-within:border-fg">
           <Search size={13} className="shrink-0 text-fg-muted" aria-hidden="true" />
