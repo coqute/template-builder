@@ -14,7 +14,7 @@ import { readWithFallback, safeSetItem } from './lib/storage';
 import { useNarrow, useSidebar } from './lib/sidebar';
 import { markMoving } from './lib/motion';
 import type { WorklogFileRef } from '../electron/worklog-types';
-import { applyCustomerSettings } from './worklog/customers';
+import { adoptWorklogConfig } from './worklog/useWorklog';
 import { DOC_TYPE_MODULES, getDocTypeModule } from './doctypes';
 import { DocTypeHostProvider, type DocIntent, type DocTypeHandlers, type DocTypeHostValue } from './doctypes/DocTypeHost';
 
@@ -104,13 +104,13 @@ export function App() {
     safeSetItem(STORAGE_KEY_ZOOM, zoom);
   }, [zoom]);
 
-  // 등록한 고객사 — 어느 탭에서 시작하든(주간보고·이메일) 고객사 표기 규칙에 들어가 있게 한 번 읽는다
+  // 등록한 고객사 — 어느 탭에서 시작하든(주간보고·이메일) 고객사 표기 규칙에 들어가 있게 한 번 읽는다.
+  // 이 읽기에 main의 안내(이음을 옮겼다)가 실려 올 수 있다 — 안내는 옮긴 그 읽기에 한 번만 오므로 여기서도 보인다.
+  // (전에는 이 읽기가 먼저 닿으면 안내가 버려졌다 — v0.34.5)
   useEffect(() => {
     void window.reportApi
       ?.worklogConfig?.()
-      .then((c) => {
-        if (c?.customers) applyCustomerSettings(c.customers);
-      })
+      .then((c) => adoptWorklogConfig(c))
       .catch(() => undefined);
   }, []);
 

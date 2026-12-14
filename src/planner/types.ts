@@ -134,6 +134,8 @@ export type PlannerOp =
   | { type: 'link.remove'; ref: EventRef }
   /** 작업일지 폴더의 이름이 바뀌었다 — 그 폴더의 사안을 가리키는 것(할 일·일정 이음·무시한 후보)을 새 이름으로 옮긴다 */
   | { type: 'worklog.folder'; from: string; to: string }
+  /** 일지 파일의 이름이 바뀌었다 — 그 파일의 사안을 가리키는 것(할 일·일정 이음)을 새 이름으로 옮긴다. 날짜는 그대로다 */
+  | { type: 'worklog.file'; folder: string; from: string; to: string }
   | { type: 'settings'; patch: Partial<PlannerSettings> };
 
 /** 바뀐 기록 한 줄 (planner-log.jsonl) */

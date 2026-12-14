@@ -46,6 +46,7 @@ const OP_LABEL: Record<PlannerLogEntry['op'], string> = {
   'link.set': '일정 ↔ 일지 이음',
   'link.remove': '이음 끊음',
   'worklog.folder': '일지 폴더 이름 바꿈',
+  'worklog.file': '일지 파일 이름 따라감',
   settings: '설정',
 };
 
