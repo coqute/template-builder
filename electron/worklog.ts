@@ -36,8 +36,10 @@ import {
 } from './worklog-types';
 import { decodeWorklog, encodeWorklog, type DiskText } from './worklog-codec';
 import { applyToStore, plannerDir, readAppInfo, readStore, writeAppInfo, type PlannerAppInfo } from './planner-store';
+import { healFileAnchors, storeAnchors } from './worklog-anchors';
 import { findMovedFolder, renameFolder, WEEKLY_DIR_NAME } from './worklog-folders';
 import { customerKey, knownCustomer } from '../src/core/customer';
+import type { PlannerState } from '../src/planner/types';
 import { applyCustomerSettings, cleanCustomerName, MAX_CUSTOMERS, resolveCustomerFolder, type CustomerSettings } from '../src/worklog/customers';
 
 const DEFAULT_ROOT = 'C:\\worklog';
@@ -141,10 +143,8 @@ async function readConfig(): Promise<WorklogConfig> {
  * 이음이 가리키는 폴더가 작업일지 폴더 아래에 없고, 그 이음들의 일지 파일이 지금 있는 폴더 한 곳에 있으면 그 폴더로 옮긴다.
  * 옮긴 것은 바뀐 기록에 남아 되돌릴 수 있다. 돌려주는 값은 사용자에게 보일 안내(옮긴 것이 없으면 undefined).
  */
-async function healFolderAnchors(root: string, folders: readonly WorklogFolder[]): Promise<string | undefined> {
+async function healFolderAnchors(root: string, folders: readonly WorklogFolder[], state: PlannerState): Promise<string | undefined> {
   const dir = plannerDir();
-  const store = await readStore(dir);
-  if (!store.ok) return undefined;
   const refs = new Map<string, { names: string[]; count: number }>();
   const note = (a: { folder: string; name: string }): void => {
     const r = refs.get(a.folder) ?? { names: [], count: 0 };
@@ -152,8 +152,7 @@ async function healFolderAnchors(root: string, folders: readonly WorklogFolder[]
     r.count++;
     refs.set(a.folder, r);
   };
-  for (const t of store.state.tasks) if (t.origin.kind === 'worklog') note(t.origin.anchor);
-  for (const l of store.state.links) note(l.anchor);
+  for (const a of storeAnchors(state)) note(a);
   const existing = folders.map((f) => f.name);
   const notes: string[] = [];
   for (const [from, ref] of refs) {
@@ -165,6 +164,42 @@ async function healFolderAnchors(root: string, folders: readonly WorklogFolder[]
     if (moved.ok) notes.push(`홈의 할 일·일정 ${ref.count}건이 가리키던 일지 폴더('${from}')가 없어져, 그 일지가 있는 폴더('${to}')로 옮겼습니다.`);
   }
   return notes.length > 0 ? notes.join(' ') : undefined;
+}
+
+/**
+ * 홈의 이음 바로잡기 — 설정을 읽을 때마다(홈·작업일지 화면을 열 때) 한 번. 저장소는 한 번만 읽는다.
+ * ① 없어진 폴더를 가리키는 이음을 옮기고 ② 이름이 바뀐 일지 파일을 가리키는 이음을 같은 날짜의 파일로 옮긴다(v0.34.5).
+ * 돌려주는 값은 사용자에게 보일 안내(옮긴 것이 없으면 undefined).
+ */
+async function healAnchorsNow(root: string, folders: readonly WorklogFolder[]): Promise<string | undefined> {
+  const dir = plannerDir();
+  let store = await readStore(dir);
+  if (!store.ok) return undefined;
+  const notes: string[] = [];
+  const folderNote = await healFolderAnchors(root, folders, store.state);
+  if (folderNote) {
+    notes.push(folderNote);
+    store = await readStore(dir); // 폴더를 옮긴 뒤의 모양으로 파일을 본다
+    if (!store.ok) return notes.join(' ');
+  }
+  const moved = await healFileAnchors(dir, root, store.state);
+  if (moved > 0) notes.push(`홈의 할 일·일정 ${moved}건이 가리키던 일지의 파일 이름이 바뀌어, 같은 날짜의 일지로 다시 이었습니다.`);
+  return notes.length > 0 ? notes.join(' ') : undefined;
+}
+
+/**
+ * 이음을 옮기는 일은 한 번에 하나씩 — 앱을 켜면 홈·사이드바·앱 틀이 설정을 거의 동시에 읽는다.
+ * 줄을 세우지 않으면 둘이 같은 옛 이름을 보고 같은 옮김을 두 번 적는다(실제 자료의 사본으로 잰 것: 옮김 2건에 기록 4줄).
+ */
+let anchorQueue: Promise<unknown> = Promise.resolve();
+function inAnchorQueue<T>(job: () => Promise<T>): Promise<T> {
+  const run = anchorQueue.then(job);
+  anchorQueue = run.catch(() => undefined);
+  return run;
+}
+
+function healAnchors(root: string, folders: readonly WorklogFolder[]): Promise<string | undefined> {
+  return inAnchorQueue(() => healAnchorsNow(root, folders));
 }
 
 function checkFolderName(folder: unknown): string {
@@ -272,7 +307,7 @@ export function registerWorklogIpc(getWindow: () => BrowserWindow | null): void 
     const cfg = await readConfig();
     if (!cfg.root || cfg.error) return cfg;
     try {
-      const notice = await healFolderAnchors(cfg.root, cfg.folders);
+      const notice = await healAnchors(cfg.root, cfg.folders);
       return notice ? { ...cfg, notice } : cfg;
     } catch {
       return cfg; // 이음을 바로잡지 못해도 설정 읽기는 그대로 돌려준다
@@ -446,8 +481,20 @@ export function registerWorklogIpc(getWindow: () => BrowserWindow | null): void 
       if (name.length > MAX_NAME_CHARS) return { ok: false, error: `파일명이 너무 깁니다(${MAX_NAME_CHARS}자 이내).` };
       const clash = (await fs.readdir(dir)).find((n) => n.toLowerCase() === name.toLowerCase() && n !== req.name);
       if (clash) return { ok: false, error: '같은 이름의 파일이 이미 있습니다.' };
-      await fs.rename(file, path.join(dir, name));
-      return { ok: true, name };
+      // 이름을 바꾸고, 그 파일을 가리키던 홈의 할 일·일정 이음도 새 이름으로 — 이음 바로잡기와 같은 줄에 선다(같은 옮김을 두 번 적지 않게).
+      // 이음을 옮기지 못해도 이름은 바뀐 채로 둔다: 다음에 설정을 읽을 때 같은 날짜의 파일로 다시 잇는다.
+      const moved = await inAnchorQueue(async () => {
+        await fs.rename(file, path.join(dir, name));
+        try {
+          const store = await readStore(plannerDir());
+          const folder = checkFolderName(req.folder);
+          const count = store.ok ? storeAnchors(store.state).filter((a) => a.folder === folder && a.name === req.name).length : 0;
+          return count > 0 && (await applyToStore(plannerDir(), { type: 'worklog.file', folder, from: req.name, to: name }, 'app')).ok ? count : 0;
+        } catch {
+          return 0;
+        }
+      });
+      return { ok: true, name, ...(moved > 0 ? { moved } : {}) };
     } catch (err) {
       return { ok: false, error: errMsg(err) };
     }

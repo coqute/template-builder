@@ -5,7 +5,8 @@
  * 화면(워크스페이스)과 폴더 통로는 가짜로 바꿔 틀의 동작만 본다.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -221,6 +222,20 @@ describe('앱 틀 — 사이드바와 머리 줄', () => {
     fireEvent(window, new Event('resize'));
     expect(rail()).toBe(false);
     expect(frame().hasAttribute('data-anim')).toBe(false);
+  });
+
+  it('앱 틀이 처음 읽은 설정에 main의 안내가 실려 오면 보인다 — 이음을 옮긴 그 읽기에 한 번만 오는 안내를 버리지 않는다 (v0.34.5)', async () => {
+    const info = vi.spyOn(toast, 'info').mockImplementation(() => '');
+    const notice = '홈의 할 일·일정 2건이 가리키던 일지의 파일 이름이 바뀌어, 같은 날짜의 일지로 다시 이었습니다.';
+    (window as unknown as { reportApi: unknown }).reportApi = { onMenu: () => () => undefined, worklogConfig: async () => ({ root: 'C:/wl', folders: [], notice }) };
+    try {
+      render(<App />);
+      await waitFor(() => expect(info).toHaveBeenCalledWith(notice, expect.anything()));
+      expect(info).toHaveBeenCalledTimes(1);
+    } finally {
+      (window as unknown as { reportApi: unknown }).reportApi = undefined;
+      info.mockRestore();
+    }
   });
 
   it('홈 화면이 등록되지 않았으면 로고는 그림으로만 남는다 — 머리 줄에는 로고도 단추도 없다', () => {

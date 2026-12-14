@@ -4,7 +4,7 @@
  */
 import { customerKey } from '../core/customer';
 import { caseTag } from '../worklog/customers';
-import { caseKey, type WlBlock, type WlDoc } from '../worklog/format';
+import { caseKey, parseWorklog, type WlBlock, type WlDoc } from '../worklog/format';
 import type { WorklogAnchor } from './types';
 
 export interface AnchorFile {
@@ -44,6 +44,33 @@ export function findAnchor(doc: WlDoc, a: Pick<WorklogAnchor, 'folder' | 'caseKe
   const byKey = all.filter((b) => caseKey(b) === a.caseKey);
   const same = byKey.filter((b) => caseTag(a.folder, b.client) === (a.client ?? ''));
   return same[a.nth] ?? same[0] ?? byKey[0] ?? all.find((b) => b.startLine === a.line) ?? null;
+}
+
+/** 그 일지에 닻의 사안이 있는가 — 사안 키와 고객사 표지로만 본다(줄 번호로 걸린 다른 사안은 치지 않는다) */
+export function hasCase(doc: WlDoc, a: Pick<WorklogAnchor, 'folder' | 'caseKey' | 'client'>): boolean {
+  return cases(doc).some((b) => caseKey(b) === a.caseKey && caseTag(a.folder, b.client) === (a.client ?? ''));
+}
+
+export function hasAnchorCase(text: string, a: Pick<WorklogAnchor, 'folder' | 'caseKey' | 'client'>): boolean {
+  return !!text && hasCase(parseWorklog(text), a);
+}
+
+/**
+ * 닻이 가리키는 일지 파일 (v0.34.5) — 이름이 같으면 그 파일, 이름이 바뀌었으면 같은 폴더의 같은 날짜 파일.
+ *
+ * 파일 이름은 `[날짜] 제목.txt`이고 제목은 그날 한 일에 맞춰 고쳐 적는다(1행에 맞추기·탐색기에서 바꾸기) — 날짜는 그대로다.
+ * 전에는 이름이 한 글자만 달라져도 홈의 할 일이 그 일지를 열지 못했다(실제 자료에서 이음 18건 가운데 3건).
+ * 같은 날짜 파일이 둘 이상이면 그 사안이 든 파일(`holds`)이 하나일 때만 그 파일 — 가를 수 없으면 null(짐작하지 않는다).
+ */
+export function anchorFile<F extends AnchorFile>(files: readonly F[], a: Pick<WorklogAnchor, 'folder' | 'name' | 'date'>, holds?: (file: F) => boolean): F | null {
+  const here = files.filter((f) => f.folder === a.folder);
+  const exact = here.find((f) => f.name === a.name);
+  if (exact) return exact;
+  const same = here.filter((f) => f.date === a.date);
+  if (same.length <= 1) return same[0] ?? null;
+  if (!holds) return null;
+  const withCase = same.filter(holds);
+  return withCase.length === 1 ? withCase[0] : null;
 }
 
 /** 그 줄이 속한 사안 — ■ 줄부터 다음 ■ 줄 앞까지(사이의 빈 줄 포함) */

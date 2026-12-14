@@ -96,7 +96,8 @@ export type WorklogCreateResult =
   | { ok: false; code: 'exists'; name: string }
   | { ok: false; code: 'error'; error: string };
 
-export type WorklogRenameResult = { ok: true; name: string } | { ok: false; error: string };
+/** `moved` — 그 파일을 가리키던 홈의 할 일·일정 이음을 새 이름으로 옮긴 수(없으면 칸이 없다) */
+export type WorklogRenameResult = { ok: true; name: string; moved?: number } | { ok: false; error: string };
 
 export type WorklogStatResult = { ok: true; mtimeMs: number; size: number } | { ok: false; error: string };
 

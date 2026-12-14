@@ -17,7 +17,7 @@ import { lintWorklog } from '../worklog/lint';
 import { clientsByFile } from '../worklog/search';
 import { useCustomersVersion } from '../worklog/useCustomers';
 import { MARKERS, type LinePin, type MarkerKind } from '../worklog/editor';
-import { anchorOf, caseAtLine, findAnchor, insertScheduleLine } from '../planner/anchor';
+import { anchorFile, anchorOf, caseAtLine, findAnchor, hasAnchorCase, insertScheduleLine } from '../planner/anchor';
 import { plannerApi } from '../planner/api';
 import { LinkDialog, type LinkRequest } from '../planner/components/LinkDialog';
 import { md } from '../planner/dates';
@@ -109,9 +109,12 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
 
   useEffect(() => {
     if (!openAnchor || wl.files.length === 0) return;
-    const target = wl.files.find((f) => f.folder === openAnchor.folder && f.name === openAnchor.name);
+    // 파일 이름이 바뀌었으면 같은 폴더의 같은 날짜 일지를 연다 — 제목은 고쳐 적어도 날짜는 그대로다 (v0.34.5)
+    const target = anchorFile(wl.files, openAnchor, (f) => hasAnchorCase(wl.corpus.find((c) => sameRef(c, f))?.text ?? '', openAnchor));
     if (!target) {
-      toast.info('그 일지 파일을 찾지 못했습니다 — 이름이 바뀌었거나 지워졌습니다.');
+      // 같은 날짜 일지가 둘 이상이면 본문을 봐야 가른다 — 본문을 아직 읽는 중이면 기다린다
+      if (wl.corpus.length === 0 && wl.files.some((f) => f.folder === openAnchor.folder && f.date === openAnchor.date)) return;
+      toast.info('그 일지 파일을 찾지 못했습니다 — 날짜가 바뀌었거나 지워졌습니다.');
       clearIntent();
       return;
     }
@@ -126,7 +129,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     setTimeout(() => editorRef.current?.jumpToLine(line, { top: true }), 40);
     // wl.open은 열린 파일이 바뀔 때만 다시 본다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openAnchor, wl.files, wl.current, doc, clearIntent]);
+  }, [openAnchor, wl.files, wl.corpus, wl.current, doc, clearIntent]);
 
   // 사이드바에서 누른 일지 — 목록에 없으면(방금 생긴 파일) 목록을 한 번 다시 읽고 찾는다
   useEffect(() => {
@@ -157,8 +160,8 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   /** 이 일지의 ■ 줄에 붙일 표지 — 그 사안에 달린 할 일·달력 일정 */
   const pins = useMemo((): LinePin[] => {
     if (!plan || !wl.current) return [];
-    return casePins(plan, wl.current, doc);
-  }, [plan, wl.current, doc]);
+    return casePins(plan, wl.current, doc, wl.files);
+  }, [plan, wl.current, doc, wl.files]);
 
   const onPin = useCallback(
     (id: string) => {

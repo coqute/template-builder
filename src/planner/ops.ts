@@ -332,6 +332,16 @@ export function applyOp(state: PlannerState, op: PlannerOp, ctx: OpContext): { s
       const hiddenCandidates = state.hiddenCandidates.map((k) => (k.startsWith(head) ? `${to}\u0000${k.slice(head.length)}` : k));
       return { state: { ...state, rev, tasks, links, hiddenCandidates }, log: log({ after: { from, to } }) };
     }
+    case 'worklog.file': {
+      const folder = typeof op.folder === 'string' ? op.folder : null;
+      const from = typeof op.from === 'string' ? op.from : '';
+      const to = typeof op.to === 'string' ? op.to.trim() : '';
+      if (folder === null || !from || !to || from === to || /[\\/]/.test(to)) throw new PlannerError('옮길 일지 파일 이름이 맞지 않습니다.');
+      const hit = (a: WorklogAnchor): boolean => a.folder === folder && a.name === from;
+      const tasks = state.tasks.map((t) => (t.origin.kind === 'worklog' && hit(t.origin.anchor) ? { ...t, origin: { kind: 'worklog' as const, anchor: { ...t.origin.anchor, name: to } } } : t));
+      const links = state.links.map((l) => (hit(l.anchor) ? { ...l, anchor: { ...l.anchor, name: to } } : l));
+      return { state: { ...state, rev, tasks, links }, log: log({ after: { folder, from, to } }) };
+    }
     case 'settings': {
       const settings = cleanSettings({ ...state.settings, ...(op.patch ?? {}) }, state.settings);
       return { state: { ...state, rev, settings }, log: log({ before: state.settings, after: settings }) };

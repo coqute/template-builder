@@ -479,7 +479,7 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
         safeSetItem(LAST_KEY, JSON.stringify({ folder: hit.folder, name: hit.name }));
         setCorpus((c) => c.map((f) => (sameRef(f, cur) ? { ...f, name: hit.name, title: hit.title } : f)));
       }
-      toast.success(`파일명을 바꿨습니다: ${r.name}`);
+      toast.success(`파일명을 바꿨습니다: ${r.name}${r.moved ? ` — 홈의 할 일·일정 ${r.moved}건도 이 일지를 그대로 가리킵니다` : ''}`);
     },
     [api, refreshList, save],
   );

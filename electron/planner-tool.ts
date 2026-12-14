@@ -15,6 +15,7 @@ import { createInterface } from 'node:readline';
 import { version as APP_VERSION } from '../package.json';
 import { writeFileAtomic } from './atomic';
 import { applyToStore, plannerDir, readAppInfo, readLog, readStore } from './planner-store';
+import { renamedAnchorFiles } from './worklog-anchors';
 import { decodeWorklog, encodeWorklog } from './worklog-codec';
 import { WORKLOG_NAME_RE, type WorklogFileText } from './worklog-types';
 import { isRealIsoDate } from '../src/core/types';
@@ -280,8 +281,11 @@ function worklogFile(root: string, folder: string, name: string): string {
 }
 
 /** 넘겨받은 case가 지금 일지에 실제로 있는 사안인지 확인하고, 줄 번호를 지금 것으로 맞춘 닻을 돌려준다 */
-async function resolveCase(env: ToolEnv, a: WorklogAnchor): Promise<WorklogAnchor> {
+async function resolveCase(env: ToolEnv, given: WorklogAnchor): Promise<WorklogAnchor> {
   const root = await worklogRoot(env);
+  // 일지 파일의 이름이 바뀌었으면 같은 폴더의 같은 날짜 파일로 따라간다 — 앱의 이음 바로잡기와 같은 규칙 (v0.34.5)
+  const [moved] = await renamedAnchorFiles(root, [{ ...given, folder: checkFolder(given.folder) }]);
+  const a = moved ? { ...given, name: moved.to } : given;
   const file = worklogFile(root, a.folder, a.name);
   let text: string;
   try {

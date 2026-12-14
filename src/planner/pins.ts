@@ -4,7 +4,7 @@
  */
 import type { WlDoc } from '../worklog/format';
 import type { LinePin } from '../worklog/editor';
-import { findAnchor } from './anchor';
+import { anchorFile, findAnchor, hasCase, type AnchorFile } from './anchor';
 import { md } from './dates';
 import { eventKey } from './ops';
 import type { PlannerState, WorklogAnchor } from './types';
@@ -15,8 +15,10 @@ import type { PlannerState, WorklogAnchor } from './types';
  *
  * 끝낸 할 일도 표지를 단다(v0.34.1): 전에는 끝내면 표지가 사라져, 끝낸 뒤 일지에 기록한 할 일은 일지에서 찾아갈 길이 없었다.
  */
-export function casePins(plan: Pick<PlannerState, 'tasks' | 'links'>, file: { folder: string; name: string }, doc: WlDoc): LinePin[] {
-  const mine = (a: WorklogAnchor) => a.folder === file.folder && a.name === file.name;
+export function casePins(plan: Pick<PlannerState, 'tasks' | 'links'>, file: { folder: string; name: string }, doc: WlDoc, files: readonly AnchorFile[] = []): LinePin[] {
+  // 이름이 바뀐 일지를 가리키는 이음도 이 파일의 것이다(`files` — 지금 있는 일지 목록) — 저장소가 새 이름을 따라오기 전에도 표지가 남는다 (v0.34.5)
+  const mine = (a: WorklogAnchor) =>
+    a.folder === file.folder && (a.name === file.name || anchorFile(files, a, (f) => f.name === file.name && hasCase(doc, a))?.name === file.name);
   const byLine = new Map<number, { labels: string[]; id: string; done: boolean }>();
   const add = (a: WorklogAnchor, label: string, id: string, done = false) => {
     const line = findAnchor(doc, a)?.startLine;
