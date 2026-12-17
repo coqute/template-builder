@@ -394,7 +394,7 @@ describe('작업일지 화면 — 한 폴더에서 고객사를 가른다', () =
     expect(ui.picker()!.disabled).toBe(false);
     expect(ui.picker()!.value).toBe('다솜라이프');
     // 상태 줄 — 고객사가 둘 이상 든 날은 고객사별 사안 수
-    expect(ui.view.container.textContent).toContain('■ 2 (AB Z+ 1 · 다솜라이프 1)');
+    expect(ui.view.container.textContent).toContain('■ 2 (AB Z+ 1, 다솜라이프 1)');
   });
 
   it('머리 줄에서 고객사를 바꾸면 그 사안 줄의 표지가 바뀐다', async () => {

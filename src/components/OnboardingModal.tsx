@@ -20,8 +20,8 @@ export function OnboardingModal({ onSubmit }: Props) {
   return (
     <div className="tb-scrim fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="tb-pop w-[360px] rounded-card border border-rule bg-bg-elevated p-5" style={{ boxShadow: 'var(--shadow)' }}>
-        <h2 className="text-sm font-semibold text-fg">프로필 설정</h2>
-        <p className="mt-1 text-[11px] leading-relaxed text-fg-muted">
+        <h2 className="text-head leading-5 font-semibold text-fg">프로필 설정</h2>
+        <p className="mt-1 text-note leading-relaxed text-fg-muted">
           주간보고서 작성자명과 이메일 인사말·기본값에 사용됩니다. 나중에 설정(F1)에서 변경할 수 있습니다.
         </p>
         <div className="mt-4 space-y-2.5">
@@ -34,7 +34,7 @@ export function OnboardingModal({ onSubmit }: Props) {
             type="button"
             onClick={submit}
             disabled={!canSubmit}
-            className="rounded-sharp px-4 py-1.5 text-xs font-semibold disabled:opacity-40"
+            className="rounded-sharp px-4 py-1.5 text-note leading-4 font-semibold disabled:opacity-40"
             style={{ background: 'var(--accent)', color: 'var(--bg)' }}
           >
             시작하기
@@ -62,7 +62,7 @@ function Field({
 }) {
   return (
     <label className="flex items-center gap-2">
-      <span className="w-14 shrink-0 text-[11px] text-fg-soft">{label}</span>
+      <span className="w-14 shrink-0 text-note text-fg-soft">{label}</span>
       <input
         type="text"
         value={value}
@@ -72,7 +72,7 @@ function Field({
         onKeyDown={(e) => {
           if (e.key === 'Enter') onEnter();
         }}
-        className="min-w-0 flex-1 rounded-sharp border border-rule bg-bg-deep px-2 py-1.5 text-xs text-fg outline-none focus:border-fg"
+        className="min-w-0 flex-1 rounded-sharp border border-rule bg-bg-deep px-2 py-1.5 text-note leading-4 text-fg outline-none focus:border-fg"
       />
     </label>
   );

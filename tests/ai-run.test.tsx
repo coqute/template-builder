@@ -169,12 +169,12 @@ describe('설정 — 모델', () => {
   it('Fable 5.2를 포함한 지금 모델 4종이 항상 보이고, 열 때 이 키의 모델 목록을 조회해 그 밖의 모델을 덧붙인다', async () => {
     const main = settingsApi(live);
     await act(async () => {
-      render(<AiSettings mono={false} open />);
+      render(<AiSettings open />);
     });
     expect(main.api.aiModels).toHaveBeenCalledTimes(1); // 저장된 목록이 없어 조용히 조회
     expect(options()).toEqual(['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-4-8']);
-    expect(screen.getByText(/Claude Fable 5\.2 — 가장 깊게 생각 · 느림 \(\$8 \/ \$40 per 1M\)/)).toBeTruthy();
-    expect(screen.getByText(/Claude Haiku 5\.5 — 가장 빠르고 저렴 \(\$0\.1 \/ \$0\.5 per 1M\)/)).toBeTruthy();
+    expect(screen.getByText(/Claude Fable 5\.2 .*\(\$8 \/ \$40 per 1M\)/)).toBeTruthy();
+    expect(screen.getByText(/Claude Haiku 5\.5 .*\(\$0\.1 \/ \$0\.5 per 1M\)/)).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull(); // 조용한 조회는 알리지 않는다
 
     // 모델을 바꾸면 저장되고 그 모델의 주의점이 보인다
@@ -188,11 +188,11 @@ describe('설정 — 모델', () => {
     store.set('tb:ai:v1', JSON.stringify({ model: 'claude-fable-5-2' }));
     const main = settingsApi(noFable);
     await act(async () => {
-      render(<AiSettings mono={false} open />);
+      render(<AiSettings open />);
     });
     await act(async () => screen.getByRole('button', { name: '연결 확인' }).click());
     expect(screen.getByRole('status').textContent).toBe('연결됐지만 이 키에서는 Claude Fable 5.2을(를) 쓸 수 없습니다. 쓸 수 있는 모델: Opus 5.5 · Sonnet 5.5 · Haiku 5.5');
-    expect(screen.getByText(/Claude Fable 5\.2 — .* · 이 키에서 사용 불가/)).toBeTruthy();
+    expect(screen.getByText(/Claude Fable 5\.2 .*이 키에서 사용 불가/)).toBeTruthy();
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'claude-opus-5-5' } });
     await act(async () => screen.getByRole('button', { name: '연결 확인' }).click());
@@ -203,7 +203,7 @@ describe('설정 — 모델', () => {
   it('키가 틀리면 [연결 확인]이 그 문구를 보여 주고, 목록 없이도 4종은 고를 수 있다', async () => {
     settingsApi({ ok: false, code: 'auth', message: 'API 키가 올바르지 않습니다.' });
     await act(async () => {
-      render(<AiSettings mono={false} open />);
+      render(<AiSettings open />);
     });
     expect(screen.queryByRole('status')).toBeNull();
     await act(async () => screen.getByRole('button', { name: '연결 확인' }).click());
@@ -214,7 +214,7 @@ describe('설정 — 모델', () => {
   it('새 키를 저장하면 바로 연결을 확인한다', async () => {
     const main = settingsApi(live, false);
     await act(async () => {
-      render(<AiSettings mono={false} open />);
+      render(<AiSettings open />);
     });
     expect(main.api.aiModels).not.toHaveBeenCalled(); // 키가 없으면 조회하지 않는다
     fireEvent.change(screen.getByPlaceholderText('sk-ant-…'), { target: { value: 'sk-ant-test-0000000000000000000000' } });

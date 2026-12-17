@@ -3,7 +3,7 @@
  * 줄 종류는 블록 문맥(전달물 원문 등)이 필요해 문서 전체를 다시 읽는다 — 일지 한 개는 수 KB라 키 입력마다 1ms 미만.
  */
 import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate, keymap } from '@codemirror/view';
+import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutterLineClass, type DecorationSet, type ViewUpdate, keymap } from '@codemirror/view';
 import { linter, type Diagnostic } from '@codemirror/lint';
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { customerNames, defaultCustomer, leadingTag } from './customers';
@@ -21,6 +21,8 @@ const LINE_CLASS: Partial<Record<WlLineKind, string>> = {
   deliverable: 'wl-deliverable',
   raw: 'wl-raw',
   numbered: 'wl-numbered',
+  text: 'wl-text',
+  blank: 'wl-text',
 };
 
 export function lineKinds(state: EditorState): WlLineKind[] {
@@ -29,6 +31,28 @@ export function lineKinds(state: EditorState): WlLineKind[] {
 
 const CASE_MARK_RE = /^■(?!■)\s*/;
 const TAG_MARK = Decoration.mark({ class: 'wl-tag' });
+const WHO_MARK = Decoration.mark({ class: 'wl-who' });
+const DATE_MARK = Decoration.mark({ class: 'wl-date' });
+/**
+ * 부호 칸 — 부호를 정해진 폭의 칸에 건다. 글은 그 칸 다음의 같은 세로줄에서 시작하고, 접힌 줄도 그 줄에 맞는다.
+ * 부호 뒤의 빈칸은 칸 밖에 둔다: 칸이 빈칸까지 감싸면 커서가 칸 안에 서서, 조합 중인 한글 첫 글자가 22px 칸 안에서 뒤의 글과 겹친다(실측).
+ */
+const MARK_CELL = Decoration.mark({ class: 'wl-mark' });
+
+/** 줄 종류마다 부호가 차지하는 자리 — 화면에만 쓴다. 파일의 글자는 그대로다 */
+const MARK_RE: Partial<Record<WlLineKind, RegExp>> = {
+  case: /^■\s*/,
+  act: /^▶\s*/,
+  note: /^※\s*/,
+  deliverable: /^※\s*/,
+  fact: /^-\s*/,
+  detail: /^\s*>\s*/,
+};
+
+/** 그 줄의 부호(뒤의 빈칸까지)가 끝나는 자리 — 부호가 없는 줄은 0 */
+export function markEnd(kind: WlLineKind | undefined, text: string): number {
+  return (kind && MARK_RE[kind]?.exec(text)?.[0].length) || 0;
+}
 
 /** ■ 줄의 고객사 표지 `[고객사]`가 있는 자리 — 줄 안의 [시작, 끝). 등록한 고객사 이름일 때만 */
 export function tagRange(lineText: string): { from: number; to: number; client: string } | null {
@@ -48,11 +72,21 @@ function buildDecorations(view: EditorView, kinds: WlLineKind[]): DecorationSet 
       const line = view.state.doc.lineAt(pos);
       const kind = kinds[line.number - 1];
       const cls = LINE_CLASS[kind];
+      const mark = markEnd(kind, line.text);
       if (cls) builder.add(line.from, line.from, Decoration.line({ class: cls }));
+      if (mark) builder.add(line.from, line.from + (/\s/.test(line.text[mark - 1]) ? mark - 1 : mark), MARK_CELL);
+      if (kind === 'title') {
+        const date = /^\[[^\]]*\]/.exec(line.text);
+        if (date) builder.add(line.from, line.from + date[0].length, DATE_MARK);
+      }
       if (kind === 'case') {
         // 고객사 표지는 따로 눈에 띄게 — 한 파일에 여러 고객사의 사안이 섞여도 어느 고객사 것인지 바로 읽힌다
         const tag = tagRange(line.text);
         if (tag) builder.add(line.from + tag.from, line.from + tag.to, TAG_MARK);
+        // (요청자/채널)은 옅게 — 사안의 이름이 먼저 읽힌다
+        const at = tag ? tag.to : mark;
+        const who = /^\s*(\([^()]*\))/.exec(line.text.slice(at));
+        if (who) builder.add(line.from + at + who[0].length - who[1].length, line.from + at + who[0].length, WHO_MARK);
       }
       pos = line.to + 1;
     }
@@ -79,6 +113,28 @@ export const worklogHighlight = ViewPlugin.fromClass(
   },
   { decorations: (v) => v.decorations },
 );
+
+class LineGap extends GutterMarker {
+  constructor(readonly elementClass: string) {
+    super();
+  }
+  eq(other: LineGap): boolean {
+    return other.elementClass === this.elementClass;
+  }
+}
+const GAP_CASE = new LineGap('wl-n-case');
+const GAP_TITLE = new LineGap('wl-n-title');
+
+/** 줄 번호도 글과 같은 높이에 — 사안 줄과 제목 줄은 위가 벌어지거나 글자가 커서, 그대로 두면 번호만 위에 뜬다 */
+export const worklogGutter = gutterLineClass.compute(['doc'], (state) => {
+  const b = new RangeSetBuilder<GutterMarker>();
+  lineKinds(state).forEach((kind, i) => {
+    if (kind !== 'case' && kind !== 'title') return;
+    const at = state.doc.line(i + 1).from;
+    b.add(at, at, kind === 'case' ? GAP_CASE : GAP_TITLE);
+  });
+  return b.finish();
+});
 
 /** ■ 줄 끝에 붙는 표지 — 그 사안에 달린 할 일·일정. 화면에만 그리고 파일에는 들어가지 않는다 */
 export interface LinePin {

@@ -22,7 +22,7 @@ interface BtnProps {
  * 가로 패딩은 버튼마다 다르므로 BASE에 두지 않는다 — 같은 명시도의 px-* 충돌 방지
  */
 const BTN_BASE =
-  'tb-btn group flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sharp border py-1.5 text-xs ' +
+  'tb-btn group flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sharp border py-1.5 text-note leading-4 ' +
   'disabled:cursor-not-allowed disabled:opacity-40 ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg';
 /** 주 동작(채움) — 화면당 결과를 내보내는 1~2개만 */
@@ -218,8 +218,8 @@ export function OpenSplitButton({
             className="flex w-full max-w-[420px] flex-col items-start gap-0 px-3 py-1.5 text-left hover:bg-bg-sunken"
             title={path}
           >
-            <span className="w-full truncate text-xs text-fg">{fileBaseName(path)}</span>
-            <span className="w-full truncate text-[10px] text-fg-muted">{path}</span>
+            <span className="w-full truncate text-note leading-4 text-fg">{fileBaseName(path)}</span>
+            <span className="w-full truncate text-fine text-fg-muted">{path}</span>
           </button>
         )),
       )}

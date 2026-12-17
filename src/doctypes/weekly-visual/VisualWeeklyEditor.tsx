@@ -472,7 +472,7 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
       {/* 마스트헤드 — 굵은 룰 아래 주간 정보 */}
       <header className="pt-4">
         <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
-          <Field label="보고 주 — 지난주 월요일">
+          <Field label="보고할 주의 월요일">
             <input
               type="date"
               value={report.prevWeekRange.start}
@@ -480,9 +480,8 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
               className="ms-input"
             />
           </Field>
-          <span className="pb-1 text-[11px] leading-relaxed text-fg-muted">
-            보고 대상 {report.prevWeekRange.start} ~ {report.prevWeekRange.end} · 일정 예정{' '}
-            {report.currentWeekRange.start} ~ {report.currentWeekRange.end}
+          <span className="pb-1 text-note leading-relaxed text-fg-muted">
+            {report.prevWeekRange.start}부터 {report.prevWeekRange.end}까지 보고합니다
           </span>
         </div>
 
@@ -796,7 +795,7 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
               <CalendarPlus size={12} /> 빠진 일자 채우기 ({missing.length}일)
             </button>
           )}
-          <span className="mb-1.5 text-[11px] text-fg-muted">
+          <span className="mb-1.5 text-note text-fg-muted">
             빈 주(월~일) 한 번에 만들기는 툴바의 [새 주간보고] (Ctrl+N)
           </span>
         </div>

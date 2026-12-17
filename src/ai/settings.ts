@@ -72,17 +72,17 @@ export function priceOf(model: string): { price: ModelPrice; exact: boolean } | 
 export const MODEL_INFO: Record<KnownAiModelId, { label: string; hint: string; note: string }> = {
   'claude-fable-5-2': {
     label: 'Claude Fable 5.2',
-    hint: '가장 깊게 생각 · 느림',
+    hint: '가장 깊게 생각, 느림',
     note: 'Opus 5.5로 부족한 어려운 글에 씁니다. 보안·AI 관련 내용에 더 엄격해서, 거부되면 Opus 계열이 이어 받습니다. 사용 한도가 따로(더 낮게) 잡혀 있고 데이터 보관 0일(ZDR) 조직에서는 쓸 수 없습니다.',
   },
   'claude-opus-5-5': {
     label: 'Claude Opus 5.5',
-    hint: '정확 · 기본',
+    hint: '정확, 기본',
     note: '대부분의 정돈·정리에 권장합니다. 거부되면 대체 모델이 이어 받습니다.',
   },
   'claude-sonnet-5-5': {
     label: 'Claude Sonnet 5.5',
-    hint: '빠름 · 절반 가격',
+    hint: '빠름, 절반 가격',
     note: '주간보고 문장 정돈이나 짧은 대화 → 블록에 충분합니다. 거부되면 대체 모델이 이어 받습니다.',
   },
   'claude-haiku-5-5': {

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { Diagnostic, ValidationResult } from '@core/index';
 import { AlertCircle, AlertTriangle, CheckCircle2, Copy, Info } from 'lucide-react';
-import type { Theme } from '../hooks/useTheme';
 
 interface Props {
   validation?: ValidationResult;
@@ -14,7 +13,6 @@ interface Props {
   subject?: string;
   /** 제목 클릭 시 복사 */
   onCopySubject?: () => void;
-  theme: Theme;
 }
 
 export function StatusBar({
@@ -24,36 +22,32 @@ export function StatusBar({
   fatalError,
   subject,
   onCopySubject,
-  theme,
 }: Props) {
   const [panelOpen, setPanelOpen] = useState(false);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
   const infos = diagnostics.filter((d) => d.severity === 'info');
-  const isMono = theme === 'mono';
-  const prefix = isMono ? '> ' : '';
 
   return (
     <footer
-      className="relative flex items-center justify-between border-t border-rule bg-bg-deep px-4 text-xs text-fg-soft"
+      className="relative flex items-center justify-between border-t border-rule bg-bg-deep px-4 text-note leading-4 text-fg-soft"
       style={{ height: 'var(--gap-statusbar, 32px)' }}
     >
       <div className="flex items-center gap-3">
         {fatalError ? (
           <span className="flex items-center gap-1.5" style={{ color: 'var(--stamp-red)' }}>
             <AlertCircle size={13} />
-            {prefix}내부 오류: {trimMessage(fatalError.message)}
+            내부 오류: {trimMessage(fatalError.message)}
           </span>
         ) : validation ? (
           <>
-            <span className="text-fg-muted">{prefix.trim()}</span>
             {/* 판단에 쓰이는 개수만 — 행·본문 블록 수는 정리 */}
             <Stat label="일자" value={validation.stats.days} />
-            <Sep mono={isMono} />
+            <Sep />
             <Stat label="항목" value={validation.stats.clientItems} title="[고객사] 항목 (@SUM)" />
             {errors.length > 0 && (
               <>
-                <Sep mono={isMono} />
+                <Sep />
                 <DiagChip
                   color="var(--stamp-red)"
                   icon={<AlertCircle size={13} />}
@@ -64,7 +58,7 @@ export function StatusBar({
             )}
             {warnings.length > 0 && (
               <>
-                <Sep mono={isMono} />
+                <Sep />
                 <DiagChip
                   color="var(--stamp-amber)"
                   icon={<AlertTriangle size={13} />}
@@ -75,7 +69,7 @@ export function StatusBar({
             )}
             {infos.length > 0 && (
               <>
-                <Sep mono={isMono} />
+                <Sep />
                 <DiagChip
                   color="var(--fg-muted)"
                   icon={<Info size={13} />}
@@ -86,15 +80,15 @@ export function StatusBar({
             )}
             {errors.length === 0 && warnings.length === 0 && (
               <>
-                <Sep mono={isMono} />
+                <Sep />
                 <span className="flex items-center gap-1" style={{ color: 'var(--stamp-green)' }}>
-                  <CheckCircle2 size={13} /> {isMono ? 'ok' : '모든 검증 통과'}
+                  <CheckCircle2 size={13} /> 모든 검증 통과
                 </span>
               </>
             )}
           </>
         ) : (
-          <span className="text-fg-muted">{prefix}입력을 기다리는 중…</span>
+          <span className="text-fg-muted">입력을 기다리는 중…</span>
         )}
       </div>
       {subject && (
@@ -159,11 +153,11 @@ function DiagnosticPanel({
 }) {
   return (
     <div
-      className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-[min(560px,90vw)] overflow-auto rounded-card border border-rule bg-bg-elevated shadow-themed scrollbar-thin"
+      className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-[min(560px,90vw)] overflow-auto rounded-card border border-rule bg-bg-elevated shadow-themed"
       role="dialog"
       aria-label="진단 목록"
     >
-      <div className="flex items-center justify-between border-b border-rule px-3 py-1.5 text-[11px] text-fg-muted">
+      <div className="flex items-center justify-between border-b border-rule px-3 py-1.5 text-note text-fg-muted">
         <span>진단 {diagnostics.length}건 — 행을 클릭하면 해당 라인으로 이동</span>
         <button type="button" onClick={onClose} className="text-fg-muted hover:text-fg" aria-label="닫기">
           ✕
@@ -176,17 +170,17 @@ function DiagnosticPanel({
               type="button"
               onClick={() => d.line > 0 && onJumpToLine(d.line)}
               className={[
-                'flex w-full items-start gap-2 px-3 py-1.5 text-left text-[12px] transition',
+                'flex w-full items-start gap-2 px-3 py-1.5 text-left text-note transition',
                 d.line > 0 ? 'hover:bg-bg-sunken' : 'cursor-default',
               ].join(' ')}
               title={d.line > 0 ? d.hint : (d.hint ?? '문서 수준 진단 — 이동할 라인이 없습니다')}
             >
               <SeverityIcon severity={d.severity} />
               <span className="shrink-0 tabular-nums text-fg-muted">
-                {d.line > 0 ? `L${d.line}` : '문서'}
+                {d.line > 0 ? `${d.line}행` : '문서'}
               </span>
               <span className="min-w-0 flex-1 text-fg">{d.message}</span>
-              <span className="shrink-0 rounded-sharp border border-rule px-1 text-[10px] text-fg-faint">
+              <span className="shrink-0 rounded-sharp border border-rule px-1 text-fine text-fg-muted">
                 {d.source === 'parser' ? '구문' : '검증'}
               </span>
             </button>
@@ -218,10 +212,7 @@ function Stat({ label, value, title }: { label: string; value: number; title?: s
   );
 }
 
-function Sep({ mono }: { mono: boolean }) {
-  if (mono) {
-    return <span className="text-fg-faint">│</span>;
-  }
+function Sep() {
   return <span className="h-3 w-px bg-rule" />;
 }
 

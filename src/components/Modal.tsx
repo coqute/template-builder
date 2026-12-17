@@ -60,10 +60,10 @@ export function Modal({ title, subtitle, children, footer, onClose, width = 720,
       >
         <header className="flex items-start justify-between gap-3 border-b border-rule px-5 py-3">
           <div className="min-w-0">
-            <h2 id={labelId} className="text-sm font-semibold text-fg">
+            <h2 id={labelId} className="text-head leading-5 font-semibold text-fg">
               {title}
             </h2>
-            {subtitle && <div className="mt-0.5 text-[11px] text-fg-muted">{subtitle}</div>}
+            {subtitle && <div className="mt-0.5 text-note text-fg-muted">{subtitle}</div>}
           </div>
           <button type="button" onClick={close} aria-label="닫기 (Esc)" className="rounded-sharp p-1 text-fg-muted hover:bg-bg-sunken hover:text-fg">
             <X size={16} />
@@ -76,7 +76,7 @@ export function Modal({ title, subtitle, children, footer, onClose, width = 720,
   );
 }
 
-export const BTN_GHOST = 'rounded-sharp border border-rule px-3 py-1.5 text-xs text-fg-soft hover:bg-bg-sunken disabled:opacity-40';
-export const BTN_SOLID = 'rounded-sharp px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40';
+export const BTN_GHOST = 'rounded-sharp border border-rule px-3 py-1.5 text-note leading-4 text-fg-soft hover:bg-bg-sunken disabled:opacity-40';
+export const BTN_SOLID = 'rounded-sharp px-3.5 py-1.5 text-note leading-4 font-semibold disabled:opacity-40';
 export const SOLID_STYLE = { background: 'var(--accent)', color: 'var(--bg)' } as const;
-export const INPUT = 'w-full rounded-sharp border border-rule-input bg-bg px-2 py-1.5 text-[13px] text-fg outline-none focus:border-fg';
+export const INPUT = 'w-full rounded-sharp border border-rule-input bg-bg px-2 py-1.5 text-body text-fg outline-none focus:border-fg';

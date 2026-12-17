@@ -5,14 +5,14 @@ import { DEFAULT_NOTION } from '../ops';
 import type { NotionSettings, NotionSource, NotionStatus } from '../types';
 import { NOTION_CHANGED } from '../usePlanner';
 
-const BOX = 'mb-3 rounded-card border border-rule bg-bg p-3';
-const H3 = 'mb-2 text-xs font-semibold text-fg';
-const P = 'text-[11px] leading-relaxed text-fg-muted';
-const SMALL_BTN = 'rounded-sharp border border-rule px-2 py-1 text-[11px] text-fg-soft hover:bg-bg-sunken disabled:opacity-40';
-const INPUT = 'min-w-0 flex-1 rounded-sharp border border-rule bg-bg px-2 py-1 text-[11.5px] text-fg';
-const ON = { background: 'var(--accent)', color: 'var(--bg)', borderColor: 'var(--accent)' } as const;
+const BOX = 'dr-sec';
+const P = 'text-note leading-relaxed text-fg-muted';
+const SMALL_BTN = 'rounded-sharp border border-rule px-2 py-1 text-note text-fg-soft hover:bg-bg-sunken disabled:opacity-40';
+const INPUT = 'min-w-0 flex-1 rounded-sharp border border-rule-input bg-bg px-2 py-1 text-note text-fg';
+/** 켜진 표시 — 먹 테와 가라앉은 바탕(채움은 결과를 내는 단추에만) */
+const ON = { background: 'var(--bg-sunken)', color: 'var(--fg)', borderColor: 'var(--fg)', fontWeight: 600 } as const;
 
-export function NotionSettingsBox({ mono, open }: { mono: boolean; open: boolean }) {
+export function NotionSettingsBox({ open }: { open: boolean }) {
   const api = useMemo(plannerApi, []);
   const [status, setStatus] = useState<NotionStatus | null>(null);
   const [cfg, setCfg] = useState<NotionSettings>(DEFAULT_NOTION);
@@ -134,17 +134,17 @@ export function NotionSettingsBox({ mono, open }: { mono: boolean; open: boolean
 
   return (
     <section className={BOX} data-testid="notion-settings">
-      <h3 className={H3}>{mono ? '$ notion' : 'Notion'}</h3>
+      <h3>Notion</h3>
       {!status ? (
         <p className={P}>확인 중…</p>
       ) : status.connected ? (
         <p className={P}>
-          <b className="text-fg">연결됨</b> — 고른 DB에서 어느 날에 무엇을 썼는지 홈의 띠(날 칸)와 그날 미리보기에 보여 주고, 회의록 DB의 페이지를 본인 달력의 일정 줄에 잇습니다. 읽기만 하고 Notion에는 아무것도 쓰지 않습니다.
+          <b className="text-fg">연결됨</b> 고른 DB에 쓴 페이지를 홈의 날 칸에 보입니다. 읽기만 하고 Notion에는 쓰지 않습니다.
         </p>
       ) : (
         <>
           <p className={P}>
-            <b className="text-fg">연결되지 않음</b> — 연결하면 어느 날에 어떤 Notion 페이지를 썼는지와 회의록 링크가 홈에 나옵니다.
+            <b className="text-fg">연결되지 않음</b> 연결하면 어느 날에 어떤 Notion 페이지를 썼는지와 회의록 링크가 홈에 나옵니다.
           </p>
           <ol className={`${P} mt-2 list-decimal space-y-1 pl-4`}>
             <li>Notion의 연결(통합) 관리 화면에서 내부 연결을 하나 만듭니다. 권한은 “콘텐츠 읽기”만 켭니다.</li>
@@ -188,9 +188,9 @@ export function NotionSettingsBox({ mono, open }: { mono: boolean; open: boolean
 
           {list.length > 0 && (
             <div className="mt-2">
-              <p className={`${P} mb-1`}>홈에 보일 DB — 회의록 DB를 하나 고르면 그 페이지를 일정 줄에 잇습니다. [이름]으로 홈에 보일 이름을 짧게 바꿀 수 있습니다(예: SR · DL · 회의).</p>
+              <p className={`${P} mb-1`}>홈에 보일 DB를 켜세요. [회의록]으로 고른 DB의 페이지는 시각이 맞는 일정 줄에 이어집니다.</p>
               {list.map((s) => (
-                <div key={s.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-soft">
+                <div key={s.id} className="flex items-center gap-2 py-0.5 text-note text-fg-soft">
                   {renaming?.id === s.id ? (
                     <input
                       type="text"
@@ -238,13 +238,13 @@ export function NotionSettingsBox({ mono, open }: { mono: boolean; open: boolean
           )}
 
           <div className="mt-2 flex items-center gap-1">
-            <input type="text" className={INPUT} value={addr} placeholder="목록에 없는 DB — 주소를 붙여 넣기" aria-label="더할 Notion DB 주소" onChange={(e) => setAddr(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addr.trim() && void add()} />
+            <input type="text" className={INPUT} value={addr} placeholder="목록에 없으면 DB 주소 붙여 넣기" aria-label="더할 Notion DB 주소" onChange={(e) => setAddr(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addr.trim() && void add()} />
             <button type="button" className={SMALL_BTN} disabled={!addr.trim() || busy} onClick={() => void add()}>
               더하기
             </button>
           </div>
 
-          <label className="mt-2 flex items-center gap-1 text-[11.5px] text-fg-soft">
+          <label className="mt-2 flex items-center gap-1 text-note text-fg-soft">
             <input type="checkbox" checked={cfg.loose} onChange={(e) => void save(cfg, { loose: e.target.checked })} style={{ accentColor: 'var(--fg)' }} />
             DB에 들어 있지 않은 페이지도 보기
           </label>

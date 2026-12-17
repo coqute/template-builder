@@ -240,7 +240,7 @@ describe('앱 틀 — 사이드바와 머리 줄', () => {
 
   it('홈 화면이 등록되지 않았으면 로고는 그림으로만 남는다 — 머리 줄에는 로고도 단추도 없다', () => {
     const noop = () => undefined;
-    render(<AppSidebar top={[]} write={[{ id: 'weekly', label: '주간보고서' }]} active="weekly" onNavigate={noop} collapsed={false} onToggle={noop} onToggleHelp={noop} theme="paper" activeLog={null} onOpenLog={noop} />);
+    render(<AppSidebar top={[]} write={[{ id: 'weekly', label: '주간보고서' }]} active="weekly" onNavigate={noop} collapsed={false} onToggle={noop} onToggleHelp={noop} activeLog={null} onOpenLog={noop} />);
     expect(within(side() as HTMLElement).queryByRole('button', { name: '홈' })).toBeNull();
     expect((side() as HTMLElement).querySelector('[role="img"]')).not.toBeNull();
     cleanup();

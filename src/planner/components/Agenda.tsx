@@ -37,19 +37,21 @@ interface Props {
   flash: string | null;
   /** 작업일지 폴더가 있어 일지에 쓸 수 있는가 */
   canLog: boolean;
+  /** 다음 일정 — 줄 머리에 붉은 점이 찍힌다 */
+  nextKey?: string;
   actions: EventActions;
   onRetry(): void;
   onHelp(): void;
 }
 
-export function Agenda({ today, days, past, cal, changes, linked, notes, focus, flash, canLog, actions, onRetry, onHelp }: Props) {
+export function Agenda({ today, days, past, cal, changes, linked, notes, focus, flash, canLog, nextKey, actions, onRetry, onHelp }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
   const changed = new Map(changes.map((c) => [c.key, c.what]));
 
   if (cal.status && !cal.status.canRead) {
     return (
-      <EmptyBox title="Google 달력이 연결되지 않았습니다" action={{ label: '연결 방법 보기 — 설정(F1)', onClick: onHelp }}>
+      <EmptyBox title="Google 달력이 연결되지 않았습니다" action={{ label: '설정에서 연결하기', onClick: onHelp }}>
         {cal.status.reason === 'credentials-missing'
           ? '자격증명 파일을 찾지 못했습니다. 연결하면 회의·작업 일정이 여기와 위 띠에 나옵니다. 연결 전에도 할 일과 기한은 그대로 쓸 수 있습니다.'
           : '토큰에 달력 읽기 권한이 없습니다. 권한을 더해 다시 동의하면 회의·작업 일정이 여기와 위 띠에 나옵니다. 그 전에도 할 일과 기한은 그대로 쓸 수 있습니다.'}
@@ -63,7 +65,7 @@ export function Agenda({ today, days, past, cal, changes, linked, notes, focus, 
     const dim = !!focus && !(e.date <= focus && focus <= e.endDate);
     return (
       <div key={`${e.key}@${date}`} className="hm-agw">
-        <div className={cx('hm-agr', dim && 'is-dim', flash === e.key && 'is-flash')}>
+        <div className={cx('hm-agr', dim && 'is-dim', flash === e.key && 'is-flash', nextKey === e.key && date >= today && 'is-next')}>
         <button
           type="button"
           className={cx('hm-ag', off && 'is-off')}
@@ -90,8 +92,8 @@ export function Agenda({ today, days, past, cal, changes, linked, notes, focus, 
               <span className="hm-ag-w">
                 {e.client && <span className="hm-chip">{e.client}</span>}
                 <span>{KIND_LABEL[e.kind]}</span>
-                {e.location && <span>· {e.location}</span>}
-                {e.recurring && <span>· 반복</span>}
+                {e.location && <span>{e.location}</span>}
+                {e.recurring && <span>반복</span>}
               </span>
             )}
           </span>
@@ -172,14 +174,14 @@ export function Agenda({ today, days, past, cal, changes, linked, notes, focus, 
         </section>
       ))}
       {actions.edit && (
-        <button type="button" className="hm-addev" onClick={() => actions.edit?.(null)}>
-          ＋ 일정 추가 <span style={{ color: 'var(--fg-muted)' }}>· Google 달력에 만들기</span>
+        <button type="button" className="hm-addev" title="Google 달력에 일정을 만듭니다" onClick={() => actions.edit?.(null)}>
+          ＋ 일정 추가
         </button>
       )}
       {past.length > 0 && (
         <section className="hm-agd">
           <div className="hm-cap">
-            지난 일정 <i className="hm-num">{past.length} · 최근 7일</i>
+            지난 일정 <i className="hm-num">{past.length} (최근 7일)</i>
             <button type="button" className="hm-mini" style={{ marginLeft: 'auto' }} aria-expanded={showPast} onClick={() => setShowPast((v) => !v)}>
               {showPast ? '접기' : '보기'}
             </button>

@@ -95,7 +95,7 @@ export function EventDialog({ event, date, busy, onSubmit, onClose }: Props) {
       footer={
         <>
           {error && (
-            <span className="text-[12px]" style={{ color: 'var(--stamp-red)' }} role="alert">
+            <span className="text-note" style={{ color: 'var(--stamp-red)' }} role="alert">
               {error}
             </span>
           )}

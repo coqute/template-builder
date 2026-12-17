@@ -69,10 +69,10 @@ export function AiReviewDialog({ title, review, onApply, onClose }: Props) {
       >
         <header className="flex items-start justify-between gap-3 border-b border-rule px-5 py-3">
           <div className="min-w-0">
-            <h2 id="ai-review-title" className="text-sm font-semibold text-fg">
+            <h2 id="ai-review-title" className="text-head leading-5 font-semibold text-fg">
               {title}
             </h2>
-            <p className="mt-0.5 text-[11px] text-fg-muted">
+            <p className="mt-0.5 text-note text-fg-muted">
               {modelLabel(review.model)}
               {review.fallbackUsed ? ' (대체 모델이 이어 받음)' : ''} · 입력 {review.usage.input.toLocaleString()} ·
               출력 {review.usage.output.toLocaleString()} 토큰{review.usage.thinking ? `(생각 ${review.usage.thinking.toLocaleString()} 포함)` : ''}
@@ -88,8 +88,8 @@ export function AiReviewDialog({ title, review, onApply, onClose }: Props) {
         <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-3">
           {review.notes.length > 0 && (
             <section className="mb-4 rounded-card border border-rule bg-bg p-3" aria-label="확인할 점">
-              <h3 className="mb-1.5 text-xs font-semibold text-fg">확인할 점 — 직접 판단해 고치세요</h3>
-              <ul className="space-y-1 text-[12.5px] leading-relaxed text-fg-soft">
+              <h3 className="mb-1.5 text-note leading-4 font-semibold text-fg">확인할 점 — 직접 판단해 고치세요</h3>
+              <ul className="space-y-1 text-body leading-relaxed text-fg-soft">
                 {review.notes.map((n, i) => (
                   <li key={i}>
                     {n.group && <span className="mr-1.5 font-semibold text-fg">{n.group}</span>}
@@ -101,11 +101,11 @@ export function AiReviewDialog({ title, review, onApply, onClose }: Props) {
           )}
 
           {review.changes.length === 0 ? (
-            <p className="py-8 text-center text-[13px] text-fg-muted">다듬을 곳이 없습니다. 지금 내용 그대로 두세요.</p>
+            <p className="py-8 text-center text-body text-fg-muted">다듬을 곳이 없습니다. 지금 내용 그대로 두세요.</p>
           ) : (
             groups.map(([group, list]) => (
               <section key={group} className="mb-4">
-                <h3 className="mb-1.5 text-[12.5px] font-semibold text-fg">{group}</h3>
+                <h3 className="mb-1.5 text-body font-semibold text-fg">{group}</h3>
                 <ul className="divide-y divide-[var(--rule)] rounded-card border border-rule">
                   {list.map((c) => (
                     <li key={c.id} className={`flex gap-3 px-3 py-2 ${c.ok ? '' : 'opacity-70'}`}>
@@ -118,10 +118,10 @@ export function AiReviewDialog({ title, review, onApply, onClose }: Props) {
                         onChange={() => toggle(c.id)}
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="mb-0.5 text-[11px] font-semibold text-fg-muted">{c.label}</div>
+                        <div className="mb-0.5 text-note font-semibold text-fg-muted">{c.label}</div>
                         <TextCompare before={c.before} after={c.after} />
                         {!c.ok && (
-                          <div className="mt-1 flex items-center gap-1 text-[11.5px]" style={{ color: 'var(--stamp-red)' }}>
+                          <div className="mt-1 flex items-center gap-1 text-note" style={{ color: 'var(--stamp-red)' }}>
                             <AlertTriangle size={12} aria-hidden="true" /> 적용하지 않음 — {c.reason}
                           </div>
                         )}
@@ -139,13 +139,13 @@ export function AiReviewDialog({ title, review, onApply, onClose }: Props) {
             <button
               type="button"
               onClick={() => setPicked(allOn ? new Set() : new Set(applicable.map((c) => c.id)))}
-              className="rounded-sharp border border-rule px-2.5 py-1 text-[11.5px] text-fg-soft hover:bg-bg-sunken"
+              className="rounded-sharp border border-rule px-2.5 py-1 text-note text-fg-soft hover:bg-bg-sunken"
             >
               {allOn ? '모두 해제' : '모두 선택'}
             </button>
           )}
           <span className="flex-1" />
-          <button type="button" onClick={onClose} className="rounded-sharp border border-rule px-3 py-1.5 text-xs text-fg-soft hover:bg-bg-sunken">
+          <button type="button" onClick={onClose} className="rounded-sharp border border-rule px-3 py-1.5 text-note leading-4 text-fg-soft hover:bg-bg-sunken">
             취소
           </button>
           <button
@@ -153,7 +153,7 @@ export function AiReviewDialog({ title, review, onApply, onClose }: Props) {
             type="button"
             disabled={picked.size === 0}
             onClick={() => onApply(picked)}
-            className="rounded-sharp px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+            className="rounded-sharp px-3.5 py-1.5 text-note leading-4 font-semibold disabled:opacity-40"
             style={{ background: 'var(--accent)', color: 'var(--bg)' }}
           >
             {picked.size > 0 ? `고른 ${picked.size}곳 적용` : '적용할 곳을 고르세요'}
@@ -168,7 +168,7 @@ export function AiReviewDialog({ title, review, onApply, onClose }: Props) {
 function TextCompare({ before, after }: { before: string; after: string }) {
   const parts = diffWords(before, after);
   return (
-    <div className="space-y-0.5 whitespace-pre-wrap text-[13px] leading-relaxed">
+    <div className="space-y-0.5 whitespace-pre-wrap text-body leading-relaxed">
       {before && (
         <div className="text-fg-muted">
           {parts

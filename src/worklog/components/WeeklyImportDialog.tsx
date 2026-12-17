@@ -159,7 +159,7 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
       labelId="wl-weekly-title"
       footer={
         <>
-          <span className="min-w-0 flex-1 text-[11px] text-fg-muted">
+          <span className="min-w-0 flex-1 text-note text-fg-muted">
             {result
               ? `일지 ${result.stats.files}개 → 항목 ${result.stats.items}개 (작업한 날 ${result.stats.days}일${result.stats.merged ? `, 같은 사안 ${result.stats.merged}건 합침` : ''})${check ? ` · 오류 ${check.errors} · 경고 ${check.warnings}` : ''}`
               : ''}
@@ -181,15 +181,15 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
       }
     >
       {error ? (
-        <p className="flex items-center gap-1.5 text-[12.5px]" style={{ color: 'var(--stamp-red)' }}>
+        <p className="flex items-center gap-1.5 text-body" style={{ color: 'var(--stamp-red)' }}>
           <AlertTriangle size={13} /> {error}
         </p>
       ) : !result || !config ? (
-        <p className="flex items-center gap-2 py-8 text-[12.5px] text-fg-muted">
+        <p className="flex items-center gap-2 py-8 text-body text-fg-muted">
           <Loader2 size={14} className="animate-spin" /> 작업일지와 지난 주간보고를 읽는 중…
         </p>
       ) : (
-        <div className="space-y-3 text-[12.5px]">
+        <div className="space-y-3 text-body">
           <div className="flex flex-wrap items-end gap-3">
             <label className="block">
               <span className="mb-1 block font-semibold text-fg">보고 주 (월요일)</span>
@@ -197,15 +197,15 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
             </label>
             <div className="flex gap-1" aria-label="일자별 일지 수">
               {perDay.map((d) => (
-                <span key={d.date} className="rounded-sharp border border-rule px-1.5 py-0.5 text-[11px]" style={d.n ? undefined : { color: 'var(--fg-muted)' }} title={d.date}>
+                <span key={d.date} className="rounded-sharp border border-rule px-1.5 py-0.5 text-note" style={d.n ? undefined : { color: 'var(--fg-muted)' }} title={d.date}>
                   {d.date.slice(5)} {weekdayOf(d.date)} {d.n ? `· ${d.n}` : '–'}
                 </span>
               ))}
             </div>
           </div>
-          <table className="w-full text-[12px]">
+          <table className="w-full text-note">
             <thead>
-              <tr className="text-left text-[11px] text-fg-muted">
+              <tr className="text-left text-note text-fg-muted">
                 <th className="pb-1 font-medium">작업일지 폴더 · 고객사 표지</th>
                 <th className="pb-1 font-medium">[고객사] 토큰</th>
                 <th className="pb-1 font-medium">@CUS 기본값</th>
@@ -243,10 +243,10 @@ export function WeeklyImportDialog({ currentMd, author, company, recentFiles, on
               ))}
             </tbody>
           </table>
-          <p className="text-[11px] text-fg-muted">
+          <p className="text-note text-fg-muted">
             요청자별 @CUS는 지난 주간보고 {learn?.reports ?? 0}개에서 배웠습니다(요청자 {learn?.contactCus.size ?? 0}명). 처음 보는 요청자·요청자 없는 사안은 폴더 기본값을 씁니다.
           </p>
-          <pre className="max-h-[38vh] overflow-auto whitespace-pre-wrap rounded-sharp border border-rule bg-bg-sunken p-2.5 font-mono text-[11.5px] leading-relaxed text-fg-soft">{result.md}</pre>
+          <pre className="max-h-[38vh] overflow-auto whitespace-pre-wrap rounded-sharp border border-rule bg-bg-sunken p-2.5 font-mono text-note leading-relaxed text-fg-soft">{result.md}</pre>
         </div>
       )}
     </Modal>

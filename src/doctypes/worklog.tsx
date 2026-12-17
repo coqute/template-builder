@@ -12,7 +12,7 @@ import { WorklogCustomersDialog } from '../worklog/components/WorklogCustomersDi
 import { WorklogStatusBar } from '../worklog/components/WorklogStatusBar';
 import { BlockFromChatDialog } from '../worklog/components/BlockFromChatDialog';
 import { caseClient, caseTag, countByClient, customerNames, customerSettings, defaultCustomer, folderDefaultClient } from '../worklog/customers';
-import { isoToday, parseWorklog, weekdayOf } from '../worklog/format';
+import { isoToday, parseWorklog, weekdayOf, type WlLineKind } from '../worklog/format';
 import { lintWorklog } from '../worklog/lint';
 import { clientsByFile } from '../worklog/search';
 import { useCustomersVersion } from '../worklog/useCustomers';
@@ -30,12 +30,13 @@ import '../styles/planner.css';
 import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
 import type { DocTypeModule, DocTypeWorkspaceProps } from './registry';
 
-const MARKER_BUTTONS: Array<{ kind: MarkerKind; label: string; hint: string }> = [
-  { kind: 'case', label: '■ 사안', hint: 'Ctrl+1 · 무엇을 해야 했는가 — ■ (요청자/채널) 사안' },
-  { kind: 'act', label: '▶ 수행', hint: 'Ctrl+2 · 내가 한 일 (시간순)' },
-  { kind: 'fact', label: '- 사실', hint: 'Ctrl+3 · 그 결과 확정된 사실 (Tab → 부연)' },
-  { kind: 'detail', label: '> 부연', hint: 'Ctrl+4 · 사실을 이해하는 데 필요한 한 줄 (Shift+Tab → 사실)' },
-  { kind: 'note', label: '※ 참고', hint: 'Ctrl+5 · ■ 아래 배경·상태, ▶ 뒤에는 전달물(원문 그대로)' },
+/** 줄 기호 — 커서가 있는 줄의 종류가 눌린 채로 보인다. `is`는 같은 기호를 쓰는 줄 종류들 */
+const MARKER_BUTTONS: Array<{ kind: MarkerKind; name: string; hint: string; is: WlLineKind[] }> = [
+  { kind: 'case', name: '사안', hint: '무엇을 해야 했는가 — ■ (요청자/채널) 사안 (Ctrl+1)', is: ['case'] },
+  { kind: 'act', name: '수행', hint: '내가 한 일, 시간순으로 (Ctrl+2)', is: ['act'] },
+  { kind: 'fact', name: '사실', hint: '그 결과 확정된 사실. Tab을 누르면 부연이 됩니다 (Ctrl+3)', is: ['fact'] },
+  { kind: 'detail', name: '부연', hint: '사실을 이해하는 데 필요한 한 줄. Shift+Tab을 누르면 사실이 됩니다 (Ctrl+4)', is: ['detail'] },
+  { kind: 'note', name: '참고', hint: '■ 아래에는 배경과 상태, ▶ 뒤에는 보낸 쿼리나 스크립트를 원문 그대로 (Ctrl+5)', is: ['note', 'deliverable'] },
 ];
 
 function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
@@ -96,7 +97,8 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   const planner = useMemo(plannerApi, []);
   const [plan, setPlan] = useState<PlannerState | null>(null);
   const [canEvent, setCanEvent] = useState(false);
-  const [linkTarget, setLinkTarget] = useState<WorklogAnchor | null>(null);
+  /** 달기 창 — 이 일지의 사안들과 처음 고를 사안 */
+  const [linkTarget, setLinkTarget] = useState<{ cases: WorklogAnchor[]; at: number } | null>(null);
   const [linking, setLinking] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -174,15 +176,20 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
 
   const openLink = () => {
     if (!wl.current) return void toast.info('일지를 먼저 여세요.');
-    const block = caseAtLine(doc, editorRef.current?.cursorLine() ?? 0);
-    if (!block || !block.title.trim()) return void toast.info('커서를 ■ 사안 안에 두고 다시 실행하세요.');
-    setLinkTarget(anchorOf({ folder: wl.current.folder, name: wl.current.name, date: wl.current.date }, doc, block));
+    const ref = { folder: wl.current.folder, name: wl.current.name, date: wl.current.date };
+    const blocks = doc.blocks.filter((b) => b.kind === 'case' && b.title.trim());
+    if (blocks.length === 0) return void toast.info('이 일지에는 아직 ■ 사안이 없습니다. 사안을 적은 뒤 다시 누르세요.');
+    // 커서가 사안 안에 있으면 그 사안을, 아니면 마지막 사안을 먼저 고른다 — 창에서 바꿀 수 있다.
+    // 전에는 커서가 사안 밖에 있으면 안내만 뜨고 아무 일도 없었다(막 연 일지는 커서가 늘 1행이라 처음에는 꼭 그랬다)
+    const here = caseAtLine(doc, editorRef.current?.cursorLine() ?? 0);
+    const at = blocks.findIndex((b) => b === here);
+    setLinkTarget({ cases: blocks.map((b) => anchorOf(ref, doc, b)), at: at >= 0 ? at : blocks.length - 1 });
   };
 
   const submitLink = async (req: LinkRequest) => {
-    const anchor = linkTarget;
+    const anchor = req.anchor;
     const file = wl.current;
-    if (!anchor || !file) return;
+    if (!file) return;
     setLinking(true);
     let focus: { kind: 'home-focus'; taskId?: string; eventKey?: string } | null = null;
     let next: PlannerState | null = null;
@@ -294,6 +301,8 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     },
   });
 
+  /** 커서가 있는 줄의 종류 — 줄 기호 단추가 그것을 눌린 채로 보인다 */
+  const lineKind = wl.current ? doc.lines[cursorLine - 1]?.kind : undefined;
   const noRoot = wl.config !== null && !wl.config.root;
   return (
     <>
@@ -313,7 +322,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
             />
             <Btn
               label="일정·할 일 달기"
-              shortcut="Ctrl+Shift+D · 커서가 있는 ■ 사안에 기한(할 일)이나 달력 일정을 달아 홈에 올림"
+              shortcut="Ctrl+Shift+D · ■ 사안에 기한(할 일)이나 달력 일정을 달아 홈에 올림"
               icon={<CalendarPlus size={14} />}
               disabled={!wl.current}
               onClick={openLink}
@@ -337,7 +346,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           toolbarSlot,
         )}
       {linkTarget && (
-        <LinkDialog anchor={linkTarget} today={isoToday()} canEvent={canEvent} busy={linking} onSubmit={(req) => void submitLink(req)} onClose={() => setLinkTarget(null)} />
+        <LinkDialog cases={linkTarget.cases} at={linkTarget.at} today={isoToday()} canEvent={canEvent} busy={linking} onSubmit={(req) => void submitLink(req)} onClose={() => setLinkTarget(null)} />
       )}
       {createOpen && wl.config && (
         <WorklogCreateDialog
@@ -379,8 +388,8 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           {noRoot ? (
             <EmptyRoot onPick={() => void wl.pickRoot()} />
           ) : (
-            <div className="h-full">
-                <div className="flex h-9 items-center justify-between gap-2 overflow-hidden border-b border-rule bg-bg-deep px-2 text-[11px]">
+            <div className="flex h-full flex-col">
+                <div className="tb-pane-h overflow-hidden" style={{ paddingLeft: 8 }}>
                   {/* 지금 연 일지의 이름이 곧 고르는 단추다. ‹ ›는 이름 앞의 정해진 자리에 둔다 — 제목 길이에 따라 옮겨 다니지 않게 */}
                   <div className="flex min-w-0 flex-1 items-center gap-0.5">
                     <StepButton to={beside.older} dir="older" onGo={(f) => void wl.open(f)} />
@@ -429,25 +438,25 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                       )}
                     </Chooser>
                   </div>
-                  <div className="flex shrink-0 items-center gap-0.5" role="toolbar" aria-label="줄 기호">
-                    {picker && (
-                      <label className="mr-1 flex items-center gap-1 text-fg-muted" title="커서가 있는 ■ 사안의 고객사 — 바꾸면 사안 줄에 [고객사] 표지를 달거나 뗍니다">
-                        고객사
-                        <select
-                          aria-label="이 사안의 고객사"
-                          value={picker.value}
-                          disabled={!picker.hasCase}
-                          onChange={(e) => editorRef.current?.setCaseTag(caseTag(picker.folder, e.target.value))}
-                          className="max-w-[150px] rounded-sharp border border-rule bg-bg px-1 py-0.5 text-[11px] text-fg outline-none focus:border-fg disabled:opacity-40"
-                        >
-                          {picker.options.map((o) => (
-                            <option key={o.value} value={o.value}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
+                  {picker && (
+                    <label className="flex shrink-0 items-center gap-1.5" title="커서가 있는 ■ 사안의 고객사. 바꾸면 사안 줄에 [고객사] 표지가 달리거나 떼어집니다">
+                      <span>고객사</span>
+                      <select
+                        aria-label="이 사안의 고객사"
+                        value={picker.value}
+                        disabled={!picker.hasCase}
+                        onChange={(e) => editorRef.current?.setCaseTag(caseTag(picker.folder, e.target.value))}
+                        className="tb-select max-w-[150px]"
+                      >
+                        {picker.options.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <div className="wl-keys" role="toolbar" aria-label="줄 기호">
                     {MARKER_BUTTONS.map((m) => (
                       <button
                         key={m.kind}
@@ -457,15 +466,16 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                         onClick={() => editorRef.current?.setMarker(m.kind)}
                         title={m.hint}
                         aria-label={`${MARKERS[m.kind].trim()} 줄로 바꾸기`}
-                        className="rounded-sharp border border-transparent px-1.5 py-0.5 text-[11px] text-fg-soft hover:border-rule hover:bg-bg-sunken hover:text-fg disabled:opacity-40"
+                        aria-pressed={!!lineKind && m.is.includes(lineKind)}
                       >
-                        {m.label}
+                        <i aria-hidden="true">{MARKERS[m.kind].trim()}</i>
+                        {m.name}
                       </button>
                     ))}
                   </div>
                 </div>
                 {wl.conflict && (
-                  <div className="flex flex-wrap items-center gap-2 border-b border-rule px-3 py-2 text-[12px]" style={{ background: 'var(--bg-sunken)' }} role="alert">
+                  <div className="flex flex-wrap items-center gap-2 border-b border-rule px-3 py-2 text-note" style={{ background: 'var(--bg-sunken)' }} role="alert">
                     <span className="min-w-0 flex-1 text-fg">
                       다른 프로그램에서 이 파일이 바뀌었습니다(작업일지 루틴의 덧붙이기가 아닌 변경). 자동 저장을 멈췄습니다 — 어느 쪽을 쓸지 고르세요.
                     </span>
@@ -477,7 +487,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                     </button>
                   </div>
                 )}
-                <div className={wl.conflict ? 'h-[calc(100%-36px-41px)]' : 'h-[calc(100%-36px)]'}>
+                <div className="min-h-0 flex-1">
                   {wl.current ? (
                     <WorklogEditor
                       ref={editorRef}
@@ -519,12 +529,12 @@ function EmptyRoot({ onPick }: { onPick: () => void }) {
     <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
       <NotebookPen size={28} className="text-fg-muted" aria-hidden="true" />
       <div>
-        <p className="text-sm font-semibold text-fg">작업일지 폴더를 고르세요</p>
-        <p className="mt-1 max-w-[440px] text-[12px] leading-relaxed text-fg-muted">
+        <p className="text-head leading-5 font-semibold text-fg">작업일지 폴더를 고르세요</p>
+        <p className="mt-1 max-w-[440px] text-note leading-relaxed text-fg-muted">
           [YYYY-MM-DD] 제목.txt 파일이 든 폴더, 또는 그런 폴더들이 들어 있는 위 폴더를 고르면 됩니다. 파일은 그 자리에서 읽고 쓰며 다른 곳으로 옮기지 않습니다.
         </p>
       </div>
-      <button type="button" onClick={onPick} className="rounded-sharp px-3.5 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent)', color: 'var(--bg)' }}>
+      <button type="button" onClick={onPick} className="rounded-sharp px-3.5 py-1.5 text-note leading-4 font-semibold" style={{ background: 'var(--accent)', color: 'var(--bg)' }}>
         폴더 고르기
       </button>
     </div>
@@ -534,13 +544,13 @@ function EmptyRoot({ onPick }: { onPick: () => void }) {
 function EmptyFile({ hasFiles, onToday, onChoose }: { hasFiles: boolean; onToday: () => void; onChoose: () => void }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-      <p className="text-[12.5px] text-fg-muted">{hasFiles ? '오늘 일지를 열거나, 지난 일지를 골라 여세요.' : '아직 일지가 없습니다.'}</p>
+      <p className="text-body text-fg-muted">{hasFiles ? '오늘 일지를 열거나, 지난 일지를 골라 여세요.' : '아직 일지가 없습니다.'}</p>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onToday} className="rounded-sharp px-3.5 py-1.5 text-xs font-semibold" style={{ background: 'var(--accent)', color: 'var(--bg)' }}>
+        <button type="button" onClick={onToday} className="rounded-sharp px-3.5 py-1.5 text-note leading-4 font-semibold" style={{ background: 'var(--accent)', color: 'var(--bg)' }}>
           오늘 일지 (Ctrl+N)
         </button>
         {hasFiles && (
-          <button type="button" onClick={onChoose} className="rounded-sharp border border-rule-strong px-3.5 py-1.5 text-xs text-fg hover:border-fg">
+          <button type="button" onClick={onChoose} className="rounded-sharp border border-rule-strong px-3.5 py-1.5 text-note leading-4 text-fg hover:border-fg">
             일지 고르기 (Ctrl+F)
           </button>
         )}

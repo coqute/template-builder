@@ -44,10 +44,10 @@ describe('Gmail 초안 훅', () => {
     expect('text' in first).toBe(false);
     expect(first.images).toEqual([]);
     expect(vi.mocked(toast.success).mock.calls.map((c) => c[0])).toEqual([
-      '임시보관함에 생성됨 — Gmail에서 검토 후 발송하세요.',
+      '임시보관함에 넣었습니다 — Gmail에서 검토 후 발송하세요.',
       '기존 임시보관함 초안을 업데이트했습니다 — Gmail에서 검토 후 발송하세요.',
-      '임시보관함에 생성됨 — Gmail에서 검토 후 발송하세요.',
-      '임시보관함에 생성됨 — Gmail에서 검토 후 발송하세요.',
+      '임시보관함에 넣었습니다 — Gmail에서 검토 후 발송하세요.',
+      '임시보관함에 넣었습니다 — Gmail에서 검토 후 발송하세요.',
     ]);
   });
 
@@ -61,7 +61,7 @@ describe('Gmail 초안 훅', () => {
     await act(async () => result.current.createDraft({ ...REQ, text: '표', images }, { note }));
     expect(createGmailDraft.mock.calls[0][0]).toMatchObject({ text: '표', images });
     expect(vi.mocked(toast.success).mock.calls.map((c) => c[0])).toEqual([
-      '임시보관함에 생성됨 (이미지 1개 인라인 포함) — Gmail에서 검토 후 발송하세요.',
+      '임시보관함에 넣었습니다 (이미지 1개 인라인 포함) — Gmail에서 검토 후 발송하세요.',
       '기존 임시보관함 초안을 업데이트했습니다 (이미지 1개 인라인) — Gmail에서 검토 후 발송하세요.',
     ]);
   });

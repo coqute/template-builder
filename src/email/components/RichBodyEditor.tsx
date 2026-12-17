@@ -371,7 +371,7 @@ export function RichBodyEditor({ initialHtml, onChange, placeholder, onImageOver
                 insertHtmlAtCursor(`${escapeHtml(text).replace(/\n/g, '<br/>')}`);
                 e.target.value = '';
               }}
-              className="max-w-[160px] rounded-sharp border border-rule bg-bg-elevated px-1.5 py-0.5 text-[11px] text-fg-soft outline-none focus:border-fg"
+              className="max-w-[160px] rounded-sharp border border-rule bg-bg-elevated px-1.5 py-0.5 text-note text-fg-soft outline-none focus:border-fg"
             >
               <option value="">문구 삽입…</option>
               {presets.map((p, i) => (
@@ -413,7 +413,7 @@ export function RichBodyEditor({ initialHtml, onChange, placeholder, onImageOver
             }
           }}
           data-placeholder={placeholder}
-          className="email-body-editor scrollbar-thin h-full overflow-auto px-3 py-2.5 text-[13px] leading-relaxed text-fg outline-none"
+          className="email-body-editor scrollbar-thin h-full overflow-auto px-3 py-2.5 text-body leading-relaxed text-fg outline-none"
         />
         {img && box && (
           <>
@@ -455,7 +455,7 @@ export function RichBodyEditor({ initialHtml, onChange, placeholder, onImageOver
             <div
               role="toolbar"
               aria-label="이미지 크기"
-              className="absolute z-10 flex max-w-[calc(100%-8px)] flex-wrap items-center gap-0.5 rounded-sharp border border-rule-strong bg-bg-elevated px-1 py-0.5 text-[11px] shadow-pop"
+              className="absolute z-10 flex max-w-[calc(100%-8px)] flex-wrap items-center gap-0.5 rounded-sharp border border-rule-strong bg-bg-elevated px-1 py-0.5 text-note shadow-pop"
               style={{ left: Math.max(4, box.left), top: barTop }}
               onMouseDown={(e) => e.preventDefault()}
             >

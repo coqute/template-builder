@@ -13,16 +13,13 @@ interface Props {
 
 export function EmailFieldForm({ template, values, onChange, autoDates, onFollowToday }: Props) {
   return (
-    <div className="space-y-3">
+    // 보낼 메일의 표와 같은 순서 · 같은 모양(왼쪽 칸 이름, 오른쪽 값) — 어느 칸이 메일의 어디로 가는지 눈으로 이어진다.
+    // 칸 이름을 입력 칸 위에 얹던 때보다 한 줄이 절반 높이라 서식 하나가 한 화면에 든다(v0.35.0).
+    <div className="em-form">
       {template.sections.map((section, si) => (
         <fieldset key={si}>
-          {section.title && (
-            <legend className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
-              {section.title}
-            </legend>
-          )}
-          {/* 2단 그리드 — 짧은 필드 반폭, wide/textarea 전폭 */}
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+          {section.title && <legend>{section.title}</legend>}
+          <div>
             {section.fields.map((field) => (
               <Field
                 key={field.key}
@@ -53,10 +50,9 @@ function Field({
   followsToday: boolean;
   onFollowToday?: () => void;
 }) {
-  const fullWidth = field.wide || field.type === 'textarea';
   // 오늘이 기본값인 날짜 칸(요청일자) — 손대지 않으면 글을 쓰는 날의 날짜가 되고, 직접 고르면 그 날짜로 남는다
   const todayDate = field.type === 'date' && field.default === 'today';
-  // 주간보고 비주얼 편집기와 같은 입력(ms-input·ms-area)·캡션(ms-caption) — 두 모드의 인상을 통일
+  // 주간보고 비주얼 편집기와 같은 입력 칸(ms-input·ms-area)을 쓴다
   const inputCls = 'ms-input w-full';
   const id = useId();
   if (todayDate) {
@@ -64,38 +60,33 @@ function Field({
     // 따라가는 중이든 고정이든 날짜 칸은 같은 자리의 같은 요소다 — 날짜를 치는 도중 상태가 바뀌어도 초점이 남는다.
     const fixed = !followsToday;
     return (
-      <div
-        className={['grid gap-x-1.5 gap-y-0.5', fullWidth ? 'col-span-2' : ''].join(' ')}
-        style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}
-      >
-        <label htmlFor={id} className="ms-caption col-span-2">
-          {field.label}
+      <div className="em-row">
+        <label htmlFor={id} className="em-name">
+          <b>
+            {field.label}
+            {field.required && <Must />}
+          </b>
           {fixed ? (
             <span
-              className="font-normal text-fg-muted"
               data-testid={`date-fixed-${field.key}`}
               title="이 날짜 그대로 나갑니다. [오늘로]를 누르면 다시 메일을 쓰는 날의 날짜를 따라갑니다."
             >
-              {' '}
-              · 직접 고른 날짜
+              직접 고른 날짜
             </span>
           ) : (
             <span
-              className="font-normal text-fg-muted"
               data-testid={`date-follows-${field.key}`}
               title="손대지 않으면 메일을 쓰는 날의 날짜가 됩니다. 날짜를 직접 고르면 그 날짜로 남습니다."
             >
-              {' '}
-              · 오늘을 따라감
+              오늘을 따라감
             </span>
           )}
-          {field.required && <span style={{ color: 'var(--stamp-red)' }}> *</span>}
         </label>
+        <div className="flex min-w-0 gap-1.5">
         <input
           id={id}
           type="date"
-          className="ms-input min-w-0"
-          style={fixed && onFollowToday ? undefined : { gridColumn: '1 / -1' }}
+          className="ms-input w-[160px]"
           value={value === 'today' ? '' : value}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -109,17 +100,19 @@ function Field({
             오늘로
           </button>
         )}
+        </div>
       </div>
     );
   }
   return (
-    <label className={['flex flex-col gap-0.5', fullWidth ? 'col-span-2' : ''].join(' ')}>
-      <span className="ms-caption">
-        {field.label}
-        {field.subjectOnly && <span className="text-fg-muted"> · 제목용</span>}
-        {field.bodyLead && <span className="text-fg-muted"> · 본문 서두</span>}
-        {field.introLead && <span className="text-fg-muted"> · 표 위 문단</span>}
-        {field.required && <span style={{ color: 'var(--stamp-red)' }}> *</span>}
+    <label className="em-row">
+      <span className="em-name">
+        <b>
+          {field.label}
+          {field.required && <Must />}
+        </b>
+        {field.introLead && <span>표 위의 문단</span>}
+        {field.bodyLead && <span>요청내용의 첫머리</span>}
       </span>
       {field.type === 'select' ? (
         <select className={inputCls} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -166,5 +159,14 @@ function Field({
         </>
       )}
     </label>
+  );
+}
+
+/** 꼭 채울 칸 — 별표를 읽지 않아도 알게 이름을 단다 */
+function Must() {
+  return (
+    <i title="꼭 채울 칸" aria-label="꼭 채울 칸">
+      *
+    </i>
   );
 }

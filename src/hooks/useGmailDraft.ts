@@ -87,7 +87,7 @@ export function useGmailDraft(): { busy: boolean; createDraft: (req: DraftReques
           await api.openExternal('https://mail.google.com/mail/u/0/#drafts').catch(() => undefined);
         }
         const note = typeof opts.note === 'function' ? opts.note(!!result.updated) : (opts.note ?? '');
-        toast.success(`${result.updated ? '기존 임시보관함 초안을 업데이트했습니다' : '임시보관함에 생성됨'}${note} — Gmail에서 검토 후 발송하세요.`);
+        toast.success(`${result.updated ? '기존 임시보관함 초안을 업데이트했습니다' : '임시보관함에 넣었습니다'}${note} — Gmail에서 검토 후 발송하세요.`);
       } else {
         await fallbackCopy();
         const msg = DRAFT_ERROR_MSG[result.code] ?? `임시보관함 생성 실패: ${result.message}. HTML을 클립보드에 복사했습니다.`;
