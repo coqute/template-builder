@@ -201,7 +201,8 @@ describe('useWeeklyState 파일 저장 정합성', () => {
     // 화면이 막 뜬 때 — 저장된 그대로인 문서에는 되돌리기가 필요 없다
     await act(async () => result.current.openPath('C:\\r\\b.md'));
     expect([result.current.md, result.current.filePath, result.current.dirty]).toEqual(['B', 'C:\\r\\b.md', false]);
-    expect(lastUndo()).toBeUndefined();
+    // 잃을 것이 없으면 알림도 없다 — 작업일지를 누를 때와 같다 (v0.36.1)
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
     // 고치던 파일을 다시 눌러도 덮지 않는다
     act(() => result.current.setMd('B 고침'));
     await act(async () => result.current.openPath('c:/r/B.md'));
