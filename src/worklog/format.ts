@@ -264,10 +264,13 @@ export function parseWorklog(text: string): WlDoc {
   return { titleLine, lines, blocks };
 }
 
-/** 같은 사안 판정용 — 공백·끝 표시·`(M/D 문의 후속)`을 뺀 사안 */
+/**
+ * 같은 사안 판정용 — 공백과 `(M/D 문의 후속)`·`(M/D 접수)`를 뺀 사안.
+ * 새로 쓰는 제목에는 이런 꼬리를 붙이지 않지만(규칙 worklog.same-title) 지난 일지에는 남아 있다.
+ */
 export function caseKey(b: Pick<WlBlock, 'title'>): string {
   return b.title
-    .replace(/\(\d{1,2}\/\d{1,2}\s*[^)]*후속\)/g, '')
+    .replace(/\((?:[^()]*후속|\d{1,2}\/\d{1,2}\s*접수)\)/g, '')
     .replace(/\s+/g, '')
     .toLowerCase();
 }

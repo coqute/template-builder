@@ -7,6 +7,7 @@
  *   node scripts/planner-tool.mjs call <도구> [JSON|@파일|-]  도구 하나 실행
  *
  * 묶은 파일은 node_modules/.cache/tb-planner/ 에 두고, 원본이 바뀌었을 때만 다시 묶는다(esbuild).
+ * 소스를 고치는 중이라 묶이지 않으면 마지막으로 묶인 것으로 돈다 — 일지 루틴이 그 때문에 멈추지 않게. 그 사실은 표준 오류와 도구의 결과에 싣는다.
  * 표준 출력은 MCP 메시지 전용이다 — 여기서는 아무것도 찍지 않는다(알림은 표준 오류로).
  */
 import { promises as fs } from 'node:fs';
@@ -57,11 +58,28 @@ async function bundle() {
   }
 }
 
+const messageOf = (err) => (err instanceof Error ? err.message : String(err));
+
+/** 묶는다. 묶지 못하면 마지막으로 묶인 것이 있을 때만 그것으로 — 알릴 말을 돌려준다 */
+async function ensure() {
+  if (await fresh()) return '';
+  try {
+    await bundle();
+    return '';
+  } catch (err) {
+    const built = await fs.stat(OUT).catch(() => null);
+    if (!built) throw err;
+    const note = `소스를 묶지 못해 ${built.mtime.toLocaleString('sv-SE').slice(0, 16)}에 묶은 것으로 돌고 있습니다 — 규칙이 최신이 아닐 수 있습니다.`;
+    process.stderr.write(`${note}\n${messageOf(err)}\n`);
+    return note;
+  }
+}
+
 try {
-  if (!(await fresh())) await bundle();
+  const note = await ensure();
   const { main } = await import(`${pathToFileURL(OUT).href}?t=${Date.now()}`);
-  process.exitCode = await main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2), note);
 } catch (err) {
-  process.stderr.write(`플래너 도구를 시작하지 못했습니다: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.stderr.write(`플래너 도구를 시작하지 못했습니다: ${messageOf(err)}\n`);
   process.exitCode = 1;
 }

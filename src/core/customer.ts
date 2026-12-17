@@ -7,7 +7,7 @@
  * 그래서 이 칸을 항목과 비교하는 것은 칸의 값이 고객사 이름일 때만이다.
  */
 import type { LocationBlock, WeekReport } from './types';
-import { WORK_CATEGORIES } from './types';
+import { MAKER_CUS, WORK_CATEGORIES } from './types';
 import { site } from './site-config';
 
 /**
@@ -134,10 +134,11 @@ function teamStyle(report: WeekReport): boolean {
  * 1. 칸 값이 이 보고서 항목에 쓰인 고객사면 그 표기 (`제트플러스` → 보고서가 쓴 `AB Z+`)
  * 2. 이 보고서에서 같은 칸 값 아래(이 행 포함) 쓴 항목 고객사 (`한강 SRE` 행 → `AB Z+`)
  * 3. 칸에 팀·부서를 쓰는 보고서면 비워 둔다(모르는 팀에 팀명을 고객사로 넣지 않는다), 아니면 칸 값 그대로
- * 제조사문의·미팅·테스트 같은 작업구분은 고객사가 아니므로 채우지 않는다.
+ * 미팅·테스트 같은 작업구분은 고객사가 아니므로 채우지 않는다. 제조사 문의 칸은 대괄호에도 같은 말을 쓴다(`[Vendor 문의]`).
  */
 export function clientForRow(report: WeekReport, block: Pick<LocationBlock, 'customer'>): string {
   const row = block.customer.trim();
+  if (row === MAKER_CUS) return row;
   if (!row || WORK_CATEGORIES.includes(row)) return '';
   const k = customerKey(row);
   const known = knownClients(report);

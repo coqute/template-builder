@@ -137,7 +137,7 @@ describe('플래너 도구 — 고객사 표지', () => {
     ]);
   });
 
-  it('사안에서 올린 할 일의 고객사, 그 사안의 후속 블록 — 같은 표지를 단다', async () => {
+  it('사안에서 올린 할 일의 고객사, 그 사안을 이어 적는 블록 — 같은 표지를 단다', async () => {
     const hit = await run('planner_worklog_find_case', { query: '다솜라이프' });
     const c = hit.cases[0].case;
     const { task } = await run('planner_task_add', { title: '접속 오류 문의', case: c });
@@ -149,10 +149,10 @@ describe('플래너 도구 — 고객사 표지', () => {
       ['가이드 문서 작성', ''],
       ['접속 오류 문의', 'AB Z+'],
     ]);
-    const r = await run('planner_worklog_append_followup', { case: c, lines: ['▶ 로그 수신 — 원인 확인'] });
-    expect(r).toMatchObject({ folder: FOLDER, created: true });
+    const r = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '로그 검토하여 원인 확인' }] });
+    expect(r).toMatchObject({ folder: FOLDER, created: true, case: { client: '다솜라이프', caseKey: c.caseKey } });
     const text = await readFile(path.join(root, FOLDER, r.file), 'utf8');
-    expect(text).toBe(`[${TODAY}] 접속 오류 문의\n\n■ [다솜라이프] (김철수/메일) 접속 오류 문의 (12/1 문의 후속)\n▶ 로그 수신 — 원인 확인\n`);
+    expect(text).toBe(`[${TODAY}] 접속 오류 문의\n\n■ [다솜라이프] (김철수/메일) 접속 오류 문의\n\n▶ 로그 검토하여 원인 확인\n`);
   });
 
   it('설정이 없으면 대괄호는 사안 글이다 — 전과 같다', async () => {

@@ -9,7 +9,7 @@ import { useWeeklyState } from '../src/hooks/useWeeklyState';
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
   Toaster: () => null,
 }));
 import { toast } from 'sonner';
@@ -187,6 +187,33 @@ describe('useWeeklyState 파일 저장 정합성', () => {
     await act(async () => result.current.saveFile());
     expect(result.current.filePath).toBeNull();
     expect(result.current.dirty).toBe(false);
+    expect(vi.mocked(toast.error)).toHaveBeenCalled();
+    (window as unknown as { reportApi: unknown }).reportApi = undefined;
+  });
+
+  it('사이드바에서 누른 주간보고 — 저장하지 않은 문서는 되돌릴 수 있고, 이미 열린 파일은 고치던 내용을 지킨다 (v0.36.0)', async () => {
+    const disk: Record<string, string> = { 'C:\\r\\a.md': 'A', 'C:\\r\\b.md': 'B' };
+    stubApi({ readPath: vi.fn(async (p: string) => (disk[p] === undefined ? { ok: false, error: '없는 파일' } : { ok: true, content: disk[p] })) });
+    const lastUndo = () => (vi.mocked(toast.success).mock.calls.at(-1)?.[1] as { action: { label: string; onClick: () => void } } | undefined)?.action;
+    store.set('tb:md-file-path:v1', 'C:\\r\\a.md');
+    store.set('tb:md-draft:v1', 'A');
+    const { result } = renderHook(() => useWeeklyState('김테스트'));
+    // 화면이 막 뜬 때 — 저장된 그대로인 문서에는 되돌리기가 필요 없다
+    await act(async () => result.current.openPath('C:\\r\\b.md'));
+    expect([result.current.md, result.current.filePath, result.current.dirty]).toEqual(['B', 'C:\\r\\b.md', false]);
+    expect(lastUndo()).toBeUndefined();
+    // 고치던 파일을 다시 눌러도 덮지 않는다
+    act(() => result.current.setMd('B 고침'));
+    await act(async () => result.current.openPath('c:/r/B.md'));
+    expect(result.current.md).toBe('B 고침');
+    // 고치던 채로 다른 파일을 열면 되돌릴 수 있다 — 저장 안 됨 표시까지
+    await act(async () => result.current.openPath('C:\\r\\a.md'));
+    expect(result.current.md).toBe('A');
+    act(() => lastUndo()?.onClick());
+    expect([result.current.md, result.current.filePath, result.current.dirty]).toEqual(['B 고침', 'C:\\r\\b.md', true]);
+    // 없는 파일이면 지금 문서를 그대로 둔다
+    await act(async () => result.current.openPath('C:\\r\\없음.md'));
+    expect(result.current.md).toBe('B 고침');
     expect(vi.mocked(toast.error)).toHaveBeenCalled();
     (window as unknown as { reportApi: unknown }).reportApi = undefined;
   });

@@ -82,9 +82,10 @@ afterEach(cleanup);
 
 async function mount(props: Partial<Parameters<typeof FolderTree>[0]> = {}) {
   const onOpenLog = vi.fn();
-  render(<FolderTree activeLog={null} onOpenLog={onOpenLog} {...props} />);
+  const onOpenWeekly = vi.fn();
+  render(<FolderTree activeLog={null} onOpenLog={onOpenLog} activeWeekly={null} onOpenWeekly={onOpenWeekly} {...props} />);
   await findRow('Document');
-  return { onOpenLog };
+  return { onOpenLog, onOpenWeekly };
 }
 
 describe('붙인 폴더', () => {
@@ -102,7 +103,7 @@ describe('붙인 폴더', () => {
 
   it('붙인 폴더가 없으면 붙이는 길만 보인다 — 작업일지 폴더가 스스로 나타나지 않는다', async () => {
     fake.roots = [];
-    render(<FolderTree activeLog={null} onOpenLog={vi.fn()} />);
+    render(<FolderTree activeLog={null} onOpenLog={vi.fn()} activeWeekly={null} onOpenWeekly={vi.fn()} />);
     await screen.findByText(/자주 여는 폴더를 여기에 붙여 둡니다/);
     expect(document.querySelectorAll('button.tb-it.is-root')).toHaveLength(0);
     expect(row('폴더 붙이기')).toBeTruthy();
@@ -178,6 +179,28 @@ describe('붙인 폴더', () => {
     fireEvent.click(row('소개서.pdf'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('앱에서 열지 않습니다')));
     expect(fake.api.open).toHaveBeenLastCalledWith({ root: DOC, rel: '소개서.pdf' });
+  });
+
+  it('주간보고 파일은 어느 폴더에 있든 주간보고 화면에서 열고, 열려 있는 파일의 줄을 켠다 — 다른 .md는 기본 프로그램으로 (v0.36.0)', async () => {
+    const WEEKLY = '[2026.11.16 ~ 2026.11.22] 홍길동 주간보고서.md';
+    fake.tree[`${DOC}|`] = [file(WEEKLY), file('[2026.11.09 ~ 2026.11.15] 홍길동 주간보고서.md'), file('설치 안내.md')];
+    fake.tree[`${INNER_PATH}|`] = [file(WEEKLY)];
+    fake.roots = [{ id: DOC, name: 'Document', path: DOC }, INNER];
+    const { onOpenWeekly, onOpenLog } = await mount({ activeWeekly: `${DOC.toLowerCase()}\\${WEEKLY}` });
+    fireEvent.click(row('Document'));
+    fireEvent.click(await findRow('[2026.11.09 ~ 2026.11.15] 홍길동 주간보고서.md'));
+    expect(onOpenWeekly).toHaveBeenLastCalledWith(`${DOC}\\[2026.11.09 ~ 2026.11.15] 홍길동 주간보고서.md`);
+    expect(row(WEEKLY).getAttribute('aria-current')).toBe('page');
+    expect(row('[2026.11.09 ~ 2026.11.15] 홍길동 주간보고서.md').getAttribute('aria-current')).toBeNull();
+    expect(fake.api.open).not.toHaveBeenCalled();
+    fireEvent.click(row('설치 안내.md'));
+    await waitFor(() => expect(fake.api.open).toHaveBeenCalledWith({ root: DOC, rel: '설치 안내.md' }));
+    // 작업일지 폴더 안의 폴더를 붙였어도 주간보고는 주간보고 화면으로
+    fireEvent.click(row('Document'));
+    fireEvent.click(row('기타 작업 내용'));
+    fireEvent.click(await findRow(WEEKLY));
+    expect(onOpenWeekly).toHaveBeenLastCalledWith(`${INNER_PATH}\\${WEEKLY}`);
+    expect(onOpenLog).not.toHaveBeenCalled();
   });
 
   it('줄 끝의 단추로 탐색기에서 본다', async () => {

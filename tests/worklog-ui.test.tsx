@@ -31,15 +31,22 @@ const BASE = `[${TODAY}] 오늘 작업\n\n■ (홍길동/메신저) 이벤트 �
 function fakeFs(initial: string) {
   let text = initial;
   let mtime = 1;
-  const entry = (): WorklogEntry => ({ folder: FOLDER, name: NAME, date: TODAY, title: '오늘 작업', size: text.length, mtimeMs: mtime });
+  let name = NAME;
+  const gone = { ok: false as const, code: 'error' as const, error: '파일이 없습니다' };
+  const entry = (): WorklogEntry => ({ folder: FOLDER, name, date: TODAY, title: name.slice(13, -4), size: text.length, mtimeMs: mtime });
   const api = {
     setDirty: vi.fn(),
     worklogConfig: vi.fn(async () => ({ root: 'C:/wl', folders: [{ name: FOLDER, count: 1 }] })),
     worklogList: vi.fn(async () => ({ ok: true as const, files: [entry()] })),
     worklogReadAll: vi.fn(async () => ({ ok: true as const, files: [{ ...entry(), text }] })),
     worklogRead: vi.fn(async () => ({ ok: true as const, text, mtimeMs: mtime, size: text.length, bom: false, crlf: false, legacyEncoding: false })),
-    worklogStat: vi.fn(async () => ({ ok: true as const, mtimeMs: mtime, size: text.length })),
+    worklogStat: vi.fn(async (ref: { name: string }) => (ref.name === name ? { ok: true as const, mtimeMs: mtime, size: text.length } : gone)),
+    worklogRename: vi.fn(async (req: { title: string }) => {
+      name = `[${TODAY}] ${req.title}.txt`;
+      return { ok: true as const, name };
+    }),
     worklogSave: vi.fn(async (req: WorklogSaveRequest) => {
+      if (req.name !== name) return gone;
       if (!req.force && text !== req.base) return { ok: false as const, code: 'changed' as const, disk: text, mtimeMs: mtime, size: text.length };
       text = req.text;
       mtime++;
@@ -50,8 +57,9 @@ function fakeFs(initial: string) {
     api,
     disk: () => text,
     /** 바깥 프로그램(루틴·메모장)이 파일을 바꿈 */
-    external: (next: string) => {
+    external: (next: string, renamed = name) => {
       text = next;
+      name = renamed;
       mtime++;
     },
   };
@@ -107,6 +115,38 @@ describe('작업일지 저장·병합', () => {
     await tick(1600); // 합친 본문 저장
     expect(fs.disk()).toBe(result.current.text);
     expect(result.current.status).toBe('saved');
+  });
+
+  it('도구가 요약을 더해 첫 줄과 파일 이름이 바뀌어도 따라가고, 편집 중인 내용과 합친다 (v0.36.0)', async () => {
+    const renamed = `[${TODAY}] 오늘 작업, 수집 서버 패치.txt`;
+    const added = BASE.replace('오늘 작업', '오늘 작업, 수집 서버 패치');
+    // 편집 중 — 저장하려는 사이 이름이 바뀌었다
+    const fs = fakeFs(BASE);
+    const { result } = await mount(fs);
+    act(() => result.current.setText(`${BASE}\n- 내가 쓴 줄`));
+    fs.external(`${added}\n\n■ 수집 서버 패치\n`, renamed);
+    for (let i = 0; i < 14; i++) await tick(500); // 저장 시도 → 이름 따라가기 → 합치기 → 다시 저장
+    expect(result.current.current?.name).toBe(renamed);
+    expect(result.current.conflict).toBeNull();
+    expect(result.current.text).toBe(`${added}\n- 내가 쓴 줄\n\n■ 수집 서버 패치\n`);
+    expect(fs.disk()).toBe(result.current.text);
+  });
+
+  it('대화 → 블록으로 넣은 작업의 요약을 첫 줄 제목과 파일 이름에 더한다 — 이미 있는 것은 건너뛴다', async () => {
+    const fs = fakeFs(BASE);
+    const { result } = await mount(fs);
+    await act(async () => {
+      await result.current.addSummaries(['오늘 작업', '수집 서버 패치', '']);
+    });
+    await tick(10);
+    expect(result.current.current?.name).toBe(`[${TODAY}] 오늘 작업, 수집 서버 패치.txt`);
+    expect(fs.disk()).toBe(BASE.replace('오늘 작업', '오늘 작업, 수집 서버 패치'));
+    const saves = fs.api.worklogSave.mock.calls.length;
+    await act(async () => {
+      await result.current.addSummaries(['수집 서버 패치']);
+    });
+    await tick(2000);
+    expect(fs.api.worklogSave).toHaveBeenCalledTimes(saves);
   });
 
   it('편집하지 않을 때 바깥 변경은 3초 안에 그대로 불러온다', async () => {

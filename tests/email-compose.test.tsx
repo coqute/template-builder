@@ -113,10 +113,9 @@ describe('기술 문의 — 보내는 내용은 서식 정의에서 만든다', 
   it('지침 — 제목은 [회사] … (고객사), 본문은 발생한 이슈 → 확인한 내용 → 요청 사항 → 참고', () => {
     const s = planCre().request.system;
     expect(s).toContain('"[예시IT] 핵심 현상 또는 요청 (고객사)" 한 줄');
-    for (const part of ['part "issue"', 'part "checked"', 'part "ask"', 'part "note"']) expect(s).toContain(part);
-    expect(s.indexOf('part "issue"')).toBeLessThan(s.indexOf('part "checked"'));
-    expect(s.indexOf('part "checked"')).toBeLessThan(s.indexOf('part "ask"'));
-    expect(s).toContain('서술에 없는 사실·원인·결과·수치·검토 내용을 만들지 않는다');
+    const at = ['issue', 'checked', 'ask', 'note'].map((k, i) => s.indexOf(`${i + 1}) ${k} — `));
+    expect(at.every((x) => x > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((x, y) => x - y));
     expect(s).toContain('제조사지원가 답하려면');
     expect(s).not.toContain(PROFILE.name); // 인사말에 든 이름은 보내지 않는다
     // 회사가 비어 있으면 설정의 기본값
@@ -284,6 +283,20 @@ describe('기술 문의 — 받은 결과는 서술에 있는 것만 넣는다',
     expect(renderCompose(planCre(), ok(listed)).body).toBe(
       '이벤트가 늦게 수신됩니다.\n\n[확인 내용]\n1. 수집 주기를 5초로 변경해도 동일\n2. 다른 프로젝트는 바로 수신\n\n■ 요청 사항\n\n1. 정상 동작인지 확인 부탁드립니다.\n\n2. 설정이 있는지 확인 부탁드립니다.',
     );
+  });
+
+  it('문의는 단락마다 칸으로 받는다 — 확인 내용·요청을 빼고 끝낼 수 없고, 비운 칸은 없는 단락이다', () => {
+    const body = (planCre().request.schema as { properties: { body: { type: string; required: string[] } } }).properties.body;
+    expect(body).toMatchObject({ type: 'object', required: ['issue', 'checked', 'ask', 'note'] });
+    const slots = Object.fromEntries(GOOD.body.map(({ part, ...rest }) => [part, rest]));
+    expect(renderCompose(planCre(), ok({ ...GOOD, body: slots })).body).toBe(BODY_TEXT); // 배열로 받던 것과 같은 글
+    const r = renderCompose(planCre(), ok({ ...GOOD, body: { ...slots, checked: { title: '확인 내용', paras: [], items: [] } } }));
+    expect(r.body).not.toContain('[확인 내용]'); // 이름만 적힌 칸도 없는 단락
+    expect(r.gaps).toHaveLength(1);
+    // 있어야 할 단락이 정해지지 않은 서식은 전처럼 배열
+    const lic = getTemplate('license-delivery', PROFILE)!;
+    const license = planCompose({ template: lic, doc: { templateId: lic.id, fieldValues: {}, bodyHtml: '' }, text: '라이선스 전달' }, 'claude-opus-5-5')!;
+    expect((license.request.schema as { properties: { body: { type: string } } }).properties.body.type).toBe('array');
   });
 
   it('응답 모양이 다르면 던진다', () => {

@@ -95,19 +95,17 @@ export function anchorGroupKey(a: Pick<WorklogAnchor, 'folder' | 'caseKey' | 'cl
   return caseGroupKey(a.folder, a.caseKey, a.client ?? '');
 }
 
-const FOLLOWUP_TAIL_RE = /\s*\((\d{1,2})\/(\d{1,2})\s*[^)]*후속\)\s*$/;
-
 /**
- * 그 사안의 후속 블록 머리 — 루틴 형식 `■ (요청자/채널) 사안 (M/D 문의 후속)`, 같은 날이면 `(후속)`.
- * 가리킨 사안이 이미 후속 블록이면 처음 문의한 날짜를 그대로 쓴다(`(M/D 문의 후속)`이 두 번 붙지 않게).
- * 고객사 표지가 있는 사안이면 후속 블록에도 같은 표지를 단다.
+ * 방금 끝에 붙인 블록의 첫 ■ 사안을 가리키는 닻 — 저장한 글의 끝에서 센다(같은 제목의 사안이 앞에 있어도 방금 붙인 것을 가리킨다).
+ * 블록에 ■ 사안이 없으면 null.
  */
-export function followupHead(a: Pick<WorklogAnchor, 'title' | 'source' | 'date' | 'client'>, today: string): string {
-  const m = FOLLOWUP_TAIL_RE.exec(a.title);
-  const title = (m ? a.title.slice(0, m.index) : a.title).trim();
-  const [, month, day] = a.date.split('-').map(Number);
-  const mark = m ? ` (${Number(m[1])}/${Number(m[2])} 문의 후속)` : a.date === today ? ' (후속)' : ` (${month}/${day} 문의 후속)`;
-  return `■ ${a.client ? `[${a.client}] ` : ''}${a.source ? `(${a.source}) ` : ''}${title}${mark}`;
+export function appendedAnchor(file: AnchorFile, text: string, block: string): WorklogAnchor | null {
+  const added = parseWorklog(block).blocks.filter((b) => b.kind === 'case').length;
+  if (added === 0) return null;
+  const doc = parseWorklog(text);
+  const all = doc.blocks.filter((b) => b.kind === 'case');
+  const hit = all[all.length - added];
+  return hit ? anchorOf(file, doc, hit) : null;
 }
 
 /**

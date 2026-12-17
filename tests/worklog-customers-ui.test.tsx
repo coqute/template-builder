@@ -311,6 +311,7 @@ function mountWorklog() {
   let handlers: MutableRefObject<DocTypeHandlers> | null = null;
   const host: DocTypeHostValue = {
     reportLog: vi.fn(),
+    reportWeekly: vi.fn(),
     toolbarSlot: slot,
     registerHandlers: (ref) => {
       handlers = ref;
@@ -658,7 +659,7 @@ function fakeAi() {
 }
 
 describe('대화 → 블록 — 고객사', () => {
-  const BLOCKS = { blocks: [{ requester: '', title: '접속 오류 문의', followup: '', notes: [], acts: [{ text: '원인 안내', facts: [] }], deliverables: [] }], questions: [] };
+  const BLOCKS = { blocks: [{ who: [], title: '접속 오류 문의', summary: '접속 오류 문의', notes: [], acts: [{ text: '원인 안내', facts: [] }], deliverables: [] }], questions: [] };
 
   async function make(folder: string, pick?: string) {
     const ai = fakeAi();
@@ -744,6 +745,6 @@ describe('할 일 → 오늘 일지 — 고객사', () => {
     const anchor = { folder: FOLDER, name: file.name, date: '2026-12-01', caseKey: '접속오류문의', nth: 0, line: 6, title: '접속 오류 문의', source: '김철수/메일', client: '다솜라이프' };
     render(<TaskLogDialog task={{ ...TASK, title: '접속 오류 문의', client: '다솜라이프', origin: { kind: 'worklog', anchor } }} today="2026-12-03" api={api([file])} myName="박민수" knownNames={[]} onAppend={async () => true} onMemo={() => undefined} onClose={() => undefined} />);
     await waitFor(() => expect(screen.getByText(/이 사안이 일지에 1번 적혀 있습니다/)).toBeTruthy());
-    expect(screen.getByText('■ [다솜라이프] (김철수/메일) 접속 오류 문의 (12/1 문의 후속)')).toBeTruthy();
+    expect(screen.getByText('■ [다솜라이프] (김철수/메일) 접속 오류 문의')).toBeTruthy();
   });
 });

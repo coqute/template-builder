@@ -279,6 +279,7 @@ export function createPreviewApi(): PlannerApi {
     worklogRead: async () => ({ ok: false, error: '미리보기에서는 일지 파일을 열 수 없습니다.' }),
     worklogSave: async () => ({ ok: false, code: 'error', error: '미리보기에서는 일지에 쓸 수 없습니다.' }),
     worklogCreate: async () => ({ ok: false, code: 'error', error: '미리보기에서는 일지를 만들 수 없습니다.' }),
+    worklogRename: async () => ({ ok: false, error: '미리보기에서는 일지의 이름을 바꿀 수 없습니다.' }),
     worklogReadAll: async () => ({ ok: true, files: logs }),
     worklogWeeklyHistory: async () => [],
     notionStatus: async () => ({ connected: true, stored: true, encryption: true }),

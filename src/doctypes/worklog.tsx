@@ -374,10 +374,11 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           myName={profile.name}
           vocab={wl.vocab}
           initialChat={chatOpen}
-          onInsert={(text, where) => {
+          onInsert={(text, where, summary) => {
             setChatOpen(null);
             if (where === 'end') editorRef.current?.appendBlock(text);
             else editorRef.current?.insertBlock(text);
+            void wl.addSummaries(summary.split(/,\s+/));
             toast.success('블록을 넣었습니다 — 잠시 뒤 자동 저장됩니다.');
           }}
           onClose={() => setChatOpen(null)}

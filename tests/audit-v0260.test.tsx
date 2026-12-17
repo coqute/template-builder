@@ -61,6 +61,7 @@ function renderModule(Workspace: typeof weeklyModule.Workspace) {
   let handlers: MutableRefObject<DocTypeHandlers> | null = null;
   const host: DocTypeHostValue = {
     reportLog: vi.fn(),
+    reportWeekly: vi.fn(),
     toolbarSlot: slot,
     registerHandlers: (ref) => {
       handlers = ref;

@@ -25,6 +25,8 @@ export type DocIntent =
   | { kind: 'worklog-open'; anchor: WorklogAnchor }
   /** 작업일지 탭: 그 일지 파일 (사이드바의 붙인 폴더에서 누른 것) */
   | { kind: 'worklog-file'; ref: WorklogFileRef }
+  /** 주간보고 탭: 그 .md 파일 (사이드바의 붙인 폴더에서 누른 것) */
+  | { kind: 'weekly-file'; path: string }
   /** 홈: 그 할 일·일정을 눈에 띄게 */
   | { kind: 'home-focus'; taskId?: string; eventKey?: string };
 
@@ -41,6 +43,8 @@ export interface DocTypeHostValue {
   clearIntent: () => void;
   /** 작업일지 화면이 지금 연 일지를 알린다(없으면 null) — 사이드바의 붙인 폴더가 그 줄을 켠다 */
   reportLog: (ref: WorklogFileRef | null) => void;
+  /** 주간보고 화면이 지금 연 파일의 전체 경로를 알린다(없으면 null) — 사이드바의 붙인 폴더가 그 줄을 켠다 */
+  reportWeekly: (path: string | null) => void;
 }
 
 const Ctx = createContext<DocTypeHostValue | null>(null);

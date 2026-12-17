@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseTolerant, validate } from '@core/index';
 import { detectCustomer, knownCustomer } from '../src/core/customer';
 import type { WorklogFileText } from '../electron/worklog-types';
-import { anchorGroupKey, anchorOf, caseGroupKey, findAnchor, followupHead } from '../src/planner/anchor';
+import { anchorGroupKey, anchorOf, caseGroupKey, findAnchor } from '../src/planner/anchor';
 import { applyOp, emptyState, PlannerError, type OpContext } from '../src/planner/ops';
+import { headOf } from '../src/rules';
 import { scanWorklogs } from '../src/planner/sources/worklog';
 import type { EventLink, PlannerState, WorklogAnchor } from '../src/planner/types';
 import { doneBlock, eventBlock, hasEventBlock, tagForFolder } from '../src/planner/worklogWrite';
@@ -249,10 +250,10 @@ describe('사안을 가리키는 닻', () => {
     expect(findAnchor(parseWorklog('■ 다른 사안'), { ...b, line: 1 })?.title).toBe('다른 사안'); // 키가 없어지면 줄 번호로
   });
 
-  it('후속 블록의 머리에도 같은 표지를 단다', () => {
+  it('이어 적는 사안의 줄에도 같은 표지를 단다 — 제목은 지난 일지 그대로', () => {
     const { doc, mine, theirs } = read();
-    expect(followupHead(anchorOf(f, doc, theirs), '2026-12-03')).toBe('■ [다솜라이프] (김철수/메일) 접속 오류 문의 (12/1 문의 후속)');
-    expect(followupHead(anchorOf(f, doc, mine), '2026-12-01')).toBe('■ (홍길동/메신저) 접속 오류 문의 (후속)');
+    expect(headOf({ case: anchorOf(f, doc, theirs) })).toBe('■ [다솜라이프] (김철수/메일) 접속 오류 문의');
+    expect(headOf({ case: anchorOf(f, doc, mine) })).toBe('■ (홍길동/메신저) 접속 오류 문의');
   });
 });
 
@@ -281,14 +282,14 @@ describe('홈 — 일지에 적는 블록', () => {
 
   it('손으로 넣은 할 일을 끝냈을 때 — 기본 고객사가 아니면 표지를 단다', () => {
     const task = { title: '방화벽 정책 요청', origin: { kind: 'manual' as const } };
-    expect(doneBlock(task, '2026-12-03')).toBe('■ 방화벽 정책 요청\n▶ 처리 완료');
-    expect(doneBlock(task, '2026-12-03', caseTag(FOLDER, '가람물산'))).toBe('■ [가람물산] 방화벽 정책 요청\n▶ 처리 완료');
-    expect(doneBlock(task, '2026-12-03', caseTag(FOLDER, 'AB Z+'))).toBe('■ 방화벽 정책 요청\n▶ 처리 완료');
+    expect(doneBlock(task)).toBe('■ 방화벽 정책 요청\n\n▶ 처리 완료');
+    expect(doneBlock(task, caseTag(FOLDER, '가람물산'))).toBe('■ [가람물산] 방화벽 정책 요청\n\n▶ 처리 완료');
+    expect(doneBlock(task, caseTag(FOLDER, 'AB Z+'))).toBe('■ 방화벽 정책 요청\n\n▶ 처리 완료');
   });
 
   it('일지 사안에서 온 할 일은 그 사안의 표지를 따른다', () => {
     const anchor: WorklogAnchor = { folder: FOLDER, name: '[2026-12-01] 작업.txt', date: '2026-12-01', caseKey: '접속오류문의', nth: 0, line: 6, title: '접속 오류 문의', source: '김철수/메일', client: '다솜라이프' };
-    expect(doneBlock({ title: '접속 오류 문의', origin: { kind: 'worklog', anchor } }, '2026-12-03')).toBe('■ [다솜라이프] (김철수/메일) 접속 오류 문의 (12/1 문의 후속)\n▶ 처리 완료');
+    expect(doneBlock({ title: '접속 오류 문의', origin: { kind: 'worklog', anchor } })).toBe('■ [다솜라이프] (김철수/메일) 접속 오류 문의\n\n▶ 처리 완료');
   });
 
   it('회의 블록 — 다른 고객사의 회의에는 표지를 달고, 표지가 다르면 같은 회의로 보지 않는다', () => {

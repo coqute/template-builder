@@ -34,7 +34,7 @@ export const DIRECTIVES: Completion[] = [
   },
   {
     label: '@CUS',
-    detail: '고객사|작업구분 — 고객 약칭 또는 제조사문의·미팅·테스트',
+    detail: '고객사|작업구분 — 고객 약칭 또는 Vendor 문의·미팅·테스트',
     apply: '@CUS ',
     info: '예: @CUS MX',
   },

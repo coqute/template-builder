@@ -11,11 +11,14 @@ import { BTN_GHOST, BTN_SOLID, INPUT, Modal, SOLID_STYLE } from '../../component
 import { loadAiModel, modelLabel } from '../../ai/settings';
 import { planTaskLog, renderTaskLog, type TaskLogMail, type TaskLogResult } from '../../ai/taskLog';
 import { useAiRun } from '../../ai/useAiRun';
-import { caseHead, caseTag } from '../../worklog/customers';
+import { caseTag } from '../../worklog/customers';
 import { caseKey, parseWorklog } from '../../worklog/format';
-import { followupHead } from '../anchor';
+import { headOf, type HeadDraft } from '../../rules';
 import type { PlannerApi } from '../api';
 import { addDays, md } from '../dates';
+import { SummaryField } from '../../worklog/components/SummaryField';
+import { withClient } from '../../worklog/titleSummary';
+import { taskSummary } from '../worklogWrite';
 import { confidentPick, rankThreads, splitLikely, type MailHint, type RankedThread } from '../mailRank';
 import type { MailStatus, MailThreadInfo, Task } from '../types';
 
@@ -28,8 +31,8 @@ interface Props {
   knownNames: readonly string[];
   /** 손으로 넣은 할 일의 고객사 표지 — 블록을 적을 폴더의 기본 고객사가 아닐 때만(`■ [고객사] …`). 일지 사안에서 온 할 일은 사안의 표지를 따른다 */
   tag?: string;
-  /** 블록을 오늘 일지 끝에 넣는다 — 넣었으면 true */
-  onAppend(block: string): Promise<boolean>;
+  /** 블록을 오늘 일지 끝에 넣고 요약을 제목에 더한다 — 넣었으면 true */
+  onAppend(block: string, summary: string): Promise<boolean>;
   /** "완료"만 바로 적는다 (전의 동작) — 끝낸 할 일일 때만 */
   onPlainDone?(): void;
   /** 고친 메모를 할 일에 남긴다 */
@@ -87,6 +90,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<TaskLogResult | null>(null);
   const [draft, setDraft] = useState('');
+  const [summary, setSummary] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ai = useAiRun();
@@ -184,7 +188,9 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const head = anchor ? followupHead(anchor, today) : caseHead({ tag, source: picked && who.trim() ? `${who.trim()}/메일` : '', title: task.title });
+  // 일지 사안에서 온 할 일이면 그 사안을 이어 적는다 — 지난 제목 그대로
+  const head: HeadDraft = anchor ? { case: anchor } : { title: task.title, client: tag, ...(picked && who.trim() ? { who: [who.trim()], channel: '메일' } : {}) };
+  const headLine = headOf(head);
 
   const saveMemo = () => {
     if (memo.trim() !== task.note.trim()) onMemo(memo.trim());
@@ -216,6 +222,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
       if (!r.text.trim()) return void setError('이번에 한 일을 찾지 못했습니다. 메모에 한 일을 한두 줄 적어 보세요.');
       setResult(r);
       setDraft(r.text);
+      setSummary(r.summary ? withClient(r.summary, anchor ? (anchor.client ?? '') : tag) : taskSummary(task, tag));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -224,7 +231,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
   const append = async () => {
     if (!draft.trim() || saving) return;
     setSaving(true);
-    const ok = await onAppend(draft);
+    const ok = await onAppend(draft, summary);
     if (alive.current) setSaving(false);
     if (ok) onClose();
   };
@@ -280,6 +287,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
       {result ? (
         <div className="space-y-3">
           <AiNotes warnings={result.warnings} notes={result.questions} className="text-body" />
+          <SummaryField value={summary} onChange={setSummary} />
           <label className="block">
             <span className="mb-1 block text-note leading-4 font-semibold text-fg">넣을 블록 — 여기서 고친 뒤 넣으세요</span>
             <textarea
@@ -293,8 +301,8 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
         </div>
       ) : (
         <div className="space-y-3 text-body">
-          <p className="truncate font-mono text-note text-fg-soft" title={head}>
-            {head}
+          <p className="truncate font-mono text-note text-fg-soft" title={headLine}>
+            {headLine}
           </p>
           <label className="block">
             <span className="mb-1 block font-semibold text-fg">메모 — 이번에 한 일을 짧게</span>

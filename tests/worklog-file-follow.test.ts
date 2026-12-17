@@ -297,17 +297,17 @@ describe('플래너 도구 — 이름이 바뀐 일지의 사안을 넘겨받아
   onDisk();
   const env = (): ToolEnv => ({ dir, worklogRoot: root, by: 'claude', now: () => new Date(2026, 11, 4, 10, 0, 0) });
 
-  it('옛 이름으로 넘긴 사안에 할 일을 달면 지금 이름으로 잇고, 후속 블록도 그 사안의 후속으로 적는다', async () => {
+  it('옛 이름으로 넘긴 사안에 할 일을 달면 지금 이름으로 잇고, 일지에도 그 사안을 이어 적는다', async () => {
     await rename(path.join(root, FOLDER, OLD), path.join(root, FOLDER, NEW));
     const added = await callTool(env(), 'planner_task_add', { title: '접속 오류 재현 확인', case: anchor() });
     expect(added.ok).toBe(true);
     const s = await stored();
     expect(s.tasks[0].origin).toMatchObject({ kind: 'worklog', anchor: { folder: FOLDER, name: NEW, date: DAY, caseKey: '접속오류문의', line: 3 } });
 
-    const r = await callTool(env(), 'planner_worklog_append_followup', { case: anchor(), lines: ['▶ 재현 확인 후 안내'] });
+    const r = await callTool(env(), 'planner_worklog_add', { case: anchor(), summary: '', acts: [{ text: '재현 확인 후 안내' }] });
     expect(r.ok).toBe(true);
     const today = (r.result as { file: string }).file;
-    expect(await readFile(path.join(root, FOLDER, today), 'utf8')).toContain('■ (홍길동/메신저) 접속 오류 문의 (12/1 문의 후속)\n▶ 재현 확인 후 안내');
+    expect(await readFile(path.join(root, FOLDER, today), 'utf8')).toContain('■ (홍길동/메신저) 접속 오류 문의\n\n▶ 재현 확인 후 안내');
   });
 
   it('그 날짜의 일지가 없으면 전처럼 다시 찾으라고 알린다', async () => {

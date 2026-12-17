@@ -39,6 +39,8 @@ const NAV_WRITE = DOC_TYPE_MODULES.filter((m) => m !== HOME && m.nav !== 'top').
 const WRITE_GROUP = '쓰기';
 /** 일지를 여는 화면 — 사이드바의 붙인 폴더에서 일지를 누르면 그리로 넘긴다 */
 const LOG_SCREEN = 'worklog';
+/** 붙인 폴더의 주간보고를 여는 화면 */
+const WEEKLY_SCREEN = 'weekly';
 
 /**
  * 앱 셸 — 문서 타입별 상태/액션을 모른다. 왼쪽에 사이드바(화면·폴더), 오른쪽에 머리 줄과 활성 DocType 모듈을 두고
@@ -92,11 +94,13 @@ export function App() {
   }, []);
   const [activeLog, setActiveLog] = useState<WorklogFileRef | null>(null);
   const openLog = useCallback((ref: WorklogFileRef) => navigate(LOG_SCREEN, { kind: 'worklog-file', ref }), [navigate]);
+  const [activeWeekly, setActiveWeekly] = useState<string | null>(null);
+  const openWeekly = useCallback((path: string) => navigate(WEEKLY_SCREEN, { kind: 'weekly-file', path }), [navigate]);
   // 본문이 좁으면(사이드바를 편 작은 창) 홈의 두 단이 한 단이 된다 — 창 폭이 아니라 본문 폭으로 가른다
   const { ref: mainRef, narrow } = useNarrow();
 
   const hostValue: DocTypeHostValue = useMemo(
-    () => ({ toolbarSlot, registerHandlers, navigate, intent, clearIntent, reportLog: setActiveLog }),
+    () => ({ toolbarSlot, registerHandlers, navigate, intent, clearIntent, reportLog: setActiveLog, reportWeekly: setActiveWeekly }),
     [toolbarSlot, registerHandlers, navigate, intent, clearIntent],
   );
 
@@ -166,6 +170,8 @@ export function App() {
         onToggleHelp={() => setHelpOpen((v) => !v)}
         activeLog={active.id === LOG_SCREEN ? activeLog : null}
         onOpenLog={openLog}
+        activeWeekly={active.id === WEEKLY_SCREEN ? activeWeekly : null}
+        onOpenWeekly={openWeekly}
       />
 
       <div ref={mainRef} className="flex min-w-0 flex-1 flex-col" data-narrow={narrow ? '' : undefined}>

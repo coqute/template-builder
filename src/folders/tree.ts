@@ -87,5 +87,25 @@ export function worklogRef(rel: string): WorklogFileRef | null {
   return { folder: parts.length === 2 ? parts[0] : '', name };
 }
 
+/**
+ * 주간보고 화면이 여는 파일인가 — `[2026.11.16 ~ 2026.11.22] … .md`. 앱과 주간보고 루틴이 저장하는 이름이다.
+ * 다른 .md(안내서 원고 등)는 주간보고가 아니므로 기본 프로그램에서 연다.
+ */
+export function weeklyName(name: string): boolean {
+  return /^\[\d{4}[.-]\d{2}[.-]\d{2}\s*~\s*\d{4}[.-]\d{2}[.-]\d{2}\].*\.md$/i.test(name);
+}
+
+/** 붙인 폴더 안의 자리 → 전체 경로 (화면의 상대 경로는 `/`로 잇는다) */
+export function fullPath(rootPath: string, rel: string): string {
+  const sep = rootPath.includes('\\') ? '\\' : '/';
+  return `${rootPath.replace(/[\\/]+$/, '')}${sep}${rel.split('/').filter(Boolean).join(sep)}`;
+}
+
+/** 같은 파일의 경로인가 — Windows는 대소문자와 구분 글자를 가리지 않는다 */
+export function samePath(a: string, b: string): boolean {
+  const key = (p: string) => p.replace(/\//g, '\\').toLowerCase();
+  return key(a) === key(b);
+}
+
 export const dirKey = (root: string, rel: string) => `${root}|${rel}`;
 export const monthKey = (root: string, rel: string, ym: string) => `${root}|${rel}|@${ym}`;

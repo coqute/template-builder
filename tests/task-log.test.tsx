@@ -8,12 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AiCompleteRequest, AiCompleteResult } from '../electron/ai-types';
 import type { WorklogFileText } from '../electron/worklog-types';
-import { planTaskLog, renderTaskLog, SANITIZED_MARK_RE, taskLogSystem, type TaskLogInput, type TaskLogMail } from '../src/ai/taskLog';
-import { BLOCK_SYSTEM, blockStyle } from '../src/ai/worklogAi';
+import { planTaskLog, renderTaskLog, taskLogSystem, type TaskLogInput, type TaskLogMail } from '../src/ai/taskLog';
 import type { PlannerApi } from '../src/planner/api';
 import { TaskLogDialog } from '../src/planner/components/TaskLogDialog';
 import { confidentPick, hintWords, rankThreads, scoreThread, splitLikely, type MailHint } from '../src/planner/mailRank';
 import type { MailMessage, MailThreadInfo, Task } from '../src/planner/types';
+import { SANITIZED_MARK_RE } from '../src/rules/words';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 const store = new Map<string, string>();
@@ -31,7 +31,7 @@ afterEach(() => {
 const ok = (json: unknown): Extract<AiCompleteResult, { ok: true }> => ({ ok: true, json, model: 'claude-opus-5-5', usage: { input: 2000, output: 600, cacheRead: 0 }, fallbackUsed: false, ms: 7000 });
 
 const TODAY = '2026-11-27';
-const HEAD = '■ (홍길동/메일) 수집 누락 원인 문의 (11/20 문의 후속)';
+const HEAD = '■ (홍길동/메일) 수집 누락 원인 문의';
 const CASE = '■ (홍길동/메일) 수집 누락 원인 문의\n▶ 에이전트 로그 회수 후 기술 문의\n- 대상: 수집 서버 2대\n- 원인 확인 중 — 제조사지원 회신 대기';
 // 거르는 도구를 거친 모양 — 주소의 앞부분과 IP는 이미 표식이다
 const MESSAGES: MailMessage[] = [
@@ -44,7 +44,7 @@ const INPUT: TaskLogInput = {
   today: TODAY,
   title: '수집 누락 원인 안내',
   done: true,
-  head: HEAD,
+  head: { case: { title: '수집 누락 원인 문의', source: '홍길동/메일' } },
   memo: '제조사지원 회신 받아서 홍길동 책임님께 원인 안내, 패치 전달함',
   cases: [{ date: '2026-11-20', text: CASE }],
   mail: MAIL,
@@ -89,14 +89,9 @@ describe('보내는 내용', () => {
     expect(planTaskLog({ ...INPUT, mail: null, cases: [] }, 'claude-opus-5-5')!.request.user).not.toContain('<이전 기록>');
   });
 
-  it('지침 — 대화 → 블록과 같은 문체, 이전 기록은 되풀이하지 않고, 걸러진 표식은 일지에 쓰지 않는다', () => {
-    const s = taskLogSystem('예시IT');
-    expect(s).toContain(blockStyle('메모·메일'));
-    expect(BLOCK_SYSTEM).toContain(blockStyle('대화')); // 같은 글을 나눠 쓴다
-    expect(s).toContain('이전 기록에 이미 있는 일·사실은 되풀이하지 않는다');
-    expect(s).toContain('대괄호 표식은 메일에서 이미 지워진 값이다. 일지에 옮겨 적지 않는다');
-    expect(s).toContain('메모·메일·이전 기록에 없는 사실·원인·결과·수치를 만들지 않는다');
+  it('지침 — 회사 이름은 설정에서 온다', () => {
     expect(plan.request.system).toContain('예시IT');
+    expect(taskLogSystem('다른회사')).toContain('다른회사');
   });
 
   it('메일이 길면 첫 메일과 최근 메일 위주로 보내고 그렇게 알린다', () => {
@@ -107,7 +102,7 @@ describe('보내는 내용', () => {
     expect(p.request.user).toContain('메일 7 ');
     expect(p.request.user).toContain('[사이의 메일 생략]');
     expect(p.request.user.length).toBeLessThan(32_000);
-    const r = renderTaskLog(p, ok({ notes: [], acts: [{ text: '회신 확인', facts: [] }], deliverables: [], questions: [] }));
+    const r = renderTaskLog(p, ok({ summary: '', notes: [], acts: [{ text: '회신 확인', facts: [] }], deliverables: [], questions: [] }));
     expect(r.warnings.some((w) => w.includes('메일이 길어'))).toBe(true);
   });
 });
@@ -120,6 +115,7 @@ describe('받은 결과 → 일지 블록', () => {
     const r = renderTaskLog(
       plan,
       ok({
+        summary: '',
         notes: [],
         acts: [
           { text: '▶ 제조사지원 회신 내용 확인', facts: [{ text: '- 원인: 에이전트 2.9.4의 수집 스레드 멈춤', details: ['조치: 2.9.5 적용 + collect_retry=3'] }] },
@@ -149,7 +145,7 @@ describe('받은 결과 → 일지 블록', () => {
   });
 
   it('끝낸 할 일인데 닫는 상태로 끝나지 않으면 한 줄을 붙인다 — 진행 중이면 붙이지 않는다', () => {
-    const json = { notes: [], acts: [{ text: '원인 확인', facts: [{ text: '원인: 에이전트 2.9.4의 수집 스레드 멈춤', details: [] }] }], deliverables: [], questions: [] };
+    const json = { summary: '', notes: [], acts: [{ text: '원인 확인', facts: [{ text: '원인: 에이전트 2.9.4의 수집 스레드 멈춤', details: [] }] }], deliverables: [], questions: [] };
     expect(renderTaskLog(plan, ok(json)).text.endsWith('- 원인: 에이전트 2.9.4의 수집 스레드 멈춤\n- 처리 완료')).toBe(true);
     const open = planTaskLog({ ...INPUT, done: false }, 'claude-opus-5-5')!;
     expect(renderTaskLog(open, ok(json)).text.endsWith('- 원인: 에이전트 2.9.4의 수집 스레드 멈춤')).toBe(true);
@@ -157,26 +153,22 @@ describe('받은 결과 → 일지 블록', () => {
 
   // 2026-12-04 — 알린 일로 끝난 줄(… 안내·… 전달)이 닫는 줄이다. '안내 완료' 꼬리가 없어도 '- 처리 완료'를 덧붙이지 않는다
   it('끝낸 할 일의 블록이 알린 일로 끝나면 그대로 닫힌 것으로 본다 — 꼬리도 처리 완료도 붙지 않는다', () => {
-    const told = (text: string, fact: string) => renderTaskLog(plan, ok({ notes: [], acts: [{ text, facts: fact ? [{ text: fact, details: [] }] : [] }], deliverables: [], questions: [] })).text;
+    const told = (text: string, fact: string) => renderTaskLog(plan, ok({ summary: '', notes: [], acts: [{ text, facts: fact ? [{ text: fact, details: [] }] : [] }], deliverables: [], questions: [] })).text;
     expect(told('원인 안내', '2.9.5 패치 파일 전달').endsWith('▶ 원인 안내\n- 2.9.5 패치 파일 전달')).toBe(true);
     expect(told('원인 및 조치 방법 고객 안내', '').endsWith('▶ 원인 및 조치 방법 고객 안내')).toBe(true);
     expect(told('고객 문의 회신', '').endsWith('▶ 고객 문의 회신')).toBe(true);
     // 모델이 옛 표기로 써도 같은 모양으로 들어간다
     expect(told('원인 고객 안내 완료', '2.9.5 패치 파일 전달 — 안내 완료').endsWith('▶ 원인 고객 안내\n- 2.9.5 패치 파일 전달')).toBe(true);
     expect(told('패치 적용', '수집 서버 2대 — 적용 완료').endsWith('▶ 패치 적용\n- 수집 서버 2대 적용 완료')).toBe(true);
-    expect(taskLogSystem()).toContain('무엇으로 끝났는지 드러나는 낱말로 끝낸다');
-    expect(taskLogSystem()).toContain('상태 꼬리를 붙이지 않는다');
-    expect(taskLogSystem()).not.toContain('처럼 붙인다');
-    expect(taskLogSystem()).not.toContain('상태를 붙인다(');
   });
 
   // 2026-12-04 — 일지에는 한 일과 그 결과만. 기다림·회신 계획은 모델이 붙여도 들어가지 않는다
   it('기다림 꼬리는 떼고 그 말뿐인 줄은 버린다 — 진행 중인 할 일의 블록이 ‘회신 대기’로 끝나지 않는다', () => {
-    expect(taskLogSystem()).toContain('기다림과 회신 계획은 쓰지 않는다');
     const open = planTaskLog({ ...INPUT, done: false }, 'claude-opus-5-5')!;
     const r = renderTaskLog(
       open,
       ok({
+        summary: '',
         notes: ['제조사 회신 대기'],
         acts: [
           { text: '기술 문의 발송', facts: [{ text: '대상: 수집 서버 2대 — 제조사지원 회신 대기', details: ['고객 회신 예정'] }, { text: '제조사지원 회신 대기', details: ['부연'] }] },
@@ -187,17 +179,17 @@ describe('받은 결과 → 일지 블록', () => {
       }),
     );
     // '문의 발송'은 '문의'로 쓴다(2026-12-04)
-    expect(r.text).toBe(`${open.input.head}\n\n▶ 기술 문의\n- 대상: 수집 서버 2대`);
+    expect(r.text).toBe(`${HEAD}\n\n▶ 기술 문의\n- 대상: 수집 서버 2대`);
     expect(r.acts).toBe(1);
     expect(r.warnings).toEqual([]);
     // 한 일과 섞여 있어 떼지 못한 것은 그대로 두고 알린다
-    const mixed = renderTaskLog(open, ok({ notes: [], acts: [{ text: '담당자 확인 후 회신 예정', facts: [] }], deliverables: [], questions: [] }));
+    const mixed = renderTaskLog(open, ok({ summary: '', notes: [], acts: [{ text: '담당자 확인 후 회신 예정', facts: [] }], deliverables: [], questions: [] }));
     expect(mixed.text).toContain('▶ 담당자 확인 후 회신 예정');
     expect(mixed.warnings.some((w) => w.includes('기다림 표현'))).toBe(true);
   });
 
   it('한 일을 찾지 못하면 — 끝낸 할 일은 전처럼 완료만 적고 알린다, 진행 중이면 넣을 것이 없다', () => {
-    const empty = { notes: [], acts: [], deliverables: [], questions: [] };
+    const empty = { summary: '', notes: [], acts: [], deliverables: [], questions: [] };
     const r = renderTaskLog(plan, ok(empty));
     expect(r.text).toBe(`${HEAD}\n\n▶ 처리 완료`);
     expect(r.warnings).toEqual(['메모·메일에서 이번에 한 일을 찾지 못해 완료만 적었습니다 — 필요하면 직접 덧붙이세요.']);
@@ -208,6 +200,7 @@ describe('받은 결과 → 일지 블록', () => {
     const r = renderTaskLog(
       plan,
       ok({
+        summary: '',
         notes: ['대상 서버 [IP주소]'],
         acts: [{ text: '패치 3.0.1 적용 안내', facts: [{ text: '안내서 ⟦URL1⟧ 전달, ⟦IP7⟧ 확인 — 안내 완료', details: [] }] }],
         deliverables: [
@@ -217,13 +210,10 @@ describe('받은 결과 → 일지 블록', () => {
         questions: [],
       }),
     );
-    expect(r.warnings).toEqual([
-      '메일에서 가려진 값의 표식([IP주소]·[사용자] 등)이 들어 있습니다 — 지우거나 실제 값을 직접 적으세요.',
-      '▶: 메모·메일에 없는 숫자·버전 3.0.1 — 확인하세요.',
-      '-: 알 수 없는 자리표시 ⟦IP7⟧',
-      'URL이 본문 줄에 들어갔습니다 — 작업일지에는 URL을 쓰지 않습니다(전달물 원문만 예외). 지우거나 전달물로 옮기세요.',
-      '전달물 "바뀐 설정"은 메모·메일의 원문과 달라 넣지 않았습니다 — 원문을 직접 붙여 넣으세요.',
-    ]);
+    // 다섯 가지가 한 번씩 — 글이 아니라 무엇을 짚었는지를 본다
+    const pointed = ['[IP주소]', 'URL', '3.0.1', '⟦IP7⟧', '바뀐 설정'];
+    expect(r.warnings).toHaveLength(pointed.length);
+    for (const p of pointed) expect(r.warnings.filter((w) => w.includes(p)), p).toHaveLength(1);
     expect(r.text).toContain('\n\n※ 설정\ncollect_retry=3');
     expect(r.text).not.toContain('collect_retry=5');
     expect(SANITIZED_MARK_RE.test('[사용자]@abz.example')).toBe(true);
@@ -307,7 +297,7 @@ describe('할 일 → 오늘 일지 창', () => {
     expect(t.api.mailSearch).toHaveBeenCalledWith({ who: '홍길동', words: '', since: '2026-11-06', force: false });
     expect(t.api.mailThread).not.toHaveBeenCalled(); // 고르기 전에는 본문을 읽지 않는다
     expect(screen.getByText(/이 사안이 일지에 1번 적혀 있습니다/)).toBeTruthy();
-    expect(screen.getByText('■ (홍길동/메일) 수집 누락 원인 문의 (11/20 문의 후속)')).toBeTruthy();
+    expect(screen.getByText(HEAD)).toBeTruthy();
     expect(screen.getByText(/홍길동 책임 · 11\/26 · 3통 · 내 회신 있음/)).toBeTruthy();
     // 찾은 둘 가운데 이 사안과 가까운 하나만 먼저 보이고(제목·사안이 적힌 날·고객사), 뚜렷이 앞서므로 골라 둔다
     expect(screen.getByTestId('mail-narrow').textContent).toBe('찾은 2건 가운데 이 사안과 가까운 1건을 먼저 보입니다. 가장 가까운 메일을 골라 두었습니다 — 다르면 바꾸세요.');
@@ -331,15 +321,19 @@ describe('할 일 → 오늘 일지 창', () => {
     expect(sent).not.toContain('다른 사안'); // 같은 사안의 블록만
     expect(sent).toContain('<메일 제목=');
 
-    await act(async () => t.finish(ok({ notes: [], acts: [{ text: '제조사지원 회신 내용 확인 후 원인 안내', facts: [{ text: '2.9.5 패치 파일 전달 — 안내 완료', details: [] }] }], deliverables: [], questions: ['적용 일정 확인'] })));
+    await act(async () => t.finish(ok({ summary: '수집 누락 원인 안내', notes: [], acts: [{ text: '제조사지원 회신 내용 확인 후 원인 안내', facts: [{ text: '2.9.5 패치 파일 전달 — 안내 완료', details: [] }] }], deliverables: [], questions: ['적용 일정 확인'] })));
     expect(screen.getByText(/▶ 1줄/)).toBeTruthy();
     expect(screen.getByText('· 적용 일정 확인')).toBeTruthy();
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+    const box = screen.getAllByRole('textbox').find((x) => x.tagName === 'TEXTAREA') as HTMLTextAreaElement;
+    // 제목에 더할 요약도 고쳐서 넣을 수 있다 (v0.36.0)
+    const summary = screen.getByTestId('title-summary') as HTMLInputElement;
+    expect(summary.value).toBe('수집 누락 원인 안내');
+    fireEvent.change(summary, { target: { value: '수집 누락 조치' } });
     // 모델이 붙인 ' — 안내 완료' 꼬리는 창에 보이기 전에 뗀다(2026-12-04)
     expect(box.value).toBe(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달`);
     fireEvent.change(box, { target: { value: `${box.value}\n- 적용은 다음 주` } });
     await act(async () => screen.getByRole('button', { name: '오늘 일지 끝에 넣기' }).click());
-    expect(t.onAppend).toHaveBeenCalledWith(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달\n- 적용은 다음 주`);
+    expect(t.onAppend).toHaveBeenCalledWith(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달\n- 적용은 다음 주`, '수집 누락 조치');
     expect(t.onClose).toHaveBeenCalled();
   });
 

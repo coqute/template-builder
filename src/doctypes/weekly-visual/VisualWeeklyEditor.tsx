@@ -19,6 +19,7 @@ import {
   WORK_CATEGORIES,
   WORK_PLACES,
   buildingOf,
+  clientForRow,
   isBlankItem,
   parseTolerant,
   serialize,
@@ -637,7 +638,7 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
                             field="customer"
                             value={block.customer}
                             list="visual-customer-options"
-                            title="고객사|작업구분 — 항목의 [고객사]와 같은 약칭, 고객 건이 아니면 제조사문의·미팅·테스트. 항목의 빈 고객사 칸에 자동으로 채워집니다"
+                            title="고객사|작업구분 — 항목의 [고객사]와 같은 약칭, 고객 건이 아니면 Vendor 문의·미팅·테스트. 항목의 빈 고객사 칸에 자동으로 채워집니다"
                             onChange={(v) =>
                               apply(
                                 updateBlockFields(report, di, bi, {
@@ -727,8 +728,7 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
                           onPick={(body) => {
                             act(addItem(report, di, bi, body));
                             // 행에서 고객사를 물려받았으면 제목부터, 아니면 고객사부터
-                            const inherits =
-                              !!block.customer.trim() && !WORK_CATEGORIES.includes(block.customer.trim());
+                            const inherits = !!clientForRow(report, block);
                             setFocusRequest({
                               id: `vitem-${di}-${bi}-${block.items.length}`,
                               selector: `[data-field="${inherits ? 'workType' : 'client'}"]`,

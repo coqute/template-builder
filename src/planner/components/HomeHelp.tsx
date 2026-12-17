@@ -245,7 +245,8 @@ export function HomeGuide() {
             <code className="font-mono">claude mcp add --scope user tb-planner -- node &quot;&lt;저장소&gt;/scripts/planner-tool.mjs&quot; mcp</code>
           </li>
           <li>Claude가 고친 할 일은 3초 안에 여기에 반영되고 ‘바뀜’으로 표시됩니다. 머리 줄의 [바뀐 기록] 아이콘에서 되돌릴 수 있습니다.</li>
-          <li>일지에는 오늘 일지 끝에 후속 블록을 덧붙이는 것만 합니다. 지난 일지와 기존 줄은 건드리지 않습니다.</li>
+          <li>일지에 적으라고 하면 새 사안이든 이어지는 사안이든 그날 일지 끝에 덧붙입니다(없으면 새로 만듭니다). 이미 적힌 줄은 건드리지 않습니다.</li>
+          <li>일지를 쓰는 규칙은 앱과 Claude가 같은 것을 씁니다. 규칙에 어긋난 줄은 고쳐 적거나 까닭과 함께 돌려보냅니다.</li>
           <li>달력 일정을 옮기거나 새로 잡는 것은 Claude에 연결된 Google 달력으로 합니다 — 홈은 다음에 달력을 읽을 때 ‘바뀜’으로 알려 줍니다.</li>
         </ul>
       </section>

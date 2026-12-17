@@ -1,7 +1,7 @@
 /**
  * 작업일지 → 주간보고 .md — 한 주의 일지를 읽어 주간보고 골격을 채운다(AI 없이 규칙만, 바로·무료).
- * 규칙은 주간보고 루틴과 같다 — 2026-11-13에 루틴 쪽을 이 표에 맞췄다.
- * 한쪽을 바꾸면 다른 쪽도 고친다.
+ * 줄을 옮기는 법은 규칙 `weekly.from-log`(src/rules/weekly.ts)와 같다 — 주간 루틴은 그 규칙을 읽고, 여기는 코드로 옮긴다.
+ * 무엇을 남길지 추리는 것은 루틴만 한다. 여기서는 제목의 후속 꼬리와 줄 끝의 말한 사람 꼬리만 뗀다(지난 일지에 남아 있는 것).
  *   ■ (요청자/채널) 사안      → @SUM [고객] (요청자/채널) 사안
  *   ■ [고객사] (요청자/채널) 사안 → @SUM [고객사] (요청자/채널) 사안   (표지가 있으면 폴더의 고객 대신 그 고객사)
  *   ■ 사안 (요청자 없음)        → @SUM [고객] 사안            (현장·내부 작업)
@@ -17,6 +17,7 @@ import type { WorklogFileText } from '../../electron/worklog-types';
 import { addDays, isoOf, mondayOf } from '../lib/dates';
 import type { WeekReport } from '@core/index';
 import { canonicalClient, customerKey, getWeekday, sameCustomer } from '@core/index';
+import { plainNames, stripFollowTail, stripSpeakerTail } from '../rules/words';
 import { folderDefaultClient } from './customers';
 import { caseKey, parseWorklog, type WlBlock } from './format';
 
@@ -145,16 +146,18 @@ const MEETING_NOTE = /^회의록\s*:/;
 
 function itemLines(b: WlBlock): { lines: string[]; skipped: number } {
   const out: string[] = [];
-  for (const n of b.notes) if (!MEETING_NOTE.test(n.text) && n.text.trim()) out.push(`- ${n.text}`);
+  const names = b.source?.names.flatMap(plainNames) ?? [];
+  const say = (mark: string, text: string) => out.push(`${mark} ${stripSpeakerTail(text, names)}`);
+  for (const n of b.notes) if (!MEETING_NOTE.test(n.text) && n.text.trim()) say('-', n.text);
   for (const f of b.looseFacts) {
-    out.push(`- ${f.text}`);
-    for (const d of f.details) out.push(`> ${d.text}`);
+    say('-', f.text);
+    for (const d of f.details) say('>', d.text);
   }
   for (const a of b.acts) {
-    out.push(`- ${a.text}`);
+    say('-', a.text);
     for (const f of a.facts) {
-      out.push(`> ${f.text}`);
-      for (const d of f.details) out.push(`> ${d.text}`);
+      say('>', f.text);
+      for (const d of f.details) say('>', d.text);
     }
   }
   // 원문 없는 ※(▶ 뒤 상태 메모)는 헤드라인으로, 원문이 있는 전달물은 뺀다
@@ -165,7 +168,7 @@ function itemLines(b: WlBlock): { lines: string[]; skipped: number } {
 function headerOf(b: WlBlock, rawClient: string): string {
   // 저장해 둔 폴더 설정에 옛 표기(ABZ+)가 남아 있어도 표준 표기로 쓴다
   const client = canonicalClient(rawClient);
-  let title = b.title.trim();
+  let title = stripFollowTail(b.title);
   if (b.calendar && /회의$/.test(title)) title = `${title} 참석`;
   const who = b.source?.names.join(', ') ?? '';
   const paren = who ? `(${who}${b.source?.channel ? `/${b.source.channel}` : ''}) ` : '';

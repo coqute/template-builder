@@ -167,8 +167,10 @@ export const KNOWN_CHANNELS: readonly Channel[] = ['메일', '유선', '메신�
 export const LEAVE_LOCATION = '휴가';
 export const WORK_PLACES: readonly string[] = ['파트너사', '회사', '외부', LEAVE_LOCATION] as const;
 
+/** 제조사에 보낸 문의의 칸(@CUS)과 대괄호 — 주간보고 규칙(src/rules/weekly.ts)도 이 값을 쓴다 */
+export const MAKER_CUS = 'Vendor 문의';
 /** 고객사|작업구분 — 특정 고객 건이 아닐 때의 작업구분 어휘 (docs §3.2) */
-export const WORK_CATEGORIES: readonly string[] = ['제조사문의', '미팅', '테스트'] as const;
+export const WORK_CATEGORIES: readonly string[] = [MAKER_CUS, '미팅', '테스트'] as const;
 
 export function isKnownChannel(s: string): s is Channel {
   return (KNOWN_CHANNELS as readonly string[]).includes(s);
