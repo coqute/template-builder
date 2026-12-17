@@ -6,7 +6,7 @@ import type { WorklogFileRef } from '../../electron/worklog-types';
 import { foldAway } from '../lib/motion';
 import { safeSetItem } from '../lib/storage';
 import { foldersApi } from './api';
-import { arrange, dirKey, joinRel, monthKey, worklogRef, type FileRow, type TreeRow } from './tree';
+import { arrange, dirKey, fullPath, joinRel, monthKey, samePath, weeklyName, worklogRef, type FileRow, type TreeRow } from './tree';
 
 const STORAGE_KEY_OPEN = 'tb:sidebar-open';
 /** 창으로 돌아왔을 때 다시 읽는 간격 — 그사이 루틴·탐색기가 파일을 더했을 수 있다 */
@@ -30,6 +30,10 @@ interface Props {
   activeLog: WorklogFileRef | null;
   /** 작업일지 폴더 안의 일지를 눌렀다 — 작업일지 화면에서 연다 */
   onOpenLog: (ref: WorklogFileRef) => void;
+  /** 주간보고 화면에 지금 열린 파일의 전체 경로 — 나무에서 그 줄을 켠다 */
+  activeWeekly: string | null;
+  /** 주간보고 파일을 눌렀다 — 주간보고 화면에서 연다 */
+  onOpenWeekly: (path: string) => void;
 }
 
 /** 붙인 폴더의 그 자리가 작업일지 화면이 여는 일지인가 — 붙인 폴더가 작업일지 폴더 안에 있을 때만 */
@@ -38,9 +42,9 @@ const logAt = (root: FolderRoot, rel: string): WorklogFileRef | null => (root.wo
 /**
  * 사이드바의 붙인 폴더 — 사용자가 붙인 폴더만 나무로 보인다.
  * 작업일지 폴더는 여기에 두지 않는다(v0.33.0) — 일지는 작업일지 화면(일지 고르기 창)이 보여 주므로 같은 것을 두 번 보이지 않는다.
- * 폴더는 누를 때 한 층씩 읽는다. 파일은 그 종류의 기본 프로그램에서 열린다(작업일지 폴더 안의 일지만 작업일지 화면에서).
+ * 폴더는 누를 때 한 층씩 읽는다. 파일은 그 종류의 기본 프로그램에서 열린다 — 작업일지 폴더 안의 일지는 작업일지 화면에서, 주간보고는 주간보고 화면에서(v0.36.0).
  */
-export function FolderTree({ activeLog, onOpenLog }: Props) {
+export function FolderTree({ activeLog, onOpenLog, activeWeekly, onOpenWeekly }: Props) {
   const api = useMemo(foldersApi, []);
   const [roots, setRoots] = useState<FolderRoot[] | null>(null);
   const [rootsError, setRootsError] = useState('');
@@ -171,6 +175,7 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
   const openFile = async (root: FolderRoot, rel: string) => {
     const log = logAt(root, rel);
     if (log && !api.preview) return void onOpenLog(log);
+    if (weeklyName(rel.split('/').pop() ?? '') && !api.preview) return void onOpenWeekly(fullPath(root.path, rel));
     const r = await api.open({ root: root.id, rel });
     if (!r.ok) (api.preview ? toast.info : toast.error)(r.error);
   };
@@ -180,7 +185,7 @@ export function FolderTree({ activeLog, onOpenLog }: Props) {
   const fileLine = (root: FolderRoot, rel: string, f: FileRow, depth: number) => {
     const path = joinRel(rel, f.name);
     const log = logAt(root, path);
-    const on = !!log && !!activeLog && log.folder === activeLog.folder && log.name === activeLog.name;
+    const on = log ? !!activeLog && log.folder === activeLog.folder && log.name === activeLog.name : !!activeWeekly && weeklyName(f.name) && samePath(fullPath(root.path, path), activeWeekly);
     return (
       <li key={`f:${f.name}`} className="tb-row">
         <button type="button" className="tb-it is-file" style={pad(depth)} aria-current={on ? 'page' : undefined} title={f.name} onClick={() => void openFile(root, path)}>

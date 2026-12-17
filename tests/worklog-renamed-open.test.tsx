@@ -71,6 +71,7 @@ function mount(files: WorklogFileText[], anchor: WorklogAnchor = ANCHOR) {
   document.body.appendChild(slot);
   const host: DocTypeHostValue = {
     reportLog: vi.fn(),
+    reportWeekly: vi.fn(),
     toolbarSlot: slot,
     registerHandlers: () => () => undefined,
     navigate: vi.fn(),

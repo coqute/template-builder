@@ -5,15 +5,15 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { applyToStore, readLog, readStore } from '../electron/planner-store';
 import { callTool, handleRpc, serveStdio, TOOLS, type ToolEnv } from '../electron/planner-tool';
-import { followupHead } from '../src/planner/anchor';
 import { addDays } from '../src/planner/dates';
 import type { PlannerState, WorklogAnchor } from '../src/planner/types';
+import { EXAMPLE_DRAFTS, renderCase, rulesVersion } from '../src/rules';
 import { allowSlowDisk, removeDir } from './disk';
 
 allowSlowDisk();
@@ -194,70 +194,169 @@ describe('달력 일정 잇기', () => {
   });
 });
 
-describe('작업일지에 후속 블록 덧붙이기', () => {
-  const lines = ['▶ 담당B 대리님에게 조회 요청', '- 대상: 웹훅 설정 3건', '  > 회신은 11/26 예정'];
+describe('작업일지에 적기', () => {
+  const ACTS = [{ text: '담당B 대리님에게 조회 요청', facts: ['대상: 웹훅 설정 3건', { text: '설정 화면 접속 불가', details: ['event DB 점검 중'] }] }];
+  const BODY = ['', '▶ 담당B 대리님에게 조회 요청', '- 대상: 웹훅 설정 3건', '- 설정 화면 접속 불가', '  > event DB 점검 중'];
+  const todays = async (folder = FOLDER) => (await readdir(path.join(root, folder))).filter((n) => n.startsWith(`[${TODAY}]`));
 
-  it('오늘 일지가 없으면 그 블록으로 새로 만든다 — 지난 일지는 그대로', async () => {
+  it('이어지는 사안 — 오늘 일지가 없으면 새로 만들고, 사안 줄은 지난 일지 그대로. 지난 일지는 건드리지 않는다', async () => {
     const c = await caseOf('웹훅');
     const before = await readFile(path.join(root, FOLDER, c.name));
-    const dry = await run('planner_worklog_append_followup', { case: c, lines, dry_run: true });
+    const dry = await run('planner_worklog_add', { case: c, summary: '', acts: ACTS, dry_run: true });
     expect(dry).toMatchObject({ dry_run: true, created: true });
-    expect((await readdir(path.join(root, FOLDER))).some((n) => n.startsWith(`[${TODAY}]`))).toBe(false);
+    expect(await todays()).toEqual([]);
 
-    const r = await run('planner_worklog_append_followup', { case: c, lines });
-    expect(r).toMatchObject({ folder: FOLDER, file: `[${TODAY}] 웹훅 연동 설정 전수 확인.txt`, created: true });
+    const r = await run('planner_worklog_add', { case: c, summary: '', acts: ACTS });
+    expect(r).toMatchObject({ date: TODAY, folder: FOLDER, file: `[${TODAY}] 웹훅 연동 설정 전수 확인.txt`, created: true, rules: rulesVersion() });
+    expect(r.block).toBe(dry.block);
     const text = await readFile(path.join(root, FOLDER, r.file), 'utf8');
-    expect(text).toBe(`[${TODAY}] 웹훅 연동 설정 전수 확인\n\n■ (담당A/메신저) 웹훅 연동 설정 전수 확인 (11/13 문의 후속)\n${lines.join('\n')}\n`);
+    expect(text).toBe(`[${TODAY}] 웹훅 연동 설정 전수 확인\n\n${['■ (담당A/메신저) 웹훅 연동 설정 전수 확인', ...BODY].join('\n')}\n`);
     expect((await readFile(path.join(root, FOLDER, c.name))).equals(before)).toBe(true);
+    // 이어 적은 것은 같은 사안으로 묶인다
+    expect((await run('planner_worklog_find_case', { query: '웹훅' })).cases[0]).toMatchObject({ occurrences: 2, first_date: day(-11) });
+  });
+
+  it('새 사안 — 돌려준 case로 바로 할 일을 올린다', async () => {
+    const [example] = EXAMPLE_DRAFTS;
+    const r = await run('planner_worklog_add', { ...example, summary: '설치파일 전달' });
+    expect(r).toMatchObject({ file: `[${TODAY}] 설치파일 전달.txt`, block: renderCase(example), case: { title: example.title, date: TODAY } });
+    expect(r.fixed).toBeUndefined();
+    expect(r.notices).toBeUndefined();
+    const { task } = await run('planner_task_add', { title: '반입 일정 확인', case: r.case });
+    expect(task).toMatchObject({ who: '홍길동', case: { name: r.file } });
+  });
+
+  it('지난 회의를 이어 적으면 달력 일정 표시도 그대로다 — 남은 할 일 후보로 오르지 않게', async () => {
+    const r = await run('planner_worklog_add', { case: await caseOf('주간 미팅'), summary: '', notes: ['회의록: Notion 예시 회의 > 주간 미팅'], acts: [{ text: '알림 분류 기준 협의' }] });
+    expect(r.block.split('\n')[0]).toBe('■ MX 주간 미팅 회의 (캘린더 일정)');
+    expect((await run('planner_worklog_find_case', { query: '주간 미팅' })).cases[0]).toMatchObject({ meeting: true, occurrences: 2 });
   });
 
   it('오늘 일지가 있으면 끝에만 붙인다 — BOM·CRLF와 앞 내용은 바이트 그대로, 원본은 백업', async () => {
     const original = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`[${TODAY}] 오늘 작업\r\n\r\n■ (담당C/메일) 계정 추가 요청\r\n▶ 계정 2개 추가 완료\r\n\r\n`, 'utf8')]);
     const file = await log(FOLDER, TODAY, '오늘 작업', '', original);
     const c = await caseOf('웹훅');
-    const r = await run('planner_worklog_append_followup', { case: c, lines });
+    const r = await run('planner_worklog_add', { case: c, summary: '', acts: ACTS });
     expect(r).toMatchObject({ file: `[${TODAY}] 오늘 작업.txt`, created: false });
     const after = await readFile(file);
     const head = original.subarray(0, original.length - 4); // 끝의 빈 줄 둘은 정리된다
     expect(after.subarray(0, head.length).equals(head)).toBe(true);
-    expect(after.subarray(head.length).toString('utf8')).toBe(
-      `\r\n\r\n■ (담당A/메신저) 웹훅 연동 설정 전수 확인 (11/13 문의 후속)\r\n${lines.join('\r\n')}\r\n`,
-    );
+    expect(after.subarray(head.length).toString('utf8')).toBe(`\r\n\r\n${['■ (담당A/메신저) 웹훅 연동 설정 전수 확인', ...BODY].join('\r\n')}\r\n`);
     expect((await readFile(r.backup)).equals(original)).toBe(true);
     expect(path.dirname(r.backup)).toBe(path.join(dir, 'worklog-backup'));
     // 같은 블록을 두 번 붙이지 않는다
-    expect(await fail('planner_worklog_append_followup', { case: c, lines })).toContain('같은 블록이 이미 있습니다');
+    expect(await fail('planner_worklog_add', { case: c, summary: '', acts: ACTS })).toContain('같은 블록이 이미 있습니다');
     expect((await readFile(file)).equals(after)).toBe(true);
+    // 같은 사안에 새 내용이면 붙이되, 이미 적힌 사안이라고 알린다
+    const more = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '조회 결과 안내' }] });
+    expect(more.notices).toHaveLength(1);
+    expect(more.case.nth).toBe(1);
   });
 
-  it('오늘 기록한 사안의 후속은 (후속), 이미 후속 블록이면 처음 문의한 날짜를 쓴다', async () => {
-    await log(FOLDER, TODAY, '오늘 작업', '■ (담당C/메일) 계정 추가 요청\n▶ 계정 2개 추가 — 고객 확인 대기');
-    const c = await caseOf('계정');
-    const r = await run('planner_worklog_append_followup', { case: c, lines: ['▶ 고객 확인 완료'] });
-    expect(r.block).toBe('■ (담당C/메일) 계정 추가 요청 (후속)\n▶ 고객 확인 완료');
-    expect(followupHead({ title: '수집 누락 원인 문의 (11/19 문의 후속)', source: '홍길동/메일', date: day(-1) }, TODAY)).toBe(
-      '■ (홍길동/메일) 수집 누락 원인 문의 (11/19 문의 후속)',
-    );
-    expect(followupHead({ title: '출처 없는 사안', source: '', date: '2026-01-05' }, TODAY)).toBe('■ 출처 없는 사안 (1/5 문의 후속)');
+  it('그 작업의 요약을 첫 줄 제목과 파일 이름 끝에 더한다 — 적힌 제목은 그대로, 이미 있는 작업이면 더하지 않는다 (v0.36.0)', async () => {
+    const before = `[${TODAY}] 오늘 작업\n\n■ (담당C/메일) 계정 추가 요청\n▶ 계정 2개 추가 완료\n`;
+    const old = path.basename(await log(FOLDER, TODAY, '오늘 작업', before.split('\n\n')[1]));
+    const first = (await run('planner_worklog_find_case', { query: '계정 추가' })).cases[0].case;
+    const { task } = await run('planner_task_add', { title: '계정 권한 확인', case: first });
+
+    const dry = await run('planner_worklog_add', { title: '수집 서버 패치', summary: '운영팀 수집 서버 패치', dry_run: true });
+    expect(dry).toMatchObject({ file: `[${TODAY}] 오늘 작업, 운영팀 수집 서버 패치.txt`, renamed_from: old });
+    expect(await todays()).toEqual([old]);
+
+    const r = await run('planner_worklog_add', { title: '수집 서버 패치', summary: '운영팀 수집 서버 패치 (11/18 문의 후속)' });
+    expect(r).toMatchObject({ file: dry.file, created: false, title_line: `[${TODAY}] 오늘 작업, 운영팀 수집 서버 패치`, case: { name: dry.file } });
+    expect(await todays()).toEqual([r.file]);
+    const text = await readFile(path.join(root, FOLDER, r.file), 'utf8');
+    expect(text).toBe(`${before.replace('오늘 작업', '오늘 작업, 운영팀 수집 서버 패치')}\n■ 수집 서버 패치\n`);
+    // 옛 이름을 가리키던 할 일의 이음도 따라간다
+    expect((await state()).tasks.find((t) => t.id === task.id)?.origin).toMatchObject({ anchor: { name: r.file } });
+
+    // 이미 들어 있는 작업·빈 요약 — 이름도 제목도 그대로
+    for (const summary of ['운영팀  수집서버 패치', '']) {
+      const again = await run('planner_worklog_add', { title: `점검 ${summary.length}`, summary });
+      expect(again.file).toBe(r.file);
+      expect(again.renamed_from).toBeUndefined();
+    }
+    // 기본 고객사가 아니면 고객사 이름으로 시작한다
+    const long = await run('planner_worklog_add', { title: '긴 제목', summary: `${'가'.repeat(190)}` });
+    expect(long.file).toBe(r.file); // 파일 이름이 너무 길어지면 첫 줄에만 더한다
+    expect(long.title_line).toContain('가'.repeat(190));
+    expect(long.notices.join()).toContain('worklog.file-title');
   });
 
-  it('줄 모양이 틀리면 쓰지 않는다', async () => {
-    const c = await caseOf('웹훅');
-    const bad = async (l: unknown) => fail('planner_worklog_append_followup', { case: c, lines: l });
-    expect(await bad([])).toContain('lines가 필요합니다');
-    expect(await bad(['■ 다른 사안'])).toContain('시작해야 합니다');
-    expect(await bad(['- 사실부터'])).toContain('첫 줄');
-    expect(await bad(['▶ 한 줄\n■ 숨긴 사안'])).toContain('줄바꿈');
-    expect(await bad(['▶ ' + '가'.repeat(600)])).toContain('너무 깁니다');
-    expect(await bad(Array.from({ length: 41 }, () => '▶ 줄'))).toContain('40줄');
-    expect(await fail('planner_worklog_append_followup', { lines })).toContain('case가 필요합니다');
-    expect((await readdir(path.join(root, FOLDER))).some((n) => n.startsWith(`[${TODAY}]`))).toBe(false);
+  it('새로 만든 일지의 이름이 바뀌어도 "도구가 만든 일지" 기록이 따라간다 — 지우면 되살리지 않는다', async () => {
+    await run('planner_worklog_add', { title: '첫 사안', summary: '첫 작업' });
+    const r = await run('planner_worklog_add', { title: '둘째 사안', summary: '둘째 작업' });
+    expect(r.file).toBe(`[${TODAY}] 첫 작업, 둘째 작업.txt`);
+    const made = JSON.parse(await readFile(path.join(dir, 'worklog-created.json'), 'utf8'));
+    expect(made).toEqual([expect.objectContaining({ folder: FOLDER, date: TODAY, name: r.file })]);
+    await rm(path.join(root, FOLDER, r.file));
+    expect(await fail('planner_worklog_add', { title: '셋째 사안', summary: '셋째 작업' })).toContain(r.file);
   });
 
-  it('오늘 일지가 둘이면 고르지 않는다', async () => {
+  it('고칠 수 있는 줄은 고쳐 쓰고 무엇을 고쳤는지 알린다 — 어긋난 줄이 있으면 아무것도 쓰지 않는다', async () => {
+    const r = await run('planner_worklog_add', { title: '패치 파일 요청', summary: '', who: ['홍길동 책임님'], channel: '메일', acts: [{ text: '패치 파일 전달 완료', facts: ['대상: 수집 서버 2대 — 고객 회신 대기'] }] });
+    expect(r.block).toBe('■ (홍길동/메일) 패치 파일 요청\n\n▶ 패치 파일 전달\n- 대상: 수집 서버 2대');
+    expect(r.fixed.map((f: any) => f.rule)).toEqual(expect.arrayContaining(['worklog.who-name', 'worklog.ending', 'worklog.no-waiting']));
+    const file = path.join(root, FOLDER, r.file);
+    const before = await readFile(file);
+    const error = await fail('planner_worklog_add', { title: '로그 확인', summary: '', acts: [{ text: '담당자 확인 후 회신 예정' }, { text: '안내서 https://docs.example.com/a 전달' }] });
+    // 까닭은 규칙마다 한 줄씩
+    expect(error).toContain('[worklog.no-waiting]');
+    expect(error).toContain('[worklog.plain-text]');
+    expect((await readFile(file)).equals(before)).toBe(true);
+  });
+
+  it('어느 날·어느 폴더에 적는가', async () => {
+    await mkdir(path.join(root, '기타 작업 내용'));
+    expect(await run('planner_worklog_add', { title: '사내 공유 자료 정리', summary: '', folder: '기타 작업 내용', date: day(-1) })).toMatchObject({ folder: '기타 작업 내용', date: day(-1), created: true });
+    expect(await fail('planner_worklog_add', { title: '없는 폴더', summary: '', folder: '새 폴더' })).toContain('그런 일지 폴더가 없습니다');
+    expect(await fail('planner_worklog_add', { title: '처음 보는 고객사 일', summary: '', client: '없는고객사' })).toContain('등록한 고객사가 아닙니다');
+    expect(await fail('planner_worklog_add', { title: '내일 일', summary: '', date: day(1) })).toContain('아직 오지 않은 날');
+    expect(await fail('planner_worklog_add', { title: '옛날 일', summary: '', date: day(-15) })).toContain('14일보다');
     await log(FOLDER, TODAY, '하나', '■ 사안 하나\n▶ 처리 완료');
     await log(FOLDER, TODAY, '둘', '■ 사안 둘\n▶ 처리 완료');
-    expect(await fail('planner_worklog_append_followup', { case: await caseOf('웹훅'), lines })).toContain('2개');
+    expect(await fail('planner_worklog_add', { title: '고를 수 없음', summary: '' })).toContain('2개');
+  });
+
+  it('도구가 만든 일지를 사용자가 지웠으면 되살리지 않는다 — 다시 만들라고 했을 때만', async () => {
+    const r = await run('planner_worklog_add', { title: '첫 사안', summary: '' });
+    await rm(path.join(root, FOLDER, r.file));
+    expect(await fail('planner_worklog_add', { title: '둘째 사안', summary: '' })).toContain('recreate');
+    expect(await todays()).toEqual([]);
+    expect(await run('planner_worklog_add', { title: '둘째 사안', summary: '', recreate: true })).toMatchObject({ created: true });
+  });
+
+  it('인자 모양이 틀리면 쓰지 않는다', async () => {
+    const c = await caseOf('웹훅');
+    expect(await fail('planner_worklog_add', {})).toContain('title');
+    expect(await fail('planner_worklog_add', { title: '사안' })).toContain('summary');
+    expect(await fail('planner_worklog_add', { case: c, title: '둘 다', summary: '' })).toContain('하나만');
+    expect(await fail('planner_worklog_add', { case: c, summary: '', who: ['홍길동'] })).toContain('지난 사안의 것');
+    expect(await fail('planner_worklog_add', { title: '사안', summary: '', acts: [{ text: '한 줄\n■ 숨긴 사안' }] })).toContain('줄바꿈');
+    expect(await fail('planner_worklog_add', { title: '사안', summary: '', acts: [{ text: '가'.repeat(600) }] })).toContain('너무 깁니다');
+    expect(await fail('planner_worklog_add', { title: '사안', summary: '', acts: Array.from({ length: 61 }, () => ({ text: '줄' })) })).toContain('60줄');
+    expect(await fail('planner_worklog_add', { title: '사안', summary: '', acts: [{ text: '확인', fact: [] }] })).toContain('모르는 칸');
+    expect(await fail('planner_worklog_add', { title: '사안', summary: '', deliverables: [{ name: '쿼리', raw: 'SELECT 1;' }] })).toContain('acts');
+    expect(await todays()).toEqual([]);
+  });
+});
+
+describe('규칙 내주기', () => {
+  it('범위마다 글과 판 번호를 준다 — 일지는 본보기와 함께', async () => {
+    const w = await run('planner_rules', { scope: 'worklog' });
+    expect(w.version).toBe(rulesVersion());
+    expect(w.examples.map((x: any) => x.block)).toEqual(EXAMPLE_DRAFTS.map(renderCase));
+    for (const scope of ['weekly', 'task']) expect((await run('planner_rules', { scope })).rules.length).toBeGreaterThan(100);
+    expect(await fail('planner_rules', {})).toContain('scope');
+  });
+
+  it('주간보고 검사 — 앱과 같은 해석기', async () => {
+    const file = path.join(tmp, '[2026.11.16 ~ 2026.11.22] 주간보고.md');
+    await writeFile(file, '@CURRENT 2026-11-16 ~ 2026-11-22\n@AUTHOR 김테스트\n\n# 2026-11-16(월)\n@LOC 본사\n@CUS AB Z+\n@SUM [AB Z+] 점검\n- 점검\n');
+    const r = await run('planner_weekly_check', { file });
+    expect(r).toMatchObject({ days: 1, pass: false });
+    expect(await fail('planner_weekly_check', { file: '보고.md' })).toContain('전체 경로');
   });
 });
 
@@ -304,16 +403,15 @@ describe('MCP 서버', () => {
     expect(b.result.instructions).toContain('planner_overview');
   });
 
-  it('tools/list — 도구 9개, 읽기 도구에는 읽기 전용 표시', async () => {
+  it('tools/list — 읽기 도구에는 읽기 전용 표시', async () => {
     const r: any = await handleRpc(env, rpc(3, 'tools/list'));
     expect(r.result.tools.map((t: any) => t.name)).toEqual(TOOLS.map((t) => t.name));
-    expect(r.result.tools).toHaveLength(9);
     for (const t of r.result.tools) {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
       expect(t.description.length).toBeGreaterThan(10);
     }
     const ro = Object.fromEntries(r.result.tools.map((t: any) => [t.name, t.annotations.readOnlyHint]));
-    expect(ro).toMatchObject({ planner_overview: true, planner_task_list: true, planner_worklog_find_case: true, planner_changes: true, planner_task_add: false, planner_undo: false });
+    expect(ro).toMatchObject({ planner_overview: true, planner_task_list: true, planner_worklog_find_case: true, planner_changes: true, planner_rules: true, planner_weekly_check: true, planner_task_add: false, planner_worklog_add: false, planner_undo: false });
   });
 
   it('tools/call — 결과는 글자 JSON, 틀린 입력은 isError', async () => {
@@ -324,6 +422,13 @@ describe('MCP 서버', () => {
     expect(bad.result.isError).toBe(true);
     expect(JSON.parse(bad.result.content[0].text).error).toContain('title');
     expect(await handleRpc(env, rpc('c', 'tools/call', { name: '없는_도구' }))).toMatchObject({ id: 'c', error: { code: -32602 } });
+  });
+
+  it('실행기가 전한 말(옛 묶음으로 돌고 있음)은 성공·실패 결과에 모두 실린다', async () => {
+    const old = { ...env, notice: '옛 묶음' };
+    expect((await callTool(old, 'planner_rules', { scope: 'task' })).result).toMatchObject({ notice: '옛 묶음' });
+    expect((await callTool(old, 'planner_rules', {})).result).toMatchObject({ notice: '옛 묶음' });
+    expect(await run('planner_rules', { scope: 'task' })).not.toHaveProperty('notice');
   });
 
   it('알림에는 답하지 않고, 모르는 요청은 오류로 답한다', async () => {
@@ -395,7 +500,7 @@ describe('실행기 (scripts/planner-tool.mjs)', () => {
     // 표준 출력에는 JSON-RPC 메시지만 나온다
     const msgs = mcp.out.trim().split('\n').map((l) => JSON.parse(l));
     expect(msgs.map((m) => m.id)).toEqual([1, 2, 3]);
-    expect(msgs[1].result.tools).toHaveLength(9);
+    expect(msgs[1].result.tools).toHaveLength(TOOLS.length);
     const o = JSON.parse(msgs[2].result.content[0].text);
     expect(o.open_tasks.map((t: any) => t.title)).toEqual(['정기점검 체크리스트 갱신']);
     expect(o.worklog.ready).toBe(true);

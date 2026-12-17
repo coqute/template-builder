@@ -95,8 +95,21 @@ function loadSplit(): [number, number] {
 }
 
 function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps) {
-  const { toolbarSlot } = useDocTypeHost();
+  const { toolbarSlot, intent, clearIntent, reportWeekly } = useDocTypeHost();
   const w = useWeeklyState(profile.name);
+  // 사이드바의 붙인 폴더에서 누른 주간보고를 연다 — 같은 누름은 한 번만
+  const opened = useRef<typeof intent>(null);
+  const { openPath } = w;
+  useEffect(() => {
+    if (intent?.kind !== 'weekly-file' || opened.current === intent) return;
+    opened.current = intent;
+    clearIntent();
+    void openPath(intent.path);
+  }, [intent, clearIntent, openPath]);
+  useEffect(() => {
+    reportWeekly(w.filePath);
+    return () => reportWeekly(null);
+  }, [w.filePath, reportWeekly]);
   const ai = useAiTidy();
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
   const visualRef = useRef<VisualEditorHandle | null>(null);

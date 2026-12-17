@@ -27,6 +27,9 @@ interface Props {
   onToggleHelp: () => void;
   activeLog: WorklogFileRef | null;
   onOpenLog: (ref: WorklogFileRef) => void;
+  /** 주간보고 화면에 지금 열린 파일의 전체 경로 — 그 화면이 아니거나 저장한 적 없는 문서면 null */
+  activeWeekly: string | null;
+  onOpenWeekly: (path: string) => void;
 }
 
 /**
@@ -41,7 +44,7 @@ interface Props {
  *   칸만 0.3초쯤 뒤따라오며 가는 길의 다른 줄을 감쌌다(사용자 지적, 2026-12-10). 폴더 줄과 같은 표시를 쓴다.
  * - 항목은 화면 등록부에서 온다. 여기에 화면 이름을 적지 않는다.
  */
-export function AppSidebar({ home, top, write, active, onNavigate, collapsed, onToggle, onToggleHelp, activeLog, onOpenLog }: Props) {
+export function AppSidebar({ home, top, write, active, onNavigate, collapsed, onToggle, onToggleHelp, activeLog, onOpenLog, activeWeekly, onOpenWeekly }: Props) {
   // 접힌 동안 붙인 폴더는 보이지 않는다 — 키보드로도 들어가지 않게 한다(나무는 떼지 않는다: 읽어 둔 것이 남는다)
   const foldersRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -108,7 +111,7 @@ export function AppSidebar({ home, top, write, active, onNavigate, collapsed, on
             )}
           </div>
           <div ref={foldersRef} className="tb-side-full" aria-hidden={collapsed ? true : undefined}>
-            <FolderTree activeLog={activeLog} onOpenLog={onOpenLog} />
+            <FolderTree activeLog={activeLog} onOpenLog={onOpenLog} activeWeekly={activeWeekly} onOpenWeekly={onOpenWeekly} />
           </div>
         </nav>
         <div className="tb-side-foot">

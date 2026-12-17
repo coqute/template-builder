@@ -94,6 +94,7 @@ function fakeApi(o: FakeOptions = {}) {
     worklogRead: vi.fn(),
     worklogSave: vi.fn(),
     worklogCreate: vi.fn(),
+    worklogRename: vi.fn(),
     worklogReadAll: vi.fn(async () => ({ ok: true as const, files: o.logs ?? [] })),
     worklogWeeklyHistory: vi.fn(async () => []),
     notionStatus: vi.fn(async () => ({ connected: !!o.notion, stored: !!o.notion, encryption: true })),
@@ -117,7 +118,7 @@ function fakeApi(o: FakeOptions = {}) {
 function renderHome(api: unknown, intent: DocIntent | null = null, toolbarSlot: HTMLElement | null = null) {
   (window as unknown as { reportApi: unknown }).reportApi = api;
   const navigate = vi.fn();
-  const host: DocTypeHostValue = { toolbarSlot, registerHandlers: () => () => undefined, navigate, intent, clearIntent: vi.fn(), reportLog: vi.fn() };
+  const host: DocTypeHostValue = { toolbarSlot, registerHandlers: () => () => undefined, navigate, intent, clearIntent: vi.fn(), reportLog: vi.fn(), reportWeekly: vi.fn() };
   const Workspace = homeModule.Workspace;
   render(
     <DocTypeHostProvider value={host}>
@@ -1377,7 +1378,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
 
     const name = `[${TODAY}] 체크리스트 갱신.txt`;
     await waitFor(() => expect(state().tasks[1].origin.kind).toBe('worklog'));
-    expect(files[name]).toBe(`[${TODAY}] 체크리스트 갱신\n\n■ 체크리스트 갱신\n▶ 처리 완료\n`);
+    expect(files[name]).toBe(`[${TODAY}] 체크리스트 갱신\n\n■ 체크리스트 갱신\n\n▶ 처리 완료\n`);
     const anchor = { folder: FOLDER, name, date: TODAY, caseKey: '체크리스트갱신', nth: 0, line: 3, title: '체크리스트 갱신', source: '' };
     expect(state().tasks[1]).toMatchObject({ title: '체크리스트 갱신', origin: { kind: 'worklog', anchor } });
     expect(state().tasks[1].doneAt).not.toBeNull(); // 끝낸 것은 그대로다
@@ -1411,10 +1412,16 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
       files[req.name] = req.text;
       return { ok: true as const, mtimeMs: 2, size: 1 };
     });
+    api.worklogRename.mockImplementation(async (req: { name: string; title: string }) => {
+      const next = `[${TODAY}] ${req.title}.txt`;
+      files[next] = files[req.name];
+      delete files[req.name];
+      return { ok: true as const, name: next };
+    });
     Object.assign(api, {
       aiComplete: vi.fn(async () => ({
         ok: true as const,
-        json: { notes: [], acts: [{ text: '점검 항목 3개 고쳐 반영', facts: [], }], deliverables: [], questions: [] },
+        json: { summary: '점검 항목 정리', notes: [], acts: [{ text: '점검 항목 3개 고쳐 반영', facts: [], }], deliverables: [], questions: [] },
         model: 'claude-opus-5-5',
         usage: { input: 100, output: 50, cacheRead: 0 },
         fallbackUsed: false,
@@ -1434,9 +1441,11 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     await act(async () => put.click());
 
     await waitFor(() => expect(state().tasks[0].origin.kind).toBe('worklog'));
-    expect(files[name]).toBe(`[${TODAY}] 오늘 작업\n\n■ 체크리스트 갱신\n▶ 항목 정리\n\n■ 체크리스트 갱신\n\n▶ 점검 항목 3개 고쳐 반영\n`);
+    // 그 작업의 요약은 첫 줄 제목과 파일 이름 끝에 더한다 — 이음은 바뀐 이름을 가리킨다
+    const renamed = `[${TODAY}] 오늘 작업, 점검 항목 정리.txt`;
+    expect(files).toEqual({ [renamed]: `[${TODAY}] 오늘 작업, 점검 항목 정리\n\n■ 체크리스트 갱신\n▶ 항목 정리\n\n■ 체크리스트 갱신\n\n▶ 점검 항목 3개 고쳐 반영\n` });
     // 같은 제목의 둘째 사안(방금 넣은 것) — 앞의 것이 아니다
-    expect(state().tasks[0]).toMatchObject({ doneAt: null, origin: { kind: 'worklog', anchor: { folder: FOLDER, name, date: TODAY, nth: 1, line: 6, title: '체크리스트 갱신' } } });
+    expect(state().tasks[0]).toMatchObject({ doneAt: null, origin: { kind: 'worklog', anchor: { folder: FOLDER, name: renamed, date: TODAY, nth: 1, line: 6, title: '체크리스트 갱신' } } });
     const id = state().tasks[0].id;
     await waitFor(() => expect(within(rowOf(id)).getByRole('button', { name: new RegExp(`^일지 ${md(TODAY)}`) })).toBeTruthy());
     expect(await screen.findByText(/오늘 일지 끝에 기록했습니다: .* — 이 할 일과 이었습니다/)).toBeTruthy();

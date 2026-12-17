@@ -64,6 +64,18 @@ describe('켜진 표시는 채우지 않는다 — 먹 채움은 결과를 내�
   });
 });
 
+describe('키보드로 온 자리', () => {
+  it('단추 · 칸에는 먹 테가 걸리고, 열릴 때 초점을 받는 창 상자(tabindex=-1)에는 걸리지 않는다', () => {
+    // 창 상자에 걸리면 키를 누르는 순간 창 둘레 전체에 테가 생긴다(2026-12-17에 찾은 흠)
+    const common = rulesWhere(readCss('src/styles/tokens.css'), (s) => /^:where\(.*\):focus-visible$/.test(s));
+    expect(common).toHaveLength(1);
+    expect(common[0].decls.outline).toContain('var(--fg)');
+    const target = common[0].selector.replace(/^:where\(/, '').replace(/\):focus-visible$/, '');
+    const { container } = render(<div><button>단추</button><div tabIndex={0}>칸</div><div tabIndex={-1} role="dialog">창 상자</div></div>);
+    expect([...container.querySelectorAll(target)].map((e) => e.textContent)).toEqual(['단추', '칸']);
+  });
+});
+
 describe('작업일지의 부호 칸', () => {
   it('부호와 뒤의 빈칸까지가 칸이다 — 부호 없는 줄에는 없다', () => {
     expect(markEnd('case', '■ (홍길동/메일) 문의')).toBe(2);

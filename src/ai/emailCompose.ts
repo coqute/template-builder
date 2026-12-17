@@ -21,6 +21,7 @@ import { canonicalClient } from '../core/customer';
 import { site } from '../core/site-config';
 import { Masker, tokensOf } from './mask';
 import { aiMeta, inventedIn, type AiMeta, type OkResult } from './result';
+import { aiRequest, rulesFor } from './tasks';
 import { maskNames, speakerNames, titledNames } from './worklogAi';
 
 export type FieldRole = 'prose' | 'fill' | 'locked';
@@ -130,11 +131,11 @@ const CRE_SPEC: ComposeSpec = {
 - 메일 제목(topic): "[${company}] 핵심 현상 또는 요청 (고객사)" 한 줄. 내용의 끝말로 무엇을 원하는지 드러낸다 — "문의"·"개선요청"·"확인요청". 고객사를 알 수 없으면 끝의 괄호를 뺀다.
 - 도입 문장(intro): 존댓말 한 문장. 어느 고객사를 지원하다 어떤 종류의 문의·요청이 있었는지만 말하고 "메일 드립니다."로 끝낸다.
 - 이슈(issue): 무엇이 문제인지(또는 무엇을 묻는지) 한 줄 요약. 요청내용 맨 위에 굵은 줄로 들어가므로 본문에서 같은 문장을 되풀이하지 않는다.
-- 요청내용(body): 아래 순서의 단락으로 쓴다. 서술에 근거가 없는 단락은 만들지 않는다.
-  1) part "issue" — 발생한 이슈: 무엇이 어떻게 동작하는지(현상), 언제·어떤 조건에서 그런지, 그래서 고객이 겪는 어려움. 존댓말 평서문 한두 문단. title은 빈 문자열.
-  2) part "checked" — 엔지니어나 고객이 이미 확인·테스트·검토·시도한 내용과 그 결과, 검토한 해소 방안. title은 내용에 맞는 짧은 이름("확인 내용", "테스트 환경 확인내용", "조치 내용"). 서술에 그런 내용이 있을 때만 쓴다.
-  3) part "ask" — 제조사지원에 묻거나 요청하는 것. title은 문의면 "확인 요청 사항", 개선 요청이면 "요청 사항". 질문·요청이 둘 이상이면 items에 하나씩 나누고, 한 질문의 세부 확인 사항은 그 item의 subs에 쓴다. 하나뿐이면 paras에 한 문단으로 쓴다. 문장은 "~ 확인 부탁드립니다.", "~ 검토 부탁드립니다."처럼 끝낸다.
-  4) part "note" — 제조사지원가 답할 때 알아야 할 배경(고객이 왜 묻는지, 어떻게 쓰려는지). 서술에 있을 때만 쓴다.
+- 요청내용(body): issue · checked · ask · note 네 칸이 이 순서의 단락이 된다. 서술을 끝까지 읽고 네 칸을 차례로 모두 돌려준다. 서술에 근거가 없는 칸은 비운다(title은 빈 문자열, paras·items는 빈 배열).
+  1) issue — 발생한 이슈: 무엇이 어떻게 동작하는지(현상), 언제·어떤 조건에서 그런지, 그래서 고객이 겪는 어려움. 존댓말 평서문 한두 문단. title은 빈 문자열.
+  2) checked — 엔지니어나 고객이 이미 확인·테스트·검토·시도한 내용과 그 결과, 검토한 해소 방안. title은 내용에 맞는 짧은 이름("확인 내용", "테스트 환경 확인내용", "조치 내용"). 서술에 그런 내용이 있을 때만 쓴다.
+  3) ask — 제조사지원에 묻거나 요청하는 것. title은 문의면 "확인 요청 사항", 개선 요청이면 "요청 사항". 질문·요청이 둘 이상이면 items에 하나씩 나누고, 한 질문의 세부 확인 사항은 그 item의 subs에 쓴다. 하나뿐이면 paras에 한 문단으로 쓴다. 문장은 "~ 확인 부탁드립니다.", "~ 검토 부탁드립니다."처럼 끝낸다.
+  4) note — 제조사지원가 답할 때 알아야 할 배경(고객이 왜 묻는지, 어떻게 쓰려는지). 서술에 있을 때만 쓴다.
 - 표의 칸(OS·버전·계약 정보)에 들어가는 값은 표가 보여 준다. 본문에 따로 나열하지 않는다(현상을 설명하는 문장에 필요한 버전·이름은 써도 된다).
 - 고객사 담당자 개인의 이름은 쓰지 않는다. "고객사에서", "담당자가"로 쓴다.`,
   questions: '제조사지원가 답하려면 더 필요해 보이는데 서술에 없는 정보(예: 재현 절차, 로그 파일, 발생 시각, 에이전트 버전)만 짧게, 최대 5개.',
@@ -228,61 +229,61 @@ ${describeLayout(template)}
 - 받지 않은 칸(날짜, 라이선스·키 같은 값)은 돌려주지 않는다.
 - customers가 있으면 서술에 나온 고객사의 표준 표기다. 메일 제목의 괄호와 고객사 칸에는 이 표기를 쓴다.
 
-본문 규칙 (body) — 단락의 배열. 단락 이름의 [ ]와 ■, 항목의 번호와 -, 참고의 ※, 단락 사이 빈 줄은 앱이 붙인다. 쓰지 않는다.
-- part: "issue"(발생한 일·현상) | "checked"(확인·검토·시도한 내용) | "ask"(묻거나 요청하는 것) | "note"(참고) | "text"(그 밖의 글)
-- title: 단락 이름 한 마디. 필요 없으면 빈 문자열.
+본문 규칙 (body) — ${hasSlots(template) ? '단락마다 칸 하나' : '단락의 배열'}. 단락 이름의 [ ]와 ■, 항목의 번호와 -, 참고의 ※, 단락 사이 빈 줄은 앱이 붙인다. 쓰지 않는다.
+${hasSlots(template) ? '' : `- part: "issue"(발생한 일·현상) | "checked"(확인·검토·시도한 내용) | "ask"(묻거나 요청하는 것) | "note"(참고) | "text"(그 밖의 글)
+`}- title: 단락 이름 한 마디. 필요 없으면 빈 문자열.
 - paras: 문단들. 한 문단 안에서 줄을 바꾸려면 \\n을 쓴다.
-- items: 번호를 붙일 항목들 — text와 그 아래 세부 줄 subs. 없으면 빈 배열.
-- 본문이 없는 서식이면 body는 빈 배열.
+- items: 번호를 붙일 항목들 — text와 그 아래 세부 줄 subs. 없으면 빈 배열.${hasSlots(template) ? '' : '\n- 본문이 없는 서식이면 body는 빈 배열.'}
 
-지킬 것
-- 서술에 없는 사실·원인·결과·수치·검토 내용을 만들지 않는다. 확인하거나 시도한 내용이 서술에 없으면 그런 단락을 만들지 않는다 — 있는 것처럼 꾸미지 않는다.
-- 버전·OS·수치·로그·설정값·명령어·파일명·제품명·고객사명은 서술에 적힌 글자 그대로 쓴다.
-- ⟦IP1⟧ ⟦URL1⟧ ⟦MAIL1⟧ ⟦TEL1⟧ ⟦KEY1⟧ ⟦P1⟧ 같은 자리표시는 가린 값이다(⟦P⟧는 사람 이름). 필요한 곳에 글자 그대로 쓰고, 새로 만들지 않는다.
+${rulesFor('compose')}
+- 확인하거나 시도한 내용이 서술에 없으면 그런 단락을 만들지 않는다 — 있는 것처럼 꾸미지 않는다.
 - 인사("안녕하세요")·맺음("감사합니다")·메시지가 오간 시각·잡담은 버린다. 마크다운 기호를 쓰지 않는다.
 
 questions: ${specFor(template).questions} 없으면 빈 배열.`;
 }
 
-export const COMPOSE_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['fields', 'body', 'questions'],
-  properties: {
-    fields: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['key', 'value'],
-        properties: { key: { type: 'string' }, value: { type: 'string' } },
-      },
-    },
-    body: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['part', 'title', 'paras', 'items'],
-        properties: {
-          part: { type: 'string', enum: ['issue', 'checked', 'ask', 'note', 'text'] },
-          title: { type: 'string' },
-          paras: { type: 'array', items: { type: 'string' } },
-          items: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: ['text', 'subs'],
-              properties: { text: { type: 'string' }, subs: { type: 'array', items: { type: 'string' } } },
-            },
-          },
-        },
-      },
-    },
-    questions: { type: 'array', items: { type: 'string' } },
+const TEXTS = { type: 'array', items: { type: 'string' } } as const;
+const PARA_PROPS = {
+  title: { type: 'string' },
+  paras: TEXTS,
+  items: {
+    type: 'array',
+    items: { type: 'object', additionalProperties: false, required: ['text', 'subs'], properties: { text: { type: 'string' }, subs: TEXTS } },
   },
 } as const;
+
+/** 단락마다 이름 붙은 칸으로 받는 순서 — 문의 서식 */
+const SLOTS = ['issue', 'checked', 'ask', 'note'] as const;
+
+/**
+ * 본문을 칸으로 받는 서식인가 — 있어야 할 단락이 정해진 서식(문의).
+ * 배열로 받으면 모델이 첫 단락만 쓰고 닫아도 올바른 응답이라, 서술에 있는 확인 내용·요청이 빠지는 일이 있었다(2026-12-17 실측).
+ */
+function hasSlots(template: EmailTemplate): boolean {
+  return !!template.hasBody && specFor(template).parts.length > 0;
+}
+
+export function composeSchema(template: EmailTemplate): object {
+  const para = { type: 'object', additionalProperties: false, required: Object.keys(PARA_PROPS), properties: PARA_PROPS };
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['fields', 'body', 'questions'],
+    properties: {
+      fields: {
+        type: 'array',
+        items: { type: 'object', additionalProperties: false, required: ['key', 'value'], properties: { key: { type: 'string' }, value: { type: 'string' } } },
+      },
+      body: hasSlots(template)
+        ? { type: 'object', additionalProperties: false, required: [...SLOTS], properties: Object.fromEntries(SLOTS.map((k) => [k, para])) }
+        : {
+            type: 'array',
+            items: { ...para, required: ['part', ...para.required], properties: { part: { type: 'string', enum: [...SLOTS, 'text'] }, ...PARA_PROPS } },
+          },
+      questions: TEXTS,
+    },
+  };
+}
 
 interface PlannedField {
   field: EmailField;
@@ -381,14 +382,7 @@ export function planCompose(input: ComposeInput, model: AiModelId): ComposePlan 
     '</서술>',
   ].join('\n');
   return {
-    request: {
-      model,
-      system: composeSystem(template, input.company),
-      user,
-      schema: COMPOSE_SCHEMA as unknown as Record<string, unknown>,
-      effort: 'medium',
-      maxTokens: Math.min(16000, 4000 + Math.ceil(maskedText.length * 1.5)),
-    },
+    request: aiRequest('compose', { model, system: composeSystem(template, input.company), user, schema: composeSchema(template), size: maskedText.length }),
     template,
     fields,
     masker,
@@ -408,13 +402,20 @@ interface BodySection {
 
 interface ComposeResponse {
   fields: Array<{ key: string; value: string }>;
-  body: BodySection[];
+  body: BodySection[] | Partial<Record<BodyPart, Omit<BodySection, 'part'>>>;
   questions: string[];
+}
+
+/** 칸으로 받은 본문도 단락의 줄로 편다 — 그 뒤는 서식에 상관없이 같다 */
+function sectionsOf(body: ComposeResponse['body']): BodySection[] {
+  const list = Array.isArray(body) ? body : SLOTS.flatMap((part) => (body[part] ? [{ ...body[part], part }] : []));
+  // 이름만 있고 글이 없는 단락은 없는 단락이다
+  return list.filter((s) => (s.paras ?? []).some((p) => p.trim()) || (s.items ?? []).some((it) => it.text.trim()));
 }
 
 function isComposeResponse(v: unknown): v is ComposeResponse {
   const o = v as ComposeResponse;
-  return !!o && Array.isArray(o.fields) && Array.isArray(o.body) && Array.isArray(o.questions);
+  return !!o && Array.isArray(o.fields) && !!o.body && typeof o.body === 'object' && Array.isArray(o.questions);
 }
 
 /** 넣을 글 칸 하나 — 결과 화면에서 고칠 수 있다 */
@@ -551,12 +552,12 @@ export function renderCompose(plan: ComposePlan, res: OkResult): ComposeResult {
   fields.sort(byOrder);
   fills.sort(byOrder);
 
-  const sections = template.hasBody ? res.json.body.filter((s) => sectionRaw(s).trim()) : [];
+  const sections = template.hasBody ? sectionsOf(res.json.body) : [];
   for (const s of sections) check(sectionRaw(s), template.bodyLabel ?? '요청내용');
   const bodyMasked = sections.map(sectionText).filter(Boolean).join('\n\n');
   if (GREETING.test(bodyMasked)) warnings.push(`${template.bodyLabel ?? '요청내용'}: 인사말·맺음말은 앱이 붙입니다 — 들어 있으면 지우세요.`);
 
-  const have = new Set(sections.filter((s) => (s.paras ?? []).some((p) => p.trim()) || (s.items ?? []).some((it) => it.text.trim())).map((s) => s.part));
+  const have = new Set(sections.map((s) => s.part));
   const gaps = template.hasBody ? specFor(template).parts.filter((p) => !have.has(p.part)).map((p) => p.missing) : [];
 
   return {

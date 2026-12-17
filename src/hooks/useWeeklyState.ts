@@ -23,6 +23,7 @@ import {
   pushRecentFile,
   removeRecentFile,
 } from '../lib/recentFiles';
+import { samePath } from '../folders/tree';
 import { loadUserProfile } from '../email/profile';
 
 const STORAGE_KEY_MD = 'tb:md-draft:v1';
@@ -97,6 +98,8 @@ export interface WeeklyState {
   replaceWith: (md: string, message: string) => void;
   openFile: () => Promise<void>;
   openRecentFile: (path: string) => Promise<void>;
+  /** 사이드바의 붙인 폴더에서 누른 주간보고 — 저장하지 않은 문서가 있었으면 [되돌리기]를 준다 */
+  openPath: (path: string) => Promise<void>;
   saveFile: () => Promise<void>;
   copyHtml: () => Promise<void>;
   /** 합본 — 이전 주 .md들 (현재 문서가 최근 주) */
@@ -236,12 +239,19 @@ export function useWeeklyState(author: string): WeeklyState {
    * 토스트의 [되돌리기]로 직전 내용·파일 연결·합본을 복원할 수 있게 한다.
    */
   const replaceDoc = useCallback(
-    (next: string, message: string, level: 'success' | 'warning' = 'success') => {
-      const prev = { md: mdRef.current, filePath, savedSnapshot, extras };
+    (next: string, message: string, level: 'success' | 'warning' = 'success', to?: { filePath: string; was: string | null }) => {
+      const prev = { md: mdRef.current, filePath, savedSnapshot: to ? to.was : savedSnapshot, extras };
       detachFile();
       setMd(next);
+      if (to) {
+        setFilePath(to.filePath);
+        setSavedSnapshot(next);
+        setRecentFiles(pushRecentFile(to.filePath));
+      }
       const gen = ++docGenRef.current;
-      const undoable = prev.md.trim() !== '' && prev.md !== next;
+      // 파일을 여는 것이면 지금 문서가 그 파일에 이미 저장돼 있을 때는 되돌릴 것이 없다 — 다시 열면 된다
+      const kept = !!to && !!prev.filePath && prev.md === prev.savedSnapshot;
+      const undoable = !kept && prev.md.trim() !== '' && prev.md !== next;
       const opts = undoable
         ? {
             duration: UNDO_MS,
@@ -266,6 +276,43 @@ export function useWeeklyState(author: string): WeeklyState {
     },
     [detachFile, filePath, savedSnapshot, extras],
   );
+
+  const replaceDocRef = useRef(replaceDoc);
+  replaceDocRef.current = replaceDoc;
+  const savedRef = useRef(savedSnapshot);
+  savedRef.current = savedSnapshot;
+
+  const openPath = useCallback(async (path: string) => {
+    const api = window.reportApi;
+    if (!api?.readPath) {
+      toast.error('파일 열기는 데스크톱 앱에서만 됩니다.');
+      return;
+    }
+    const linked = filePathRef.current;
+    // 이미 열려 있는 파일 — 고치던 내용을 디스크의 글로 덮지 않는다. 고친 것이 없으면 밖에서 바뀐 내용만 받는다
+    const same = !!linked && samePath(linked, path);
+    if (same && mdRef.current !== savedRef.current) return;
+    const r = await api.readPath(path);
+    if (!r.ok) {
+      setRecentFiles(removeRecentFile(path));
+      toast.error(`주간보고를 열지 못했습니다: ${r.error}`);
+      return;
+    }
+    if (same) {
+      if (r.content === mdRef.current) return;
+      setMd(r.content);
+      setSavedSnapshot(r.content);
+      toast.info('다른 곳에서 바뀐 주간보고 내용을 불러왔습니다.');
+      return;
+    }
+    // 화면이 막 뜬 때는 지금 문서를 그 파일과 아직 맞춰 보지 않았다 — 저장된 글인지 여기서 읽어 본다
+    let was = savedRef.current;
+    if (linked && was === null) {
+      const cur = await api.readPath(linked);
+      was = cur.ok ? cur.content : null;
+    }
+    replaceDocRef.current(r.content, `불러옴: ${baseName(path)}`, 'success', { filePath: path, was });
+  }, []);
 
   const loadSample = useCallback(async () => {
     const sample = window.reportApi?.loadSample ? await window.reportApi.loadSample() : null;
@@ -509,6 +556,7 @@ export function useWeeklyState(author: string): WeeklyState {
     replaceWith: replaceDoc,
     openFile,
     openRecentFile,
+    openPath,
     saveFile,
     copyHtml,
     extras,

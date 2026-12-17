@@ -25,8 +25,9 @@ import { DEFAULT_NOTION, eventKey, undoOps } from '../planner/ops';
 import type { Candidate } from '../planner/sources/worklog';
 import type { EventInput, PlannerLogEntry, Task, TaskDraft, TaskOrigin } from '../planner/types';
 import { folderClient, usePlanner } from '../planner/usePlanner';
-import { appendToWorklog, doneBlock, eventBlock, tagForFolder } from '../planner/worklogWrite';
+import { appendToWorklog, doneBlock, eventBlock, tagForFolder, taskSummary } from '../planner/worklogWrite';
 import { caseTag, customerFolderFor } from '../worklog/customers';
+import { summaryOf } from '../worklog/titleSummary';
 import '../styles/planner.css';
 import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
 import type { DocTypeModule, DocTypeWorkspaceProps } from './registry';
@@ -188,9 +189,9 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
    * 손으로 넣은 할 일은 방금 적은 블록에 잇는다: 홈의 줄은 `일지 M/D ↗`로 그 블록을 열고, 일지의 그 ■ 줄에는 이 할 일로 오는 표지가 붙는다.
    * 전에는 기록한 뒤에도 "직접 입력"으로 남아 어느 쪽에서도 서로를 열 수 없었다 (v0.34.1)
    */
-  const logBlock = async (task: Task, block: string): Promise<boolean> => {
+  const logBlock = async (task: Task, block: string, summary: string): Promise<boolean> => {
     const folder = task.origin.kind === 'worklog' ? task.origin.anchor.folder : folderFor(task.client);
-    const r = await appendToWorklog(api, { folder, date: today, title: task.title, block });
+    const r = await appendToWorklog(api, { folder, date: today, summary, block });
     if (!r.ok) {
       toast.error(`일지에 기록하지 못했습니다: ${r.error}`);
       return false;
@@ -202,6 +203,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       duration: UNDO_MS,
       action: anchor ? { label: '일지에서 보기', onClick: () => navigate('worklog', { kind: 'worklog-open', anchor }) } : undefined,
     });
+    if (r.notice) toast.info(r.notice);
     return true;
   };
 
@@ -315,7 +317,8 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       const folder = folderFor(e.client);
       // 기본 고객사가 아닌 고객사의 회의는 `■ [고객사] …`로 적는다
       const block = tagForFolder(eventBlock(e, note ? { db, title: note.title } : undefined), folder, e.client);
-      const r = await appendToWorklog(api, { folder, date: e.date, title: e.title, block, skipIfEventExists: true });
+      const r = await appendToWorklog(api, { folder, date: e.date, summary: summaryOf(e.title, caseTag(folder, e.client)), block, skipIfEventExists: true });
+      if (r.ok && r.notice) toast.info(r.notice);
       if (r.ok) toast.success(r.created ? `${mdw(e.date)} 일지를 만들어 회의 블록을 넣었습니다.` : `${mdw(e.date)} 일지 끝에 회의 블록을 덧붙였습니다.`);
       else if (r.duplicate) toast.info(r.error);
       else toast.error(`일지에 쓰지 못했습니다: ${r.error}`);
@@ -433,12 +436,12 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
           myName={profile.name}
           knownNames={knownNames}
           tag={tagFor(logTarget)}
-          onAppend={(block) => logBlock(logTarget, block)}
+          onAppend={(block, summary) => logBlock(logTarget, block, summary)}
           onPlainDone={
             logTarget.doneAt
               ? () => {
                   setLogTask(null);
-                  void logBlock(logTarget, doneBlock(logTarget, today, tagFor(logTarget)));
+                  void logBlock(logTarget, doneBlock(logTarget, tagFor(logTarget)), taskSummary(logTarget, tagFor(logTarget)));
                 }
               : undefined
           }

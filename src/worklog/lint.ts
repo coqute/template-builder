@@ -3,6 +3,8 @@
  * 고칠 수 있는 것은 fix로 한 번에 고치게 한다: 파일명↔1행 제목 맞추기, 같은 사안 ■ 합치기, 고객사 표지 바로잡기·등록.
  */
 import { customerKey, oneEditApart } from '../core/customer';
+import { hasHonorific } from '../rules/words';
+import { FILE_TITLE_MAX } from '../rules/worklog';
 import { caseTag, cleanCustomerName, customerNames, withCaseTag } from './customers';
 import { caseKey, parseWorklog, sameTitle, toFileTitle, type WlBlock, type WlDoc } from './format';
 
@@ -41,7 +43,6 @@ function nearCustomer(name: string): string {
   return customerNames().find((c) => oneEditApart(k, customerKey(c))) ?? '';
 }
 
-const HONORIFIC = /(님|책임|부장|차장|과장|대리|선임|수석|사원|주임|전임|매니저|팀장|이사|대표|프로)$/;
 /** 옛 루틴이 한 일을 알 수 없는 사안에 붙이던 자리 글 — 2026-11-24부터 루틴은 붙이지 않는다(■ 한 줄만 세운다) */
 const NEEDS_ACT = /(확인 필요|대응 예정|보강)/;
 
@@ -61,7 +62,7 @@ export function lintWorklog(text: string, file: WlFileContext | null, doc: WlDoc
       });
     } else if (t.date !== file.date) {
       out.push({ line: 1, severity: 'warning', code: 'title-date', message: `1행 날짜(${t.date})가 파일명 날짜(${file.date})와 다릅니다.` });
-    } else if (t.title && !sameTitle(toFileTitle(t.title), file.title)) {
+    } else if (t.title && !sameTitle(toFileTitle(t.title), file.title) && !shortened(toFileTitle(t.title), file.title)) {
       out.push({
         line: 1,
         severity: 'info',
@@ -108,7 +109,7 @@ export function lintWorklog(text: string, file: WlFileContext | null, doc: WlDoc
         }
       }
     }
-    const names = b.source?.names.filter((n) => HONORIFIC.test(n.replace(/\s+/g, ''))) ?? [];
+    const names = b.source?.names.filter(hasHonorific) ?? [];
     if (names.length) {
       out.push({
         line: b.startLine,
@@ -153,6 +154,11 @@ export function lintWorklog(text: string, file: WlFileContext | null, doc: WlDoc
     }
   }
   return out.sort((a, b) => a.line - b.line);
+}
+
+/** 길어서 파일 이름에는 일부만 쓴 제목인가 — 맞출 수 없으므로 알리지 않는다 (src/worklog/titleSummary.ts) */
+function shortened(title: string, inName: string): boolean {
+  return title.length > FILE_TITLE_MAX && title.startsWith(inName.slice(0, 20));
 }
 
 /** 1행 바꾸기 — 제목 줄이 없으면 맨 위에 넣고 빈 줄 하나를 둔다 */

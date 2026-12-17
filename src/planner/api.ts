@@ -10,6 +10,7 @@ import type {
   WorklogFileRef,
   WorklogFileText,
   WorklogReadResult,
+  WorklogRenameResult,
   WorklogSaveRequest,
   WorklogSaveResult,
 } from '../../electron/worklog-types';
@@ -76,6 +77,8 @@ export interface PlannerApi {
   worklogRead(ref: WorklogFileRef): Promise<WorklogReadResult>;
   worklogSave(req: WorklogSaveRequest): Promise<WorklogSaveResult>;
   worklogCreate(req: WorklogCreateRequest): Promise<WorklogCreateResult>;
+  /** 파일 이름의 제목을 바꾼다 — 그 이름을 가리키던 홈의 이음은 main이 함께 옮긴다 */
+  worklogRename(req: WorklogFileRef & { title: string }): Promise<WorklogRenameResult>;
   worklogReadAll(range?: { from?: string; to?: string }): Promise<{ ok: true; files: WorklogFileText[] } | { ok: false; error: string }>;
   worklogWeeklyHistory(dirs: string[]): Promise<Array<{ name: string; text: string }>>;
   openExternal(url: string): Promise<{ ok: boolean; error?: string }>;

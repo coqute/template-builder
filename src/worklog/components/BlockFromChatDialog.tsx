@@ -6,6 +6,8 @@ import { useAiRun } from '../../ai/useAiRun';
 import { planBlockFromChat, renderBlocks, type BlockResult } from '../../ai/worklogAi';
 import { caseTag, customerNames, folderDefaultClient, isCustomerFolder, tagCases } from '../customers';
 import type { Vocabulary } from '../search';
+import { withClient } from '../titleSummary';
+import { SummaryField } from './SummaryField';
 
 interface Props {
   date: string;
@@ -15,7 +17,8 @@ interface Props {
   vocab: Vocabulary;
   /** 편집기에서 고른 글 — 있으면 대화 칸에 미리 넣는다 */
   initialChat: string;
-  onInsert: (text: string, where: 'cursor' | 'end') => void;
+  /** 블록을 넣고 요약을 일지의 제목에 더한다 */
+  onInsert: (text: string, where: 'cursor' | 'end', summary: string) => void;
   onClose: () => void;
 }
 
@@ -36,6 +39,7 @@ export function BlockFromChatDialog({ date, folder, myName, vocab, initialChat, 
   const [me, setMe] = useState(myName);
   const [result, setResult] = useState<BlockResult | null>(null);
   const [draft, setDraft] = useState('');
+  const [summary, setSummary] = useState('');
   const [error, setError] = useState<string | null>(null);
   const ai = useAiRun();
   const busy = !!ai.busy;
@@ -62,7 +66,9 @@ export function BlockFromChatDialog({ date, folder, myName, vocab, initialChat, 
     try {
       const r = renderBlocks(plan, res);
       setResult(r);
-      setDraft(pickCustomer ? tagCases(r.text, caseTag(folder, client)) : r.text);
+      const tag = pickCustomer ? caseTag(folder, client) : '';
+      setDraft(tagCases(r.text, tag));
+      setSummary(r.summaries.map((s) => withClient(s, tag)).join(', '));
       if (!r.text.trim()) setError('정리할 작업을 찾지 못했습니다. 대화를 더 붙여 넣거나 요청자·채널을 적어 보세요.');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -90,10 +96,10 @@ export function BlockFromChatDialog({ date, folder, myName, vocab, initialChat, 
               대화 고치기
             </button>
             <span className="flex-1" />
-            <button type="button" className={BTN_GHOST} onClick={() => onInsert(draft, 'end')}>
+            <button type="button" className={BTN_GHOST} onClick={() => onInsert(draft, 'end', summary)}>
               파일 끝에 넣기
             </button>
-            <button type="button" className={BTN_SOLID} style={SOLID_STYLE} onClick={() => onInsert(draft, 'cursor')}>
+            <button type="button" className={BTN_SOLID} style={SOLID_STYLE} onClick={() => onInsert(draft, 'cursor', summary)}>
               커서 자리에 넣기
             </button>
           </>
@@ -114,6 +120,7 @@ export function BlockFromChatDialog({ date, folder, myName, vocab, initialChat, 
       {result && draft.trim() ? (
         <div className="space-y-3">
           <AiNotes warnings={result.warnings} notes={result.questions} className="text-body" />
+          <SummaryField value={summary} onChange={setSummary} />
           <label className="block">
             <span className="mb-1 block text-note leading-4 font-semibold text-fg">넣을 블록 — 여기서 고친 뒤 넣으세요</span>
             <textarea

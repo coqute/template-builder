@@ -1397,8 +1397,9 @@ html[data-theme] {
  * 화면들이 함께 쓰는 부품 (v0.35.0)
  * ========================================================== */
 
-/* 키보드로 온 자리 — 먹 테 하나. 따로 정해 둔 곳이 없으면 이것이다(브라우저의 주황 · 파랑 테를 쓰지 않는다) */
-:where(a, button, summary, select, input[type='checkbox'], input[type='radio'], [tabindex]):focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+/* 키보드로 온 자리 — 먹 테 하나. 따로 정해 둔 곳이 없으면 이것이다(브라우저의 주황 · 파랑 테를 쓰지 않는다).
+   창 상자(tabindex=-1 — 열릴 때 스크립트가 초점을 두는 곳)는 뺀다: 키를 누르는 순간 창 둘레 전체에 테가 생긴다 */
+:where(a, button, summary, select, input[type='checkbox'], input[type='radio'], [tabindex]:not([tabindex='-1'])):focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 
 /* 둘 중 하나 고르기(Segmented) — 가라앉은 바닥 위의 흰 칸. 글자 굵기를 바꾸지 않아 골라도 폭이 흔들리지 않는다 */
 .tb-seg { display: inline-flex; box-sizing: border-box; height: 26px; padding: 1px; border-radius: 5px; background: var(--seg-floor); }

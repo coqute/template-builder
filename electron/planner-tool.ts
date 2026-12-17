@@ -3,7 +3,8 @@
  *
  * - 저장소를 고치는 길은 앱과 같다: `applyToStore`(동작 하나) — 잠금·백업·기록이 그대로 남고, 고친 쪽이 `claude`로 적힌다.
  *   앱은 3초마다 저장 파일의 시각을 보고 다시 읽어 "바뀜"으로 알린다.
- * - 작업일지는 읽기와 "오늘 일지 끝에 후속 블록 덧붙이기" 하나만 한다. 지난 일지와 기존 줄은 고치지 않는다.
+ * - 작업일지는 읽기와 "그날 일지 끝에 사안 덧붙이기"(없으면 새로 만들기)만 한다. 이미 적힌 줄과 파일 이름은 고치지 않는다.
+ * - 일지·주간보고·할 일의 규칙은 src/rules에 있다. 여기서는 그 글을 내주고(planner_rules) 쓰기 전에 검사한다.
  * - 달력 일정 자체는 다루지 않는다(옮기고 새로 잡는 일은 달력 쪽 도구가 한다). 일정 ID를 할 일·사안에 잇는 것만 한다.
  * - Electron에 기대지 않는다. `scripts/planner-tool.mjs`가 한 파일로 묶어 돌린다.
  */
@@ -15,19 +16,23 @@ import { createInterface } from 'node:readline';
 import { version as APP_VERSION } from '../package.json';
 import { writeFileAtomic } from './atomic';
 import { applyToStore, plannerDir, readAppInfo, readLog, readStore } from './planner-store';
-import { renamedAnchorFiles } from './worklog-anchors';
+import { renamedAnchorFiles, storeAnchors } from './worklog-anchors';
 import { decodeWorklog, encodeWorklog } from './worklog-codec';
 import { WORKLOG_NAME_RE, type WorklogFileText } from './worklog-types';
+import { knownCustomer } from '../src/core/customer';
 import { isRealIsoDate } from '../src/core/types';
-import { anchorGroupKey, anchorOf, caseGroupKey, findAnchor, followupHead } from '../src/planner/anchor';
+import { anchorGroupKey, anchorOf, appendedAnchor, caseGroupKey, findAnchor, hasCase } from '../src/planner/anchor';
 import { detectClient } from '../src/planner/classify';
 import { addDays, todayIso } from '../src/planner/dates';
 import { bucketOf, BUCKETS, closedInWorklog, groupTasks, visibleCandidates } from '../src/planner/model';
 import { undoOps } from '../src/planner/ops';
 import { blockStatus, scanWorklogs, type Candidate } from '../src/planner/sources/worklog';
 import type { EventRef, PlannerLogEntry, PlannerOp, PlannerState, Task, TaskPatch, WorklogAnchor } from '../src/planner/types';
-import { applyCustomerSettings, caseClient, caseTag, folderDefaultClient } from '../src/worklog/customers';
-import { appendBlockText, caseKey, newWorklogText, parseWorklog, toFileTitle } from '../src/worklog/format';
+import { checkDraft, EXAMPLE_DRAFTS, exampleWeek, FILE_TITLE_MAX, renderCase, renderRules, RULES, rulesVersion, type CaseDraft, type Finding } from '../src/rules';
+import { checkWeekly } from '../src/rules/weeklyCheck';
+import { applyCustomerSettings, caseClient, caseTag, customerNames, folderDefaultClient, isCustomerFolder } from '../src/worklog/customers';
+import { appendBlockText, caseKey, newWorklogText, parseWorklog, type WlBlock } from '../src/worklog/format';
+import { newTitle, withClient, withSummary } from '../src/worklog/titleSummary';
 
 export const SERVER_NAME = 'tb-planner';
 /** 알고 있는 MCP 규격 날짜 — 최신 것부터. 모르는 날짜를 요청받으면 맨 앞 것으로 답한다 */
@@ -37,8 +42,15 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const SCAN_DAYS = 365;
 const WORKLOG_BACKUP_DIR = 'worklog-backup';
 const WORKLOG_BACKUP_KEEP = 30;
-const FOLLOWUP_MAX_LINES = 40;
-const FOLLOWUP_MAX_CHARS = 500;
+/** 한 번에 적을 수 있는 양 — 본문 줄 수, 한 줄의 글자 수, 전달물 원문의 글자 수 */
+const DRAFT_MAX_LINES = 60;
+const DRAFT_MAX_CHARS = 500;
+const RAW_MAX_CHARS = 20_000;
+/** 며칠 전 일지까지 쓸 수 있는가 — 밀린 날을 채우는 만큼만 */
+const WRITE_BACK_DAYS = 14;
+/** 도구가 만든 일지의 기록 — 사용자가 지우거나 옮긴 일지를 되살리지 않게 한다 */
+const CREATED_LOG = 'worklog-created.json';
+const CREATED_KEEP = 300;
 
 /** 입력이 틀렸거나 할 수 없는 일 — 도구 결과의 오류 문구가 된다 */
 export class ToolError extends Error {}
@@ -50,6 +62,8 @@ export interface ToolEnv {
   worklogRoot?: string;
   /** 고친 쪽 — 기록에 남는다 */
   by: 'app' | 'claude';
+  /** 실행기가 전하는 말(옛 묶음으로 돌고 있음 등) — 모든 결과에 싣는다 */
+  notice?: string;
   now(): Date;
 }
 
@@ -281,7 +295,7 @@ function worklogFile(root: string, folder: string, name: string): string {
 }
 
 /** 넘겨받은 case가 지금 일지에 실제로 있는 사안인지 확인하고, 줄 번호를 지금 것으로 맞춘 닻을 돌려준다 */
-async function resolveCase(env: ToolEnv, given: WorklogAnchor): Promise<WorklogAnchor> {
+async function locateCase(env: ToolEnv, given: WorklogAnchor): Promise<{ anchor: WorklogAnchor; block: WlBlock }> {
   const root = await worklogRoot(env);
   // 일지 파일의 이름이 바뀌었으면 같은 폴더의 같은 날짜 파일로 따라간다 — 앱의 이음 바로잡기와 같은 규칙 (v0.34.5)
   const [moved] = await renamedAnchorFiles(root, [{ ...given, folder: checkFolder(given.folder) }]);
@@ -299,8 +313,10 @@ async function resolveCase(env: ToolEnv, given: WorklogAnchor): Promise<WorklogA
   if (!block || caseKey(block) !== a.caseKey) {
     throw new ToolError('그 일지에서 사안을 찾지 못했습니다(제목이 바뀌었을 수 있습니다) — planner_worklog_find_case로 다시 찾으세요.');
   }
-  return anchorOf({ folder: a.folder, name: a.name, date: a.date }, doc, block);
+  return { anchor: anchorOf({ folder: a.folder, name: a.name, date: a.date }, doc, block), block };
 }
+
+const resolveCase = async (env: ToolEnv, given: WorklogAnchor): Promise<WorklogAnchor> => (await locateCase(env, given)).anchor;
 
 // ── 도구: 읽기 ──────────────────────────────────────────────────────────────
 
@@ -545,24 +561,62 @@ async function eventLink(env: ToolEnv, args: Args): Promise<unknown> {
 
 // ── 도구: 작업일지에 덧붙이기 ────────────────────────────────────────────────
 
-const FOLLOWUP_LINE_RE = /^(?:▶ |- |※ | {0,4}> )\S/;
-
-function followupLines(args: Args): string[] {
-  const v = args.lines;
-  if (!Array.isArray(v) || v.length === 0) throw new ToolError('lines가 필요합니다 — `▶ 한 일`, `- 확인한 사실`, `  > 부연`, `※ 메모` 줄의 배열.');
-  if (v.length > FOLLOWUP_MAX_LINES) throw new ToolError(`lines는 ${FOLLOWUP_MAX_LINES}줄까지입니다.`);
-  const out = v.map((x, i) => {
-    if (typeof x !== 'string') throw new ToolError(`lines[${i}]는 글자여야 합니다.`);
-    const line = x.replace(/\s+$/, '');
-    // 줄바꿈·탭 같은 제어 문자가 들면 한 줄이 아니다
-    if (/[\u0000-\u001f\u007f]/.test(line)) throw new ToolError(`lines[${i}]에 줄바꿈·제어 문자가 있습니다 — 한 줄에 하나씩 나눠 주세요.`);
-    if (line.length > FOLLOWUP_MAX_CHARS) throw new ToolError(`lines[${i}]가 너무 깁니다(${FOLLOWUP_MAX_CHARS}자까지).`);
-    if (!FOLLOWUP_LINE_RE.test(line)) throw new ToolError(`lines[${i}]는 \`▶ \`·\`- \`·\`  > \`·\`※ \` 중 하나로 시작해야 합니다(■ 사안 머리는 도구가 붙입니다).`);
-    return line;
-  });
-  if (!/^(?:▶|※) /.test(out[0])) throw new ToolError('첫 줄은 `▶ 한 일`이나 `※ 메모`여야 합니다.');
-  return out;
+/** 한 줄짜리 글 — 줄바꿈·제어 문자가 들면 한 줄이 아니다 */
+function oneLine(v: unknown, where: string): string {
+  if (typeof v !== 'string') throw new ToolError(`${where}는 글자여야 합니다.`);
+  const line = v.trim();
+  if (/[\u0000-\u001f\u007f]/.test(line)) throw new ToolError(`${where}에 줄바꿈·제어 문자가 있습니다 — 한 줄에 하나씩 나눠 주세요.`);
+  if (line.length > DRAFT_MAX_CHARS) throw new ToolError(`${where}가 너무 깁니다(${DRAFT_MAX_CHARS}자까지).`);
+  return line;
 }
+
+function list(v: unknown, where: string): unknown[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new ToolError(`${where}는 배열이어야 합니다.`);
+  return v;
+}
+
+function part(v: unknown, where: string, keys: readonly string[]): Args {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ToolError(`${where}는 ${keys.join('·')}을 담은 객체여야 합니다.`);
+  const extra = Object.keys(v).filter((k) => !keys.includes(k));
+  if (extra.length) throw new ToolError(`${where}의 모르는 칸: ${extra.join(', ')} (쓸 수 있는 칸: ${keys.join(', ')})`);
+  return v as Args;
+}
+
+const strings = (v: unknown, where: string): string[] => list(v, where).map((x, i) => oneLine(x, `${where}[${i}]`)).filter(Boolean);
+
+/** 본문 인자 → 초안. 부연이 없는 사실은 글자 하나로 줘도 된다 */
+function draftBody(args: Args): Pick<CaseDraft, 'notes' | 'acts' | 'deliverables'> {
+  const acts = list(args.acts, 'acts').map((x, i) => {
+    const a = part(x, `acts[${i}]`, ['text', 'facts']);
+    const facts = list(a.facts, `acts[${i}].facts`).map((y, j) => {
+      const at = `acts[${i}].facts[${j}]`;
+      if (typeof y === 'string') return { text: oneLine(y, at), details: [] };
+      const f = part(y, at, ['text', 'details']);
+      return { text: oneLine(f.text, `${at}.text`), details: strings(f.details, `${at}.details`) };
+    });
+    const text = oneLine(a.text, `acts[${i}].text`);
+    if (!text) throw new ToolError(`acts[${i}].text가 비어 있습니다 — 한 일을 쓰세요. 사실만 둘 수는 없습니다.`);
+    return { text, facts: facts.filter((f) => f.text) };
+  });
+  const deliverables = list(args.deliverables, 'deliverables').map((x, i) => {
+    const d = part(x, `deliverables[${i}]`, ['name', 'raw']);
+    const raw = typeof d.raw === 'string' ? d.raw.replace(/\r\n/g, '\n') : '';
+    if (!raw.trim()) throw new ToolError(`deliverables[${i}].raw가 비어 있습니다 — 보낸 원문을 그대로 넣으세요.`);
+    if (raw.length > RAW_MAX_CHARS) throw new ToolError(`deliverables[${i}].raw가 너무 깁니다(${RAW_MAX_CHARS}자까지).`);
+    const name = oneLine(d.name, `deliverables[${i}].name`);
+    if (!name) throw new ToolError(`deliverables[${i}].name이 비어 있습니다.`);
+    return { name, raw };
+  });
+  const notes = strings(args.notes, 'notes');
+  const lines = notes.length + acts.reduce((n, a) => n + 1 + a.facts.reduce((m, f) => m + 1 + f.details.length, 0), 0);
+  if (lines > DRAFT_MAX_LINES) throw new ToolError(`본문이 ${lines}줄입니다 — ${DRAFT_MAX_LINES}줄까지입니다.`);
+  // 전달물은 ▶ 묶음 뒤에 온다 — ▶가 없으면 일지를 읽는 쪽이 전달물을 배경 줄로 읽는다
+  if (deliverables.length && !acts.length) throw new ToolError('전달물만 적을 수는 없습니다 — acts에 무엇을 작성·전달했는지 쓰세요.');
+  return { notes, acts, deliverables };
+}
+
+const ruleLine = (f: Finding): string => `[${f.rule}] "${f.line}" — ${f.why}`;
 
 function stamp(d: Date): string {
   const p = (n: number, w = 2) => String(n).padStart(w, '0');
@@ -585,57 +639,243 @@ async function backupWorklog(env: ToolEnv, folder: string, name: string, date: s
   return target;
 }
 
-async function appendFollowup(env: ToolEnv, args: Args): Promise<unknown> {
-  only(args, ['case', 'lines', 'dry_run']);
-  const picked = caseArg(args);
-  if (!picked) throw new ToolError('case가 필요합니다 — planner_worklog_find_case가 돌려준 case를 그대로 넘기세요.');
-  const lines = followupLines(args);
-  const dry = bool(args, 'dry_run') ?? false;
-  const anchor = await resolveCase(env, picked);
-  const root = await worklogRoot(env);
-  const today = todayIso(env.now());
-  const block = [followupHead(anchor, today), ...lines].join('\n');
-  const dir = path.join(root, anchor.folder);
-  const todays = (await datedFiles(dir)).filter((f) => f.date === today);
-  if (todays.length > 1) throw new ToolError(`오늘(${today}) 일지가 ${todays.length}개라 어디에 붙일지 고를 수 없습니다 — 하나로 합친 뒤 다시 하세요.`);
+interface CreatedRow {
+  folder: string;
+  date: string;
+  name: string;
+  at: string;
+}
 
-  if (todays.length === 0) {
-    // 오늘 일지가 아직 없다 — 그 블록으로 새로 만든다(앱의 [오늘 일지에 기록]과 같다)
-    const title = toFileTitle(anchor.title.replace(/\s*\(\d{1,2}\/\d{1,2}\s*[^)]*후속\)\s*$/, '')).slice(0, 80) || '작업';
-    const name = `[${today}] ${title}.txt`;
-    if (dry) return { dry_run: true, folder: anchor.folder, file: name, created: true, block };
-    try {
-      await fs.writeFile(worklogFile(root, anchor.folder, name), encodeWorklog(newWorklogText(today, title, block), false, false), { flag: 'wx' });
-    } catch (err) {
-      throw new ToolError(`오늘 일지를 만들지 못했습니다: ${err instanceof Error ? err.message : String(err)}`);
+async function createdRows(env: ToolEnv): Promise<CreatedRow[]> {
+  try {
+    const v = JSON.parse(await fs.readFile(path.join(env.dir, CREATED_LOG), 'utf8')) as unknown;
+    return Array.isArray(v) ? (v as CreatedRow[]).filter((r) => r && typeof r.folder === 'string' && typeof r.date === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeCreated(env: ToolEnv, rows: CreatedRow[]): Promise<void> {
+  try {
+    await fs.mkdir(env.dir, { recursive: true });
+    await writeFileAtomic(path.join(env.dir, CREATED_LOG), Buffer.from(JSON.stringify(rows.slice(-CREATED_KEEP), null, 1), 'utf8'));
+  } catch {
+    // 기록하지 못해도 일지는 이미 쓰였다
+  }
+}
+
+/**
+ * 일지 파일의 이름을 바꾸고, 그 이름을 가리키던 홈의 이음과 "도구가 만든 일지" 기록도 새 이름으로 옮긴다 — 지금 이름을 돌려준다.
+ * 내용은 이미 쓴 뒤라 바꾸지 못해도 되돌리지 않고 알린다.
+ */
+async function renameLog(env: ToolEnv, dir: string, folder: string, from: string, to: string, notices: string[]): Promise<string> {
+  if (from === to) return from;
+  try {
+    const clash = (await fs.readdir(dir)).some((n) => n.toLowerCase() === to.toLowerCase() && n !== from);
+    if (clash) throw new Error('같은 이름의 파일이 이미 있습니다.');
+    await fs.rename(path.join(dir, from), path.join(dir, to));
+  } catch (err) {
+    notices.push(`내용과 첫 줄 제목은 적었지만 파일 이름은 바꾸지 못했습니다(${err instanceof Error ? err.message : String(err)}) — 다른 프로그램에서 열어 두었으면 닫고 앱의 작업일지에서 맞추세요.`);
+    return from;
+  }
+  // 옮기지 못한 이음은 앱과 도구가 다음에 같은 날짜의 파일로 찾아간다
+  const store = await readStore(env.dir);
+  if (store.ok && storeAnchors(store.state).some((a) => a.folder === folder && a.name === from)) await applyToStore(env.dir, { type: 'worklog.file', folder, from, to }, env.by);
+  const rows = await createdRows(env);
+  if (rows.some((r) => r.folder === folder && r.name === from)) await writeCreated(env, rows.map((r) => (r.folder === folder && r.name === from ? { ...r, name: to } : r)));
+  return to;
+}
+
+async function topFolders(root: string): Promise<string[]> {
+  return (await fs.readdir(root, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
+}
+
+/** 쓸 폴더 — 준 이름, 없으면 이어지는 사안의 폴더, 그것도 없으면 고객사 일지 폴더 */
+async function writeFolder(root: string, args: Args, anchor: WorklogAnchor | undefined): Promise<string> {
+  const folders = await topFolders(root);
+  if (args.folder !== undefined && args.folder !== null) {
+    const f = checkFolder(args.folder);
+    if (f && !folders.includes(f)) throw new ToolError(`그런 일지 폴더가 없습니다: ${f} (있는 폴더: ${folders.join(', ')})`);
+    return f;
+  }
+  if (anchor) return anchor.folder;
+  const hit = folders.find(isCustomerFolder);
+  if (hit === undefined) throw new ToolError(`고객사 일지 폴더를 찾지 못했습니다 — folder로 골라 주세요(있는 폴더: ${folders.join(', ') || '없음'}).`);
+  return hit;
+}
+
+function writeDate(env: ToolEnv, args: Args): string {
+  const today = todayIso(env.now());
+  const d = date(args, 'date') ?? today;
+  if (d > today) throw new ToolError(`아직 오지 않은 날(${d})의 일지는 쓰지 않습니다 — 앞으로 할 일은 planner_task_add로 올리세요.`);
+  if (d < addDays(today, -WRITE_BACK_DAYS)) throw new ToolError(`${WRITE_BACK_DAYS}일보다 오래된 일지(${d})에는 쓰지 않습니다.`);
+  return d;
+}
+
+/**
+ * 일지에 사안 하나를 적는다 — 이어지는 사안(case)이든 새 사안(title)이든 같은 검사(src/rules)를 거쳐 같은 모양으로 쓴다.
+ * 그날 일지가 있으면 끝에 덧붙이고(백업 → 다시 읽기 → 확인), 없으면 새로 만든다. 그 작업의 요약은 첫 줄 제목과 파일 이름에 더한다.
+ */
+async function worklogAdd(env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['case', 'title', 'who', 'channel', 'client', 'calendar', 'notes', 'acts', 'deliverables', 'summary', 'date', 'folder', 'dry_run', 'recreate']);
+  const picked = caseArg(args);
+  const title = oneLine(args.title ?? '', 'title');
+  if (picked && title) throw new ToolError('case(이어지는 사안)와 title(새 사안)은 하나만 줍니다 — 이어지는 사안은 지난 제목을 그대로 씁니다.');
+  if (!picked && !title) throw new ToolError('title(새 사안)이나 case(planner_worklog_find_case가 돌려준 이어지는 사안)가 필요합니다.');
+  if (picked && (args.who !== undefined || args.channel !== undefined || args.client !== undefined || args.calendar !== undefined)) {
+    throw new ToolError('case를 주면 who·channel·client·calendar는 주지 않습니다 — 지난 사안의 것을 그대로 씁니다.');
+  }
+  if (typeof args.summary !== 'string') {
+    throw new ToolError('summary가 필요합니다 — 이 작업의 핵심 요약 한 구로, 일지의 첫 줄 제목과 파일 이름에 더합니다(예: "IT 인프라 수집 서버 v3.1.13 패치"). 그날 일지의 제목에 이미 들어 있는 작업이면 ""을 주세요.');
+  }
+  const body = { ...draftBody(args), summary: oneLine(args.summary, 'summary') };
+  const day = writeDate(env, args);
+  const dry = bool(args, 'dry_run') ?? false;
+  const root = await worklogRoot(env);
+  const found = picked ? await locateCase(env, picked) : undefined;
+  const anchor = found?.anchor;
+  const folder = await writeFolder(root, args, anchor);
+  const notices: string[] = [];
+
+  const clientArg = oneLine(args.client ?? '', 'client').replace(/^\[|\]$/g, '').trim();
+  const known = clientArg ? knownCustomer(clientArg) : '';
+  if (clientArg && !known) {
+    throw new ToolError(
+      `'${clientArg}'는 등록한 고객사가 아닙니다(등록한 이름: ${customerNames().join(', ') || '없음'}) — 같은 고객사의 다른 표기면 등록한 이름으로 주세요. 처음 나온 고객사면 client 없이 사안 제목에 이름을 넣어 기타 일지 폴더(folder)에 적고, 앱의 작업일지에서 고객사로 등록하라고 사용자에게 알리세요.`,
+    );
+  }
+  const who = typeof args.who === 'string' ? [oneLine(args.who, 'who')] : strings(args.who, 'who');
+  const { draft, findings } = checkDraft(
+    anchor
+      ? { case: anchor, calendar: found?.block.calendar ?? false, ...body }
+      : { title, who, channel: oneLine(args.channel ?? '', 'channel'), client: caseTag(folder, known), calendar: bool(args, 'calendar') ?? false, ...body },
+  );
+  const rejected = findings.filter((f) => f.action === 'reject');
+  if (rejected.length) {
+    throw new ToolError(`규칙에 어긋난 줄이 있어 쓰지 않았습니다 — 고쳐서 다시 내세요.\n${rejected.map((f) => `- ${ruleLine(f)}`).join('\n')}\n(규칙 ${rulesVersion()} — 전체는 planner_rules)`);
+  }
+  for (const f of findings) if (f.action === 'tell') notices.push(ruleLine(f));
+  if (draft.deliverables.some((d) => /^(?:■|▶|※)/m.test(d.raw))) notices.push('전달물 원문에 ■·▶·※로 시작하는 줄이 있습니다 — 일지를 읽을 때 새 사안이나 한 일로 읽힐 수 있습니다.');
+  const block = renderCase(draft);
+  const summary = withClient(draft.summary ?? '', anchor ? (anchor.client ?? '') : caseTag(folder, known));
+  const fixed = findings.filter((f) => f.action === 'fixed').map((f) => ({ rule: f.rule, before: f.line, after: f.now || '(줄을 뺐습니다)' }));
+
+  const dir = path.join(root, folder);
+  const all = await datedFiles(dir);
+  const sameDay = all.filter((f) => f.date === day);
+  if (sameDay.length > 1) throw new ToolError(`${day} 일지가 ${sameDay.length}개라 어디에 붙일지 고를 수 없습니다 — 하나로 합친 뒤 다시 하세요.`);
+  const done = (file: { name: string; created: boolean; text: string; backup?: string; from?: string }) => ({
+    ...(dry ? { dry_run: true } : {}),
+    date: day,
+    folder,
+    file: file.name,
+    path: path.join(dir, file.name),
+    created: file.created,
+    title_line: file.text.split('\n', 1)[0],
+    ...(file.from && file.from !== file.name ? { renamed_from: file.from } : {}),
+    block,
+    ...(dry ? {} : { case: appendedAnchor({ folder, name: file.name, date: day }, file.text, block) }),
+    ...(fixed.length ? { fixed } : {}),
+    ...(notices.length ? { notices } : {}),
+    ...(file.backup ? { backup: file.backup } : {}),
+    rules: rulesVersion(),
+  });
+
+  if (sameDay.length === 0) {
+    const before = (await createdRows(env)).find((r) => r.folder === folder && r.date === day);
+    if (before && !(bool(args, 'recreate') ?? false)) {
+      throw new ToolError(`${day} 일지는 전에 도구가 만들었는데 지금 없습니다(${before.name}) — 사용자가 지웠거나 옮긴 것으로 보고 다시 만들지 않습니다. 사용자가 다시 만들라고 했을 때만 recreate: true.`);
     }
-    return { folder: anchor.folder, file: name, created: true, block };
+    const fileTitle = newTitle(summary, draft.case?.title ?? draft.title ?? '');
+    const name = `[${day}] ${fileTitle}.txt`;
+    const text = newWorklogText(day, fileTitle, block);
+    if (dry) return done({ name, created: true, text });
+    try {
+      await fs.writeFile(worklogFile(root, folder, name), encodeWorklog(text, false, false), { flag: 'wx' });
+    } catch (err) {
+      throw new ToolError(`${day} 일지를 만들지 못했습니다: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    await writeCreated(env, [...(await createdRows(env)), { folder, date: day, name, at: env.now().toISOString() }]);
+    return done({ name, created: true, text });
   }
 
-  const name = todays[0].name;
-  const file = worklogFile(root, anchor.folder, name);
+  const name = sameDay[0].name;
+  const file = worklogFile(root, folder, name);
   for (let attempt = 0; attempt < 3; attempt++) {
     const buf = await fs.readFile(file);
-    if (buf.length > MAX_FILE_BYTES) throw new ToolError('오늘 일지가 너무 큽니다(2MB 초과).');
+    if (buf.length > MAX_FILE_BYTES) throw new ToolError(`${day} 일지가 너무 큽니다(2MB 초과).`);
     const d = decodeWorklog(buf);
-    if (d.legacyEncoding) throw new ToolError('오늘 일지가 UTF-8이 아닙니다 — 앱에서 열어 저장한 뒤 다시 하세요.');
-    if (d.text.includes(block)) throw new ToolError('오늘 일지에 같은 블록이 이미 있습니다 — 쓰지 않았습니다.');
-    const head = d.text.replace(/\s+$/, '');
-    const text = appendBlockText(d.text, block);
-    if (dry) return { dry_run: true, folder: anchor.folder, file: name, created: false, block };
-    const backup = await backupWorklog(env, anchor.folder, name, today, buf);
+    if (d.legacyEncoding) throw new ToolError(`${day} 일지가 UTF-8이 아닙니다 — 앱에서 열어 저장한 뒤 다시 하세요.`);
+    if (d.text.includes(block)) throw new ToolError(`${day} 일지에 같은 블록이 이미 있습니다 — 쓰지 않았습니다.`);
+    const titled = withSummary(d.text, name, summary);
+    const head = titled.text.replace(/\s+$/, '');
+    const text = appendBlockText(titled.text, block);
+    if (attempt === 0) {
+      const added = parseWorklog(block).blocks[0];
+      if (added && hasCase(parseWorklog(d.text), { folder, caseKey: caseKey(added), client: caseTag(folder, added.client) })) {
+        notices.push(`${day} 일지에 같은 사안이 이미 있습니다 — 거기에 적힌 내용을 되풀이하지 않았는지 보세요.`);
+      }
+      if (titled.skipped.includes('title')) notices.push('[worklog.file-title] 일지의 첫 줄에 "[날짜] 제목"이 없어 요약을 파일 이름에만 더했습니다.');
+      if (titled.skipped.includes('name')) notices.push(`[worklog.file-title] 파일 이름의 제목이 ${FILE_TITLE_MAX}자를 넘게 되어 요약을 첫 줄 제목에만 더했습니다.`);
+    }
+    if (dry) return done({ name: titled.name, created: false, text, from: name });
+    const backup = await backupWorklog(env, folder, name, day, buf);
     // 읽은 뒤 바뀌었으면(루틴이 덧붙였거나 앱·메모장에서 고침) 바뀐 내용 뒤에 다시 붙인다
     if (!(await fs.readFile(file)).equals(buf)) continue;
     await writeFileAtomic(file, encodeWorklog(text, d.bom, d.crlf), { prefix: '.tb-worklog-', fallbackDirect: true });
     const after = decodeWorklog(await fs.readFile(file)).text;
     if (!after.startsWith(head) || !after.endsWith(`${block}\n`)) {
-      // 쓴 결과가 "원래 내용 + 블록"이 아니다 — 원본으로 되돌린다
+      // 쓴 결과가 "원래 내용(제목에 요약을 더한 것) + 블록"이 아니다 — 원본으로 되돌린다
       await fs.writeFile(file, buf);
       throw new ToolError('일지에 쓴 결과를 확인하지 못해 원래 내용으로 되돌렸습니다.');
     }
-    return { folder: anchor.folder, file: name, created: false, block, backup };
+    return done({ name: await renameLog(env, dir, folder, name, titled.name, notices), created: false, text: after, backup, from: name });
   }
   throw new ToolError('일지가 계속 바뀌고 있어 쓰지 못했습니다 — 잠시 뒤 다시 하세요.');
+}
+
+// ── 도구: 규칙 · 주간보고 검사 ───────────────────────────────────────────────
+
+const RULE_SCOPES = ['worklog', 'weekly', 'task'] as const;
+
+async function rules(env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['scope']);
+  const scope = oneOf(args, 'scope', RULE_SCOPES);
+  if (!scope) throw new ToolError(`scope가 필요합니다 — ${RULE_SCOPES.join('·')} 중 하나.`);
+  // 고객사 설정을 읽어 넣는다 — 일지 폴더를 찾지 못해도 규칙은 내준다
+  await worklogRoot(env).catch(() => '');
+  return {
+    version: rulesVersion(),
+    scope,
+    rules: renderRules(scope),
+    ...(scope === 'worklog'
+      ? {
+          // 어긋나면 어떻게 되는지 — 고쳐 씀 · 돌려보냄 · 알리기만 함
+          on_write: {
+            fixed: RULES.filter((r) => r.scope === 'worklog' && r.fix).map((r) => r.id),
+            rejected: RULES.filter((r) => r.scope === 'worklog' && r.check && r.onTool === 'reject').map((r) => r.id),
+            noticed: RULES.filter((r) => r.scope === 'worklog' && r.check && r.onTool === 'tell').map((r) => r.id),
+          },
+          examples: EXAMPLE_DRAFTS.map((d) => ({ args: d, block: renderCase(d) })),
+          customers: customerNames(),
+        }
+      : {}),
+    ...(scope === 'weekly' ? { example: exampleWeek() } : {}),
+  };
+}
+
+async function weeklyCheck(_env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['file']);
+  const file = need(args, 'file');
+  if (!path.isAbsolute(file) || !/\.md$/i.test(file)) throw new ToolError('file은 주간보고 .md 파일의 전체 경로여야 합니다.');
+  let buf: Buffer;
+  try {
+    buf = await fs.readFile(file);
+  } catch (err) {
+    throw new ToolError(`주간보고 파일을 읽지 못했습니다: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (buf.length > MAX_FILE_BYTES) throw new ToolError('주간보고 파일이 너무 큽니다(2MB 초과).');
+  return { ...checkWeekly(buf.toString('utf8')), rules: rulesVersion() };
 }
 
 // ── 도구: 바뀐 기록 · 되돌리기 ───────────────────────────────────────────────
@@ -732,7 +972,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: 'planner_worklog_find_case',
     description:
-      '작업일지에서 사안(■ 블록)을 찾는다. 같은 사안은 하나로 묶어 가장 최근 기록을 돌려준다. 돌려준 case는 planner_task_add·planner_event_link·planner_worklog_append_followup에 그대로 넘긴다. query는 사안 제목·요청자·고객사·폴더·파일 제목에서 찾는 낱말(띄어 쓰면 모두 들어 있어야 한다), 비우면 기간 안의 모든 사안. client는 그 사안의 고객사(사안 줄의 표지 `■ [고객사]`, 없으면 기본 고객사)다. meeting: true는 지난 회의 기록이다.',
+      '작업일지에서 사안(■ 블록)을 찾는다. 같은 사안은 하나로 묶어 가장 최근 기록을 돌려준다. 돌려준 case는 planner_task_add·planner_event_link·planner_worklog_add에 그대로 넘긴다. query는 사안 제목·요청자·고객사·폴더·파일 제목에서 찾는 낱말(띄어 쓰면 모두 들어 있어야 한다), 비우면 기간 안의 모든 사안. client는 그 사안의 고객사(사안 줄의 표지 `■ [고객사]`, 없으면 기본 고객사)다. meeting: true는 지난 회의 기록이다.',
     inputSchema: obj({
       query: { type: 'string' },
       days: { type: 'integer', minimum: 1, maximum: SCAN_DAYS, description: '며칠 전 일지까지 볼지 (기본: 홈 설정의 후보 기간)' },
@@ -746,7 +986,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: 'planner_task_add',
     description:
-      '할 일을 더한다. case를 주면 그 일지 사안에서 올린 할 일이 되어 홈에서 출처를 누르면 그 사안이 열린다(고객사·요청자는 사안에서 채운다). 같은 사안·같은 제목의 열린 할 일이 있으면 더하지 않고 알려 준다.',
+      '할 일을 더한다. case를 주면 그 일지 사안에서 올린 할 일이 되어 홈에서 출처를 누르면 그 사안이 열린다(고객사·요청자는 사안에서 채운다). 같은 사안·같은 제목의 열린 할 일이 있으면 더하지 않고 알려 준다. 제목·기한·기다리는 상대를 적는 법은 planner_rules {scope: "task"}.',
     inputSchema: obj(
       {
         title: { type: 'string' },
@@ -803,19 +1043,61 @@ export const TOOLS: readonly ToolDef[] = [
     run: eventLink,
   },
   {
-    name: 'planner_worklog_append_followup',
+    name: 'planner_worklog_add',
     description:
-      '그 사안의 후속 블록을 오늘 일지 끝에 덧붙인다(같은 폴더). 머리 줄 `■ (요청자/채널) 사안 (M/D 문의 후속)`은 도구가 붙이고, lines에는 그 아래 줄만 준다: `▶ 한 일`, `- 확인한 사실`, `  > 부연`, `※ 메모`. 지난 일지와 기존 줄은 건드리지 않는다. 오늘 일지가 없으면 새로 만든다. dry_run: true면 쓰지 않고 붙일 블록만 보여 준다.',
-    inputSchema: obj(
-      {
-        case: CASE_SCHEMA,
-        lines: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: FOLLOWUP_MAX_LINES },
-        dry_run: { type: 'boolean' },
+      '작업일지에 사안 하나를 적는다 — 그날 일지 끝에 덧붙이고, 없으면 새로 만든다(이미 적힌 줄은 건드리지 않는다). 이 작업의 요약(summary)은 일지의 첫 줄 제목과 파일 이름 끝에 더해진다 — 그래서 파일 이름이 바뀔 수 있고, 바뀐 이름은 결과의 file에 있다. 이어지는 사안이면 planner_worklog_find_case가 돌려준 case를, 새 사안이면 title(과 who·channel)을 준다. 기호(■ ▶ - > ※)와 빈 줄은 도구가 붙인다. 쓰기 전에 planner_rules {scope: "worklog"}로 규칙을 읽는다 — 어긋난 줄은 고쳐 쓰거나(fixed) 까닭과 함께 돌려보낸다. 돌려준 case는 planner_task_add·planner_event_link에 바로 넘길 수 있다. dry_run: true면 쓰지 않고 붙일 글만 보여 준다.',
+    inputSchema: obj({
+      case: CASE_SCHEMA,
+      title: { type: 'string', description: '새 사안 — 무엇을 해야 했는가 한 줄' },
+      who: { type: 'array', items: { type: 'string' }, description: '요청한 상대의 이름(호칭 없이)' },
+      channel: { type: 'string', description: '메일·메신저·유선·현장' },
+      summary: { type: 'string', description: '필수 — 이 작업의 핵심 요약 한 구("{고객팀} {핵심 작업}", 30자 안팎). 일지의 첫 줄 제목과 파일 이름에 더한다. 제목에 이미 있는 작업이면 ""' },
+      client: { type: 'string', description: '기본 고객사가 아닐 때만 — 사안 줄에 [고객사] 표지가 붙는다' },
+      calendar: { type: 'boolean', description: '달력에 있던 회의·방문이면 true(설치·패치 같은 작업 일정은 아님)' },
+      notes: { type: 'array', items: { type: 'string' }, description: '※ 배경·참고' },
+      acts: {
+        type: 'array',
+        description: '▶ 내가 한 일, 시간 순서로. 비우면 사안 한 줄만 적는다',
+        items: obj(
+          {
+            text: { type: 'string' },
+            facts: {
+              type: 'array',
+              description: '- 확정된 사실. 부연(>)이 없으면 글자만 줘도 된다',
+              items: { anyOf: [{ type: 'string' }, obj({ text: { type: 'string' }, details: { type: 'array', items: { type: 'string' } } }, ['text'])] },
+            },
+          },
+          ['text'],
+        ),
       },
-      ['case', 'lines'],
-    ),
+      deliverables: {
+        type: 'array',
+        description: '※ 전달물 — 내가 작성해 보낸 쿼리·스크립트·설정의 원문 그대로',
+        items: obj({ name: { type: 'string' }, raw: { type: 'string' } }, ['name', 'raw']),
+      },
+      date: { type: 'string', description: `YYYY-MM-DD — 기본은 오늘, ${WRITE_BACK_DAYS}일 전까지` },
+      folder: { type: 'string', description: '일지 폴더 이름 — 주지 않으면 이어지는 사안의 폴더, 새 사안이면 고객사 폴더' },
+      dry_run: { type: 'boolean' },
+      recreate: { type: 'boolean', description: '전에 만들었다가 사용자가 지운 날의 일지를 다시 만든다 — 사용자가 그러라고 했을 때만' },
+    }, ['summary']),
     readOnly: false,
-    run: appendFollowup,
+    run: worklogAdd,
+  },
+  {
+    name: 'planner_rules',
+    description:
+      '작업일지(worklog)·주간보고(weekly)·할 일(task)의 지금 규칙과 본보기. 일지나 주간보고를 쓰기 전에 읽는다 — 앱·채팅·루틴이 모두 이 규칙을 쓰고, 규칙은 여기 말고 다른 곳에 적혀 있지 않다. version은 규칙 판 번호로, 쓰기 도구의 결과에도 실린다.',
+    inputSchema: obj({ scope: { type: 'string', enum: [...RULE_SCOPES] } }, ['scope']),
+    readOnly: true,
+    run: rules,
+  },
+  {
+    name: 'planner_weekly_check',
+    description:
+      '주간보고 파일(.md)을 앱과 같은 해석기로 검사한다 — 형식(parseErrors·validateErrors·7일), 경고(warnings), 표기(style), 긴 항목(size). pass가 false면 고치고 다시 부른다. style과 size도 0건이 정상이다.',
+    inputSchema: obj({ file: { type: 'string', description: '주간보고 .md 파일의 전체 경로' } }, ['file']),
+    readOnly: true,
+    run: weeklyCheck,
   },
   {
     name: 'planner_changes',
@@ -833,28 +1115,32 @@ export const TOOLS: readonly ToolDef[] = [
   },
 ];
 
-export type ToolResult = { ok: true; result: unknown } | { ok: false; result: { error: string } };
+export type ToolResult = { ok: true; result: unknown } | { ok: false; result: { error: string; notice?: string } };
 
 export async function callTool(env: ToolEnv, name: string, args: unknown): Promise<ToolResult> {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) return { ok: false, result: { error: `모르는 도구입니다: ${name}` } };
   const input = args === undefined || args === null ? {} : args;
   if (typeof input !== 'object' || Array.isArray(input)) return { ok: false, result: { error: '인자는 JSON 객체여야 합니다.' } };
+  const notice = env.notice ? { notice: env.notice } : {};
   try {
-    return { ok: true, result: await tool.run(env, input as Args) };
+    const result = await tool.run(env, input as Args);
+    return { ok: true, result: env.notice && result && typeof result === 'object' ? { ...result, ...notice } : result };
   } catch (err) {
-    return { ok: false, result: { error: err instanceof Error ? err.message : String(err) } };
+    return { ok: false, result: { error: err instanceof Error ? err.message : String(err), ...notice } };
   }
 }
 
 // ── MCP 서버 (stdio · 한 줄에 JSON-RPC 메시지 하나) ──────────────────────────
 
 const INSTRUCTIONS = [
-  'TemplateBuilder 홈 화면의 할 일과 작업일지 사안을 다룬다.',
+  'TemplateBuilder 홈 화면의 할 일과 작업일지·주간보고를 다룬다. 쓰는 규칙은 이 도구가 내준다(planner_rules).',
   '- 먼저 planner_overview로 지금 상태를 본다.',
   '- 일지 사안은 planner_worklog_find_case로 찾고, 돌려받은 case를 다른 도구에 그대로 넘긴다.',
   '- 달력 일정의 시각·제목을 바꾸거나 새로 잡는 일은 달력 도구로 한다. 여기서는 일정 ID를 할 일·사안에 잇기만 한다(planner_event_link).',
-  '- 일지에는 오늘 일지 끝에 후속 블록을 덧붙이는 것만 한다(planner_worklog_append_followup). 지난 일지는 고치지 않는다.',
+  '- 일지에 적으라고 하면: planner_rules {scope: "worklog"}로 규칙을 읽는다 → planner_worklog_find_case로 이어지는 사안인지 본다 → planner_worklog_add로 적는다. 일지 파일을 직접 고치지 않는다.',
+  '- planner_worklog_add가 줄을 돌려보내면 그 까닭대로 고쳐 다시 낸다. 검사를 피하려고 파일에 직접 쓰지 않는다.',
+  '- 주간보고를 쓸 때는 planner_rules {scope: "weekly"}로 규칙을 읽고, 쓴 뒤 planner_weekly_check로 검사한다.',
   '- 고친 것은 앱에 "바뀜"으로 표시되고, planner_undo나 앱의 바뀐 기록에서 되돌릴 수 있다.',
 ].join('\n');
 
@@ -970,10 +1256,10 @@ async function readAll(input: NodeJS.ReadableStream): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** 명령줄 진입점 — 종료 코드를 돌려준다 */
-export async function main(argv: readonly string[]): Promise<number> {
+/** 명령줄 진입점 — 종료 코드를 돌려준다. `notice`는 실행기(scripts/planner-tool.mjs)가 전하는 말 */
+export async function main(argv: readonly string[], notice = ''): Promise<number> {
   const rest = argv.filter((a) => !a.startsWith('--'));
-  const env = defaultEnv(argv.includes('--by=app') ? 'app' : 'claude');
+  const env: ToolEnv = { ...defaultEnv(argv.includes('--by=app') ? 'app' : 'claude'), ...(notice ? { notice } : {}) };
   const [cmd, name, raw] = rest;
   if (cmd === 'mcp') {
     await serveStdio(env);

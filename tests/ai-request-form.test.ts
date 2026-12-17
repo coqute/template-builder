@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTolerant, serialize } from '../src/core/index';
 import { Masker } from '../src/ai/mask';
-import { WEEKLY_SYSTEM, applyWeekly, checkLine, planWeeklyTidy, reviewWeekly } from '../src/ai/weeklyTidy';
+import { applyWeekly, checkLine, planWeeklyTidy, reviewWeekly, weeklySystem } from '../src/ai/weeklyTidy';
 import type { AiCompleteResult } from '../electron/ai-types';
 
 const ok =(json: unknown): Extract<AiCompleteResult, { ok: true }> => ({
@@ -85,12 +85,13 @@ describe('주간보고 — 보내는 내용이 형식 v2와 맞는다', () => {
     const md = `${WEEK}\n@SUM [AB Z+] 목록 항목\n- 헤드라인\n> 보충\n\n@SUM [제조사문의] (제조사지원/메일) 문의\n<- 문의\n*-> 회신 대기\n*<- 후속 예정\n*==> 절차 정리\n> 참고\n`;
     const kinds = new Set(planWeeklyTidy(parseTolerant(md).report, 'claude-opus-5-5')!.units.flatMap((u) => u.lines.map((l) => l.kind)));
     expect(kinds.size).toBeGreaterThanOrEqual(10);
+    const system = weeklySystem();
     for (const kind of kinds) {
       const word = kind.replace(/\(.*\)$/, '').replace(/ — .*/, '');
-      expect(WEEKLY_SYSTEM, kind).toContain(word);
+      expect(system, kind).toContain(word);
     }
-    expect(WEEKLY_SYSTEM).toContain('titleEditable');
-    expect(WEEKLY_SYSTEM).toContain('줄바꿈(\\n)');
+    expect(system).toContain('titleEditable');
+    expect(system).toContain('줄바꿈(\\n)');
   });
 
   it('여러 줄 턴은 줄 수가 같을 때만 받는다, 번호·기호를 붙여 와도 떼고 적용한다', () => {

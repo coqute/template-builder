@@ -13,6 +13,7 @@ import type { AiCompleteRequest, AiModelId } from '../../electron/ai-types';
 import { Masker, missingFacts, sameTokens } from './mask';
 import type { ReviewChange, ReviewData, ReviewNote } from './review';
 import { aiMeta, type OkResult } from './result';
+import { aiRequest, rulesFor } from './tasks';
 import { site } from '../core/site-config';
 
 /** 한 줄의 위치 — 항목 키(di-bi-ii) 기준 */
@@ -125,10 +126,12 @@ export function collectWeeklyUnits(report: WeekReport, masker: Masker): WeeklyUn
   return units;
 }
 
-export const WEEKLY_SYSTEM = `당신은 ${site().company} 기술지원 엔지니어의 주간보고를 다듬는 편집자다. 주간보고는 팀장에게 보내는 한 주의 업무 기록이다. 일자마다 표의 "내용" 칸에 항목이 나열되고, 항목은 머리 한 줄과 그 아래 본문 줄로 이루어진다.
+/** 주간보고 정돈의 지침 — 문체와 공통 규칙은 src/rules에 있고, 여기에는 이 일에만 있는 설명(받는 줄의 종류·돌려줄 모양)만 둔다 */
+export function weeklySystem(company = site().company): string {
+  return `당신은 ${company} 기술지원 엔지니어의 주간보고를 다듬는 편집자다. 주간보고는 팀장에게 보내는 한 주의 업무 기록이다. 일자마다 표의 "내용" 칸에 항목이 나열되고, 항목은 머리 한 줄과 그 아래 본문 줄로 이루어진다.
 
 항목의 모양
-- 머리: [고객사] (건물) (담당자/채널) 제목. 대괄호에는 고객사나 작업구분(제조사문의·미팅·테스트)이 온다. 건물이 있으면 현장 방문, 채널(메일·유선·메신저·슬랙·문자·카톡·현장)이 있으면 그 경로로 받은 건이다. 담당자 이름은 보내지 않았다.
+- 머리: [고객사] (건물) (담당자/채널) 제목. 대괄호에는 고객사나 작업구분(Vendor 문의·미팅·테스트)이 온다. 건물이 있으면 현장 방문, 채널(메일·유선·메신저·슬랙·문자·카톡·현장)이 있으면 그 경로로 받은 건이다. 담당자 이름은 보내지 않았다.
 - row는 그 항목이 든 표의 행이다: "지원장소 | 고객사|작업구분".
 - 본문 줄은 kind로 종류가 정해져 있다. 줄 머리의 기호(1) - > -> <- *<- *-> *==>)는 앱이 붙이므로 text에 쓰지 않는다.
   · 번호 작업 제목: 작업 단계·회의 안건·질의 항목 한 줄. 무엇을 했는지(또는 무엇에 관한 것인지) 명사형으로 쓴다.
@@ -140,22 +143,19 @@ export const WEEKLY_SYSTEM = `당신은 ${site().company} 기술지원 엔지니
 
 목표: 각 줄을 읽는 사람이 한 번에 이해하도록 간결하고 정확한 업무 문장으로 다듬는다.
 
-문체
-- 개조식으로 쓴다. 짧은 구나 명사형으로 끝낸다. 예: "호스트 선택 기능 통합", "스크립트 신규 작성 및 공유", "테스트 결과 정상 확인", "디스크 장애 시 동작 확인요청", "로그 분석 후 제조사 문의 예정".
-- "~합니다", "~했습니다", "~드립니다" 같은 문장 끝은 개조식으로 바꾼다.
-- 맞춤법·띄어쓰기·오탈자를 고치고, 군더더기 조사와 같은 말 반복을 줄인다.
-- 원문이 쓰는 표기(→, ·, /, —, 괄호 안 보충)는 유지한다. 이미 간결한 줄은 바꿔 쓰지 않는다.
+${rulesFor('weekly')}
 
-지킬 것
-- 사실을 바꾸거나 더하지 않는다. 원문에 없는 원인·결과·날짜·수치를 만들지 않는다. 뜻이 모호하면 원문 표현을 살린다.
-- 숫자·버전·파일명·명령어·경로·옵션·설정값·제품명·고객사명·사람 이름은 글자 그대로 둔다. 명령어·경로·파일명이 든 줄은 그 부분을 건드리지 않고 설명하는 말만 다듬는다(예: "사용방법 : ./bms list > jobs.csv"는 그대로).
-- ⟦IP1⟧ ⟦URL1⟧ ⟦MAIL1⟧ ⟦TEL1⟧ ⟦KEY1⟧ 같은 자리표시는 가린 값이다. 글자 그대로, 같은 개수만큼 남긴다.
+다듬는 범위
+- 맞춤법·띄어쓰기·오탈자를 고치고, 군더더기 조사와 같은 말 반복을 줄인다. 이미 간결한 줄은 바꿔 쓰지 않는다. 원문이 쓰는 표기(→, ·, /, —, 괄호 안 보충)는 유지한다. 뜻이 모호하면 원문 표현을 살린다.
+- 명령어·경로·파일명이 든 줄은 그 부분을 건드리지 않고 설명하는 말만 다듬는다(예: "사용방법 : ./bms list > jobs.csv"는 그대로). 사람 이름은 글자 그대로 둔다.
+- 자리표시는 같은 개수만큼 남긴다.
 - 줄을 합치거나 나누거나 지우지 않는다. 받은 모든 줄을 같은 id로 돌려주고, 고칠 것이 없으면 원문 그대로 돌려준다. 한 줄 안에 줄바꿈(\\n)이 있으면 그 개수와 자리를 그대로 둔다.
 - 제목(title): titleEditable이 false인 항목은 상대가 보낸 메일의 제목이다. 원문 그대로 돌려준다. true인 항목의 제목은 작성자가 붙인 작업명·사안이다. 뜻을 유지한 채 간결한 명사형으로 다듬고, 이미 간결하면 그대로 둔다.
 
 notes
 - 줄의 종류가 내용과 맞지 않아 보이는 곳(예: 상대 발화로 표시됐는데 내 조치), 미결로 남아야 할 것 같은 줄, 빠진 정보처럼 사람이 직접 판단할 점만 짧게 적는다. 항목당 최대 2개, 전체 최대 6개. 없으면 빈 배열.
 - 사람이 읽는 글이다. id(c0t1 같은 줄 번호)는 쓰지 말고, 가리킬 줄은 그 줄의 내용을 짧게 인용한다.`;
+}
 
 export const WEEKLY_SCHEMA = {
   type: 'object',
@@ -213,10 +213,8 @@ export function planWeeklyTidy(report: WeekReport, model: AiModelId): WeeklyTidy
     })),
   };
   const user = `아래 주간보고 항목들을 규칙대로 다듬어 같은 구조의 JSON으로 돌려줘.\n\n${JSON.stringify(payload, null, 1)}`;
-  // 출력은 입력과 비슷한 길이 — 여유를 두되 상한 안에서
-  const maxTokens = Math.min(32000, 4000 + Math.ceil(user.length * 1.5));
   return {
-    request: { model, system: WEEKLY_SYSTEM, user, schema: WEEKLY_SCHEMA as unknown as Record<string, unknown>, effort: 'medium', maxTokens },
+    request: aiRequest('weekly', { model, system: weeklySystem(), user, schema: WEEKLY_SCHEMA }),
     units,
     masker,
   };

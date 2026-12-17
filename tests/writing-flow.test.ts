@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   escapeContinuation,
   isBlankItem,
+  MAKER_CUS,
   parse,
   parseTolerant,
   pruneBlank,
@@ -201,9 +202,10 @@ describe('추가·자동 채움 — 같은 값을 두 번 쓰지 않게', () => 
     expect((it.content[0] as DialogBlock).turns.map((t) => t.kind)).toEqual(['in', 'out']);
   });
 
-  it('제조사문의·미팅·테스트 같은 작업구분은 고객사로 물려주지 않는다', () => {
-    const r = addItem(updateBlockFields(parse(tpl().md), 0, 0, { customer: '제조사문의' }), 0, 0);
-    expect(r.days[0].blocks[0].items[1].client).toBe('');
+  it('미팅·테스트는 고객사로 물려주지 않고, 제조사 문의 칸은 대괄호에도 같은 말을 쓴다', () => {
+    const clientIn = (customer: string) => addItem(updateBlockFields(parse(tpl().md), 0, 0, { customer }), 0, 0).days[0].blocks[0].items[1].client;
+    expect(clientIn('미팅')).toBe('');
+    expect(clientIn(MAKER_CUS)).toBe(MAKER_CUS);
   });
 
   it('행 추가는 빈 항목을 품은 빈 행', () => {

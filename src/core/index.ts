@@ -25,7 +25,7 @@ export {
   unescapeContinuation,
 } from './content';
 export { isBlankBlock, isBlankContent, isBlankItem, pruneBlank } from './blank';
-export { canonicalClient, customerKey, sameCustomer } from './customer';
+export { canonicalClient, clientForRow, customerKey, sameCustomer } from './customer';
 export { parseItemHeader, formatItemHeader } from './item-header';
 export type { ItemHeader } from './item-header';
 export {
