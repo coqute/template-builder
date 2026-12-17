@@ -48,7 +48,7 @@ export function WorklogCreateDialog({ folders, files, defaultFolder, onCreate, o
       labelId="wl-create-title"
       footer={
         <>
-          <span className="min-w-0 flex-1 truncate text-[11px] text-fg-muted" title={name}>
+          <span className="min-w-0 flex-1 truncate text-note text-fg-muted" title={name}>
             {existing ? `이미 있음: ${existing.name}` : clean ? name : ''}
           </span>
           <button type="button" className={BTN_GHOST} onClick={onClose}>
@@ -61,7 +61,7 @@ export function WorklogCreateDialog({ folders, files, defaultFolder, onCreate, o
       }
     >
       <form
-        className="space-y-3 text-[12.5px]"
+        className="space-y-3 text-body"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -75,7 +75,7 @@ export function WorklogCreateDialog({ folders, files, defaultFolder, onCreate, o
                 <label key={f.name} className="flex cursor-pointer items-center gap-1 rounded-sharp border border-rule px-2 py-1">
                   <input type="radio" name="wl-folder" checked={folder === f.name} onChange={() => setFolder(f.name)} />
                   <span>{f.name || folderLabel(f.name)}</span>
-                  <span className="text-[10.5px] text-fg-muted">{f.count}</span>
+                  <span className="text-fine text-fg-muted">{f.count}</span>
                 </label>
               ))}
             </div>
@@ -98,12 +98,12 @@ export function WorklogCreateDialog({ folders, files, defaultFolder, onCreate, o
             className={INPUT}
             disabled={!!existing}
           />
-          <span className="mt-1 block text-[11px] text-fg-muted">
+          <span className="mt-1 block text-note text-fg-muted">
             {tooLong ? `파일명이 ${MAX_NAME_CHARS}자를 넘습니다 — 줄여 주세요.` : '\\ / : * ? " < > | 는 가운뎃점(·)으로 바뀝니다.'}
           </span>
         </label>
         {existing && (
-          <p className="rounded-sharp border border-rule bg-bg-sunken px-2.5 py-2 text-[12px] text-fg-soft">
+          <p className="rounded-sharp border border-rule bg-bg-sunken px-2.5 py-2 text-note text-fg-soft">
             이 폴더에 {date} 일지가 이미 있습니다. 같은 날 파일이 둘이면 작업일지 루틴이 그날을 건너뛰므로, 있는 파일을 열어 이어 씁니다.
           </p>
         )}

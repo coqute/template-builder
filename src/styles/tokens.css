@@ -3,134 +3,122 @@
 @tailwind utilities;
 
 /* ==========================================================
- * White — Minimalist (극단적 단순함)
+ * 종이 — 밝은 화면 (기본)
+ * 무채색 + 인주(빨강) 하나. 종류는 색이 아니라 모양(부호)으로 가른다.
+ * 빨강이 붙는 곳은 셋뿐이다: 날짜(휴일 · 일자 머리) · 지난 것과 오류 · 지금(●).
  * ========================================================== */
 [data-theme='paper'] {
-  --bg:              #FFFFFF;  /* pure white */
-  --bg-elevated:     #FFFFFF;  /* 동일 — 그림자로만 분리 */
-  --bg-deep:         #FAFAFA;  /* StatusBar 등 보조 */
-  --bg-sunken:       #F5F5F5;
+  --bg:              #FFFFFF;  /* 종이 */
+  --bg-elevated:     #FFFFFF;
+  --bg-deep:         #FAFAFA;  /* 상태 줄 · 사이드바 */
+  --bg-sunken:       #F3F3F3;  /* 가라앉은 자리 — 원문 · 고르는 단추의 바닥 */
+  --seg-floor:       var(--bg-sunken);  /* 고르는 단추(Segmented)의 바닥 */
 
-  --fg:              #0A0A0A;  /* near-black */
-  --fg-soft:         #404040;
-  --fg-muted:        #737373;  /* 본문 보조 — 흰 배경 4.7:1 */
-  --fg-faint:        #8A8A8A;  /* 장식 전용 (구분 기호 등) — 3.4:1. 읽어야 하는 글자는 fg-muted */
+  --fg:              #000000;  /* 먹 */
+  --fg-soft:         #3B3B3B;
+  --fg-muted:        #666666;  /* 덧말 — 종이 위 5.7:1, 가라앉은 자리 위 5.2:1 */
+  --fg-faint:        #8A8A8A;  /* 장식 전용 (구분 기호 등). 읽어야 하는 글자는 fg-muted */
 
-  --rule:            #E5E5E5;  /* very thin neutral gray */
-  --rule-thin:       #F5F5F5;
-  --rule-strong:     #D4D4D4;
-  --rule-input:      #949494;  /* 입력 필드 경계 — 흰 배경에서 필드를 알아볼 유일한 단서 (3:1) */
+  --rule:            #E2E2E2;
+  --rule-thin:       #F3F3F3;
+  --rule-strong:     #CFCFCF;
+  --rule-input:      #8F8F8F;  /* 입력 칸 경계 — 칸을 알아볼 유일한 단서 (3:1) */
 
-  --accent:          #0A0A0A;  /* primary action = pure black */
-  --accent-soft:     #404040;
-  --accent-glow:     rgba(10, 10, 10, 0.06);
+  --accent:          #000000;  /* 결과를 내는 단추의 채움 */
+  --accent-soft:     #3B3B3B;
+  --accent-glow:     rgba(0, 0, 0, 0.05);
 
-  --stamp-red:       #DC2626;  /* 휴무·error 단일 강조 색 */
-  --stamp-green:     #404040;  /* success도 무채색 */
-  --stamp-amber:     #525252;  /* warning도 무채색 */
+  --stamp-red:       #CC1F1A;  /* 인주 — 5.6:1 */
+  --stamp-green:     #3B3B3B;  /* 잘 됨도 무채색 */
+  --stamp-amber:     #525252;  /* 알림도 무채색 */
 
-  --tok-week:        #0A0A0A;  /* 디렉티브 = 검정 굵게 */
-  --tok-day:         #DC2626;  /* 일자만 red — 유일한 시각 anchor */
-  --tok-loc:         #525252;  /* 회색 */
-  --tok-client:      #0A0A0A;  /* 검정 + 굵게 */
-  --tok-num:         #404040;  /* 진한 회색 */
-  --tok-dash:        #737373;  /* 옅은 회색 */
-  --tok-in:          #737373;  /* -> 상대방 발화 — 옅은 회색 기울임 */
-  --tok-out:         #404040;  /* <- 내 대응 — 진한 회색 */
-  --tok-pending:     #0A0A0A;  /* *<- 미결 — 검정 굵게 + 점선 밑줄 (무채색 원칙) */
-  --tok-conclusion:  #0A0A0A;  /* *==> 결론 — 검정 굵게 */
-  --tok-note:        #767676;  /* > 보조 설명 — 옅은 회색 기울임 (4.5:1) */
-  --tok-holiday:     #DC2626;  /* @HOLIDAY = 휴일 red */
-
-  --selection:       rgba(10, 10, 10, 0.12);
+  --selection:       rgba(0, 0, 0, 0.13);
   --shadow:          0 1px 0 rgba(0, 0, 0, 0.04);
-  --shadow-pop:      0 8px 24px rgba(0, 0, 0, 0.12);  /* 드롭다운·팝오버 */
+  --shadow-pop:      0 8px 24px rgba(0, 0, 0, 0.12);  /* 뜨는 것(고르기 · 메뉴)에만 */
   --scrim:           rgba(0, 0, 0, 0.4);
-
-  --radius-sharp:    2px;       /* 더 sharp */
-  --radius:          4px;
-  --radius-card:     6px;
-  --rule-width:      1px;
 
   color-scheme: light;
 }
 
 /* ==========================================================
- * Mono — 새벽 2시 엔지니어 콘솔 (다크, 옵션)
+ * 밤 — 어두운 화면. 같은 문서를 어두운 곳에서 본다: 글꼴 · 배치 · 모서리는 종이와 같고 색만 다르다
+ * (v0.35.0 — 전에는 글꼴 · 대문자 · 주사선까지 다른 '콘솔'이었다. 한글이 굴림체로 나왔다).
+ * 저장 값은 'mono' 그대로 둔다(이미 고른 사람의 설정).
  * ========================================================== */
 [data-theme='mono'] {
-  --bg:              #0A0A0A;
-  --bg-elevated:     #111111;
-  --bg-deep:         #050505;
-  --bg-sunken:       #1A1A1A;
+  --bg:              #232323;
+  --bg-elevated:     #2A2A2A;
+  --bg-deep:         #1C1C1C;
+  --bg-sunken:       #323232;
+  --seg-floor:       var(--bg-deep);
 
-  --fg:              #E8E5DD;
-  --fg-soft:         #B5B0A2;
-  --fg-muted:        #8C8678;  /* 캡션·줄번호 — 어두운 배경 5:1 이상 */
-  --fg-faint:        #6A645A;  /* 장식 전용 — 3.2:1 */
+  --fg:              #F4F4F4;
+  --fg-soft:         #D2D2D2;
+  --fg-muted:        #ACACAC;
+  --fg-faint:        #808080;
 
-  --rule:            #2A2622;
-  --rule-thin:       #1A1816;
-  --rule-strong:     #4A4238;
-  --rule-input:      #6A645A;
+  --rule:            #3D3D3D;
+  --rule-thin:       #303030;
+  --rule-strong:     #565656;
+  --rule-input:      #858585;
 
-  --accent:          #FF6B35;
-  --accent-soft:     #C04A20;
-  --accent-glow:     rgba(255, 107, 53, 0.08);
+  --accent:          #F4F4F4;
+  --accent-soft:     #D2D2D2;
+  --accent-glow:     rgba(255, 255, 255, 0.07);
 
-  --stamp-red:       #E04848;
-  --stamp-green:     #5BC85B;
-  --stamp-amber:     #E0A83C;
+  --stamp-red:       #FF8A80;
+  --stamp-green:     #D2D2D2;
+  --stamp-amber:     #C4C4C4;
 
-  --tok-week:        #FF6B35;
-  --tok-day:         #5BC85B;
-  --tok-loc:         #5DADE2;
-  --tok-client:      #E0A83C;
-  --tok-num:         #C39EE0;
-  --tok-dash:        #B5B0A2;
-  --tok-in:          #888070;
-  --tok-out:         #B5B0A2;
-  --tok-pending:     #E0A83C;  /* *<- 미결 — amber */
-  --tok-conclusion:  #FF6B35;  /* *==> 결론 — accent */
-  --tok-note:        #8A857A;  /* > 보조 설명 — 가장 옅은 톤 */
-  --tok-holiday:     #E04848;  /* @HOLIDAY = 휴일 red */
-
-  --selection:       rgba(255, 107, 53, 0.22);
+  --selection:       rgba(255, 255, 255, 0.2);
   --shadow:          none;
-  --shadow-pop:      none;  /* 콘솔 미감 — 그림자 대신 강한 경계선 */
-  --scrim:           rgba(0, 0, 0, 0.7);  /* 어두운 배경 위에서도 드로어가 떠 보이도록 */
-
-  --radius-sharp:    0px;
-  --radius:          0px;
-  --radius-card:     0px;
-  --rule-width:      1.5px;
+  --shadow-pop:      0 10px 28px rgba(0, 0, 0, 0.5);
+  --scrim:           rgba(0, 0, 0, 0.6);
 
   color-scheme: dark;
 }
 
 /* ==========================================================
- * Atmosphere — 테마별 미세 텍스처
- *  - Paper: SVG fractal noise grain (종이 표면 미감)
- *  - Mono : vertical scanlines (CRT 모니터 미감)
+ * 두 화면이 함께 쓰는 값
  * ========================================================== */
-[data-theme='paper'] {
-  --atmosphere-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='280' height='280'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='7'/><feColorMatrix type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  --atmosphere-size: 280px 280px;
-  --atmosphere-blend: multiply;
-  --atmosphere-opacity: 0.04;
-}
+:root {
+  /* 글은 한 벌, 명령 · 원문만 고정폭. 고정폭에 한글이 없으면 본문 글꼴로 잇는다 —
+     끝의 monospace에 맡기면 Windows에서 한글만 굴림체가 된다(v0.35.0 전의 작업일지가 그랬다) */
+  --font-text: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
+    'Malgun Gothic', '맑은 고딕', system-ui, sans-serif;
+  --font-code: 'JetBrains Mono', 'D2Coding', Consolas, 'Pretendard Variable', Pretendard, 'Malgun Gothic', '맑은 고딕',
+    monospace;
 
-[data-theme='mono'] {
-  --atmosphere-image: linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 2px,
-    rgba(255, 107, 53, 0.045) 2.5px,
-    rgba(255, 107, 53, 0) 3px
-  );
-  --atmosphere-size: 100% 3px;
-  --atmosphere-blend: screen;
-  --atmosphere-opacity: 1;
+  /* 글자 크기는 여섯뿐이다 — 덧말 · 보조 · 본문 · 제목 · 큰 제목 · 날짜.
+     새 크기를 만들지 않는다: 더 눈에 띄어야 하면 굵기나 자리로 가른다 */
+  --type-fine: 11px;   /* 칸 이름 · 건수 같은 낱말 */
+  --type-note: 12px;   /* 설명하는 문장 · 단추 */
+  --type-body: 13px;   /* 할 일 · 입력 칸 */
+  --type-head: 15px;   /* 묶음 제목 · 사안 줄 */
+  --type-title: 18px;  /* 창 제목 · 하루의 날짜 */
+  --type-day: 26px;    /* 홈의 오늘 */
+
+  --radius-sharp: 3px;  /* 단추 · 입력 칸 */
+  --radius: 4px;
+  --radius-card: 8px;   /* 뜨는 창 */
+  --rule-width: 1px;
+
+  /* 부호 칸 — 부호(■ ▶ - > ※ · 체크 칸)가 걸리는 자리의 폭. 글은 이 칸 다음에서 시작한다 */
+  --mark: 22px;
+
+  /* 주간보고 · 작업일지의 줄 종류 — 색은 먹의 짙기 셋과 인주뿐. 나머지는 굵기와 들여쓰기가 맡는다 */
+  --tok-week:        var(--fg);
+  --tok-day:         var(--stamp-red);  /* 일자 */
+  --tok-loc:         var(--fg-muted);
+  --tok-client:      var(--fg);
+  --tok-num:         var(--fg-soft);
+  --tok-dash:        var(--fg-soft);
+  --tok-in:          var(--fg-muted);   /* -> 상대 */
+  --tok-out:         var(--fg-soft);    /* <- 나 */
+  --tok-pending:     var(--fg);         /* *<- 미결 */
+  --tok-conclusion:  var(--fg);         /* *==> 결론 */
+  --tok-note:        var(--fg-muted);   /* > 부연 */
+  --tok-holiday:     var(--stamp-red);
 }
 
 /* ==========================================================
@@ -152,21 +140,8 @@ body {
   /* 합자 끄기 — JetBrains Mono·Pretendard가 -> <- ==> 를 화살표(→ ← ⟹)로 바꿔 그리면
      주간보고 문법 마커가 다른 문자로 보여 사용자가 화살표 문자를 입력하게 된다 */
   font-variant-ligatures: none;
-  font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
-    'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', system-ui, sans-serif;
+  font-family: var(--font-text);
   position: relative;
-}
-
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background-image: var(--atmosphere-image);
-  background-size: var(--atmosphere-size);
-  background-blend-mode: var(--atmosphere-blend);
-  opacity: var(--atmosphere-opacity);
 }
 
 #root {
@@ -174,51 +149,11 @@ body::before {
   z-index: 1;
 }
 
-[data-theme='mono'] body {
-  font-family: 'JetBrains Mono', 'D2Coding', Consolas, 'Pretendard Variable', Pretendard,
-    'Apple SD Gothic Neo', 'Malgun Gothic', monospace;
-}
-
-/* ==========================================================
- * Display 폰트 — 한국어 헤딩 (Pretendard ExtraBold)
- * Paper: 본문 패밀리(Pretendard)의 800 weight + tighter tracking
- * Mono : mono 패밀리 + UPPERCASE 셸 라벨
- * ========================================================== */
+/* 제목 글자 — 본문과 같은 글꼴의 가장 굵은 무게 */
 .font-display {
-  font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
-    'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', system-ui, sans-serif;
+  font-family: var(--font-text);
   font-weight: 800;
   letter-spacing: -0.025em;
-  font-feature-settings: 'ss03' 1, 'ss04' 1;
-}
-
-[data-theme='mono'] .font-display {
-  font-family: 'JetBrains Mono', 'D2Coding', Consolas, monospace;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  font-variant-ligatures: none;
-}
-
-/* ==========================================================
- * Page-load staggered reveal
- * ========================================================== */
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.reveal {
-  animation: fade-up 320ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
-}
-.reveal-1 { animation-delay: 0ms; }
-.reveal-2 { animation-delay: 80ms; }
-.reveal-3 { animation-delay: 160ms; }
-.reveal-4 { animation-delay: 240ms; }
-
-@media (prefers-reduced-motion: reduce) {
-  .reveal { animation: none !important; }
-  body::before { animation: none !important; }
 }
 
 button { font: inherit; }
@@ -249,8 +184,8 @@ html[data-theme] {
   height: 100%;
   background: transparent;
   color: var(--fg);
-  font-family: 'JetBrains Mono', 'D2Coding', Consolas, monospace;
-  font-size: 13px;
+  font-family: var(--font-code);
+  font-size: var(--type-body);
   line-height: 1.65;
   font-variant-ligatures: none;
 }
@@ -263,19 +198,10 @@ html[data-theme] {
   color: var(--fg-muted);
 }
 
-[data-theme='mono'] .cm-gutters {
-  border-right-width: 1.5px;
-}
-
-/* Active line — 옅은 회색(테마별) */
+/* 커서가 있는 줄 */
 .cm-activeLineGutter,
 .cm-activeLine {
-  background: rgba(0, 0, 0, 0.045);
-}
-
-[data-theme='mono'] .cm-activeLineGutter,
-[data-theme='mono'] .cm-activeLine {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--accent-glow);
 }
 
 /* Caret/cursor — native caret + cm-cursor element 둘 다 명시 */
@@ -292,15 +218,6 @@ html[data-theme] {
 .cm-editor.cm-focused .cm-cursor,
 .cm-editor.cm-focused .cm-cursor-primary {
   border-left: 2px solid var(--accent) !important;
-}
-
-[data-theme='mono'] .cm-editor .cm-cursor,
-[data-theme='mono'] .cm-editor .cm-cursor-primary {
-  animation: mono-cursor-blink 1s steps(2) infinite;
-}
-
-@keyframes mono-cursor-blink {
-  50% { opacity: 0; }
 }
 
 /* CodeMirror 6 selection — 자체 layer override */
@@ -330,18 +247,38 @@ html[data-theme] {
 .tok-note { color: var(--tok-note); font-style: italic; }
 .tok-holiday { color: var(--tok-holiday); font-weight: 600; }
 
-/* 작업일지 — 줄 종류 강조 (■ 사안 · ▶ 수행 · - 사실 · > 부연 · ※ 참고/전달물 · 원문) */
-.wl-title { color: var(--tok-day); font-weight: 700; }
-.wl-case { color: var(--tok-client); font-weight: 700; }
-/* 사안 줄의 고객사 표지 `[고객사]` — 한 파일에 여러 고객사의 사안이 섞여도 어느 고객사 것인지 바로 읽히게 테두리를 두른다 */
-.wl-tag { padding: 0 2px; border: 1px solid currentColor; border-radius: var(--radius-sharp); background: var(--bg-sunken); }
-.wl-numbered { color: var(--tok-num); font-weight: 600; }
-.wl-act { color: var(--tok-out); font-weight: 600; }
-.wl-fact { color: var(--tok-dash); }
-.wl-detail { color: var(--tok-note); font-style: italic; }
-.wl-note { color: var(--tok-loc); font-weight: 600; }
-.wl-deliverable { color: var(--tok-num); font-weight: 600; text-decoration: underline dotted; }
-.wl-raw { font-family: 'JetBrains Mono', 'D2Coding', Consolas, monospace; font-size: 0.92em; color: var(--fg-soft); background: var(--bg-sunken); }
+/* 작업일지 — 부호 조판 (v0.35.0)
+   ■ 사안 · ▶ 수행 · - 사실 · > 부연 · ※ 참고. 부호는 왼쪽 부호 칸에 걸리고, 글은 그다음 세로줄에서 시작한다.
+   깊이는 부호 칸이 한 칸씩 들어가는 것으로 보인다 — 색을 쓰지 않는다. 접힌 줄도 글의 세로줄에 맞는다.
+   화면에서만 이렇게 보이고, 파일에는 친 글자 그대로 남는다(메모장에서 열어도 같다). */
+.wl-paper .cm-editor { font-family: var(--font-text); line-height: 1.75; }
+.wl-paper .cm-content { max-width: 880px; padding: 22px 20px 0 10px; }
+.wl-paper .cm-line { --d: 0; padding: 0 8px 0 calc(8px + var(--d) * var(--mark)); }
+.wl-paper .cm-gutters { font-size: var(--type-fine); font-variant-numeric: tabular-nums; }
+.wl-paper .cm-lineNumbers .cm-gutterElement { min-width: 30px; padding: 0 4px 0 8px; }
+.wl-paper .cm-lineNumbers .cm-gutterElement.wl-n-title { padding-top: 4px; }
+.wl-paper .cm-lineNumbers .cm-gutterElement.wl-n-case { padding-top: 14px; }
+/* 칸 = 부호 + 뒤의 빈칸 하나(Pretendard의 빈칸은 0.25em, 잰 값) — 빈칸은 칸 밖의 글자라 그만큼 뺀다 */
+.wl-mark { display: inline-block; width: calc(var(--mark) - 0.25em); text-indent: 0; white-space: pre; }
+/* 부호가 걸리는 줄 — 첫 줄을 부호 칸만큼 내어 쓴다 */
+.wl-paper :is(.wl-case, .wl-act, .wl-note, .wl-deliverable, .wl-fact, .wl-detail) { padding-left: calc(8px + (var(--d) + 1) * var(--mark)); text-indent: calc(var(--mark) * -1); }
+.wl-paper .wl-title { padding-bottom: 10px; font-size: var(--type-title); font-weight: 700; line-height: 1.5; letter-spacing: -0.01em; }
+.wl-date { font-variant-numeric: tabular-nums; color: var(--tok-day); }
+.wl-paper .wl-case { padding-top: 10px; border-top: 1px solid var(--rule); font-size: var(--type-head); font-weight: 700; line-height: 1.6; }
+.wl-paper .wl-act { --d: 1; font-weight: 600; }
+.wl-paper .wl-note { --d: 1; color: var(--fg-soft); }
+.wl-paper .wl-deliverable { --d: 1; font-weight: 600; color: var(--fg-soft); }
+.wl-paper .wl-text { --d: 1; }
+.wl-paper .wl-fact { --d: 2; }
+.wl-paper .wl-detail { --d: 3; color: var(--fg-soft); }
+.wl-paper .wl-numbered { --d: 1; font-weight: 600; }
+/* 전달물의 원문(쿼리 · 명령) — 여기만 고정폭 */
+.wl-paper .wl-raw { --d: 2; padding-left: calc(18px + var(--d) * var(--mark)); background: linear-gradient(var(--bg-sunken), var(--bg-sunken)) calc(8px + var(--d) * var(--mark)) 0 / 100% 100% no-repeat; font-family: var(--font-code); font-size: var(--type-note); color: var(--fg-soft); }
+.wl-fact .wl-mark, .wl-detail .wl-mark, .wl-note .wl-mark, .wl-deliverable .wl-mark { color: var(--fg-muted); }
+.wl-detail .wl-mark { text-indent: -6px; }
+/* 사안 줄 — 고객사 표지 `[고객사]`는 테를 둘러 어느 고객사 것인지 바로 읽히게, (요청자/채널)은 옅게 두어 사안 이름이 먼저 읽히게 */
+.wl-tag { padding: 0 3px; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); font-size: var(--type-body); font-weight: 600; }
+.wl-who { font-size: var(--type-body); font-weight: 400; color: var(--fg-muted); }
 
 /* ==========================================================
  * Preview — iframe 내부는 항상 흰 종이 (테마 무관)
@@ -364,7 +301,7 @@ html[data-theme] {
   border: 1px solid var(--rule-input);
   border-radius: var(--radius-sharp);
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: var(--type-body);
   color: var(--fg);
   outline: none;
   transition: border-color 0.15s ease;
@@ -386,7 +323,7 @@ html[data-theme] {
   border: 1px solid var(--rule-input);
   border-radius: var(--radius-sharp);
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: var(--type-body);
   line-height: 1.65;
   color: var(--fg);
   outline: none;
@@ -429,7 +366,7 @@ html[data-theme] {
 
 /* 필드 캡션 — 원고의 각주 라벨 */
 .ms-caption {
-  font-size: 11.5px;
+  font-size: var(--type-note);
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--fg-muted);
@@ -440,7 +377,7 @@ html[data-theme] {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--type-note);
   font-weight: 500;
   color: var(--fg-muted);
   transition: color 0.15s ease;
@@ -455,7 +392,7 @@ html[data-theme] {
   padding: 0 9px;
   border: 1px solid var(--rule-input);
   border-radius: var(--radius-sharp);
-  font-size: 12px;
+  font-size: var(--type-note);
   font-weight: 500;
   white-space: nowrap;
   color: var(--fg-soft);
@@ -477,7 +414,7 @@ html[data-theme] {
  * ========================================================== */
 .vx {
   --vx-strip-h: 38px;
-  --vx-mono: 'JetBrains Mono', 'D2Coding', Consolas, monospace;
+  --vx-mono: var(--font-code);
   --vx-mark-w: 5.4em;
   overflow-x: hidden;
 }
@@ -531,7 +468,7 @@ html[data-theme] {
   height: 28px;
   padding: 0 7px;
   border-radius: var(--radius-sharp);
-  font-size: 12px;
+  font-size: var(--type-note);
   color: var(--fg-soft);
   white-space: nowrap;
   transition: background-color 0.12s ease;
@@ -555,7 +492,7 @@ html[data-theme] {
   border-radius: var(--radius);
   background: var(--tok-pending);
   color: var(--bg);
-  font-size: 10.5px;
+  font-size: var(--type-fine);
   font-weight: 700;
   line-height: 16px;
   text-align: center;
@@ -593,18 +530,18 @@ html[data-theme] {
   border-top-color: var(--stamp-red);
 }
 .vx-daytitle {
-  font-size: 18px;
+  font-size: var(--type-title);
   font-weight: 700;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
 .vx-daymeta {
-  font-size: 12px;
+  font-size: var(--type-note);
   color: var(--fg-soft);
   white-space: nowrap;
 }
 .vx-daycount {
-  font-size: 12px;
+  font-size: var(--type-note);
   color: var(--fg-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -628,7 +565,7 @@ html[data-theme] {
   padding: 0 8px;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  font-size: 11.5px;
+  font-size: var(--type-note);
   color: var(--fg-muted);
   white-space: nowrap;
   cursor: pointer;
@@ -668,7 +605,7 @@ html[data-theme] {
   background: var(--bg-elevated);
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius);
-  font-size: 12.5px;
+  font-size: var(--type-body);
   line-height: 1.4;
   cursor: text;
   transition: border-color 0.12s ease;
@@ -685,7 +622,7 @@ html[data-theme] {
 }
 .vx-chip-k {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--type-fine);
   color: var(--fg-muted);
   white-space: nowrap;
   user-select: none;
@@ -816,7 +753,7 @@ html[data-theme] {
   resize: none;
   field-sizing: content;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--type-head);
   font-weight: 600;
   line-height: 1.5;
   color: var(--fg);
@@ -833,7 +770,7 @@ html[data-theme] {
   margin-top: 8px;
   padding: 1px 6px;
   border-radius: var(--radius-sharp);
-  font-size: 12px;
+  font-size: var(--type-note);
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -878,6 +815,10 @@ html[data-theme] {
   align-items: start;
   padding: 0 10px;
 }
+/* 번호와 목록의 표지는 짧다 — 표에 나가는 모양처럼 글 바로 앞에 붙인다(전에는 '1)'과 글 사이가 86px이었다) */
+.vx-line--num {
+  grid-template-columns: 2.4em minmax(0, 1fr);
+}
 .vx-line:focus-within,
 .vx-titlebar:focus-within {
   background: var(--accent-glow);
@@ -893,7 +834,7 @@ html[data-theme] {
   resize: none;
   field-sizing: content;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-body);
   line-height: 1.6;
   color: var(--fg);
 }
@@ -919,7 +860,7 @@ html[data-theme] {
   padding: 0 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-sharp);
-  font-size: 11.5px;
+  font-size: var(--type-note);
   line-height: 1.6;
   white-space: nowrap;
   color: var(--fg-soft);
@@ -930,14 +871,14 @@ html[data-theme] {
 }
 .vx-mark-glyph {
   font-family: var(--vx-mono);
-  font-size: 11px;
+  font-size: var(--type-fine);
 }
 .vx-mark-label {
   font-weight: 600;
 }
 .vx-mark--static {
   font-family: var(--vx-mono);
-  font-size: 12px;
+  font-size: var(--type-note);
   color: var(--fg-muted);
 }
 .vx-turn[data-kind='in'] .vx-mark {
@@ -1038,7 +979,7 @@ html[data-theme] {
   gap: 8px;
   padding: 4px 8px;
   border-radius: var(--radius-sharp);
-  font-size: 12px;
+  font-size: var(--type-note);
   text-align: left;
   color: var(--fg);
 }
@@ -1063,7 +1004,7 @@ html[data-theme] {
 }
 .vx-menu-h {
   padding: 3px 8px 1px;
-  font-size: 11px;
+  font-size: var(--type-fine);
   color: var(--fg-muted);
 }
 
@@ -1074,7 +1015,7 @@ html[data-theme] {
   gap: 4px;
   padding: 2px 4px;
   border-radius: var(--radius-sharp);
-  font-size: 12px;
+  font-size: var(--type-note);
   color: var(--fg-muted);
   transition: color 0.12s ease, background-color 0.12s ease;
 }
@@ -1181,7 +1122,7 @@ html[data-theme] {
   font-weight: 600;
 }
 .email-body-editor pre {
-  font-family: 'JetBrains Mono', 'D2Coding', Consolas, monospace;
+  font-family: var(--font-code);
   background: var(--bg-sunken);
   border: 1px solid var(--rule);
   border-radius: var(--radius-sharp);
@@ -1191,43 +1132,18 @@ html[data-theme] {
   margin: 4px 0 8px;
 }
 .email-body-editor code {
-  font-family: 'JetBrains Mono', 'D2Coding', Consolas, monospace;
+  font-family: var(--font-code);
   background: var(--bg-sunken);
   padding: 1px 4px;
   border-radius: var(--radius-sharp);
 }
 
 /* ==========================================================
- * Scrollbar
+ * 스크롤 막대 — 앱 전체가 같은 얇은 막대다(v0.35.0). 화면마다 굵은 기본 막대와 얇은 막대가 섞여 있었다
  * ========================================================== */
-.scrollbar-thin {
+* {
   scrollbar-width: thin;
   scrollbar-color: var(--rule-strong) transparent;
-}
-
-.scrollbar-thin::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background: var(--rule-strong);
-  border-radius: 4px;
-}
-
-[data-theme='mono'] .scrollbar-thin::-webkit-scrollbar-thumb {
-  border-radius: 0;
-}
-
-.scrollbar-thin::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* ==========================================================
- * 모션 — 사용자 reduced-motion 시 커서 blink 비활성
- * ========================================================== */
-@media (prefers-reduced-motion: reduce) {
-  [data-theme='mono'] .cm-cursor { animation: none; }
 }
 
 /* ==========================================================
@@ -1315,27 +1231,27 @@ html[data-theme] {
 .tb-side-top { display: flex; flex-shrink: 0; align-items: center; height: var(--gap-toolbar, 56px); padding: 0 10px; }
 .tb-side-scroll { min-height: 0; flex: 1; overflow-y: auto; padding: 0 8px 8px; }
 .tb-side-foot { flex-shrink: 0; padding: 6px 8px 8px; border-top: 1px solid var(--rule); }
-.tb-side-sec { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-top: 12px; padding: 0 4px 0 8px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--fg-muted); }
+.tb-side-sec { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-top: 12px; padding: 0 4px 0 8px; font-size: var(--type-fine); font-weight: 600; letter-spacing: 0.04em; color: var(--fg-muted); }
 .tb-side-sec button { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sharp); background: none; color: var(--fg-muted); cursor: pointer; }
 .tb-side-sec button:hover { background: var(--bg-sunken); color: var(--fg); }
 .tb-side-sec button:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
 .tb-side-sec button:disabled { cursor: default; opacity: 0.5; }
-.tb-side-note { margin: 0; padding: 4px 8px 4px 30px; font-size: 11px; line-height: 1.5; color: var(--fg-muted); white-space: normal; }
+.tb-side-note { margin: 0; padding: 4px 8px 4px 30px; font-size: var(--type-fine); line-height: 1.5; color: var(--fg-muted); white-space: normal; }
 
 /* 한 줄 — 화면·폴더·파일이 같은 뼈대를 쓴다 */
-.tb-it { display: flex; width: 100%; height: 28px; box-sizing: border-box; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-sharp); background: transparent; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--fg-soft); text-align: left; white-space: nowrap; cursor: pointer; }
+.tb-it { display: flex; width: 100%; height: 28px; box-sizing: border-box; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-sharp); background: transparent; font: inherit; font-size: var(--type-body); font-weight: 500; color: var(--fg-soft); text-align: left; white-space: nowrap; cursor: pointer; }
 .tb-it { transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease; }
 .tb-it:hover { background: var(--bg-sunken); color: var(--fg); }
 .tb-it:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
 .tb-it[aria-current='page'] { border-color: var(--rule-strong); background: var(--bg); font-weight: 700; color: var(--fg); }
 .tb-it .t { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.tb-it .n { flex-shrink: 0; font-size: 10.5px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.tb-it .n { flex-shrink: 0; font-size: var(--type-fine); font-weight: 400; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
 .tb-it .tw { display: inline-flex; width: 14px; flex-shrink: 0; align-items: center; justify-content: center; color: var(--fg-muted); }
 .tb-it.is-root { font-weight: 600; }
 .tb-it.is-missing { color: var(--fg-muted); }
-.tb-it.is-file { height: 24px; font-size: 12px; font-weight: 400; }
+.tb-it.is-file { height: 24px; font-size: var(--type-note); font-weight: 400; }
 .tb-it.is-file[aria-current='page'] { font-weight: 600; }
-.tb-it.is-month { height: 22px; font-size: 10.5px; font-weight: 600; color: var(--fg-muted); }
+.tb-it.is-month { height: 22px; font-size: var(--type-fine); font-weight: 600; color: var(--fg-muted); }
 .tb-it.is-add { margin-top: 2px; font-weight: 400; color: var(--fg-muted); }
 
 /* 줄 끝의 작은 단추(탐색기에서 보기·떼기) — 마우스를 올리거나 키보드로 그 줄에 왔을 때만 보인다 */
@@ -1384,8 +1300,8 @@ html[data-theme] {
 }
 
 /* 머리 줄 왼쪽 — 지금 화면의 이름 (묶음 › 이름) */
-.tb-crumb { display: flex; min-width: 0; align-items: baseline; gap: 6px; overflow: hidden; font-size: 12px; color: var(--fg-muted); white-space: nowrap; }
-.tb-crumb b { overflow: hidden; font-size: 13.5px; font-weight: 700; color: var(--fg); text-overflow: ellipsis; }
+.tb-crumb { display: flex; min-width: 0; align-items: baseline; gap: 6px; overflow: hidden; font-size: var(--type-note); color: var(--fg-muted); white-space: nowrap; }
+.tb-crumb b { overflow: hidden; font-size: var(--type-head); font-weight: 700; color: var(--fg); text-overflow: ellipsis; }
 .tb-crumb i { font-style: normal; color: var(--fg-faint); }
 
 /* ==========================================================
@@ -1400,7 +1316,7 @@ html[data-theme] {
  * 화면 안에 목록 단을 따로 세우지 않는다 — 앱 사이드바 옆에 사이드바가 하나 더 서는 꼴이 된다(작업일지에서 창의 39~46%가 길 찾는 데 쓰였다).
  * 지금 연 것의 이름이 적힌 자리가 곧 고르는 단추이고(흰 칸 + 테 — 눌리는 것으로 보이게), 누르면 그 아래에 목록이 뜬다.
  */
-.tb-choose { display: inline-flex; min-width: 0; max-width: 100%; height: 26px; box-sizing: border-box; align-items: center; gap: 6px; padding: 0 6px 0 9px; border: 1px solid var(--rule); border-radius: var(--radius-sharp); background: var(--bg); font: inherit; font-size: 12px; color: var(--fg-soft); cursor: pointer; }
+.tb-choose { display: inline-flex; min-width: 0; max-width: 100%; height: 26px; box-sizing: border-box; align-items: center; gap: 6px; padding: 0 6px 0 9px; border: 1px solid var(--rule); border-radius: var(--radius-sharp); background: var(--bg); font: inherit; font-size: var(--type-note); color: var(--fg-soft); cursor: pointer; }
 .tb-choose { transition: border-color var(--motion-tap) ease, color var(--motion-tap) ease; }
 .tb-choose:hover { border-color: var(--rule-strong); color: var(--fg); }
 .tb-choose[aria-expanded='true'] { border-color: var(--fg); color: var(--fg); }
@@ -1455,20 +1371,20 @@ html[data-theme] {
 .tb-ib[aria-disabled='true'] { opacity: 0.36; cursor: default; }
 .tb-ib[aria-disabled='true']:hover { border-color: transparent; background: transparent; color: var(--fg-soft); }
 .tb-ib[aria-disabled='true']:active { transform: none; }
-.tb-ib-n { position: absolute; top: -4px; right: -4px; min-width: 15px; height: 15px; box-sizing: border-box; padding: 0 3px; border: 1px solid var(--fg-soft); border-radius: 8px; background: var(--bg); font-size: 9.5px; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 13px; color: var(--fg); text-align: center; }
+.tb-ib-n { position: absolute; top: -4px; right: -4px; min-width: 15px; height: 15px; box-sizing: border-box; padding: 0 3px; border: 1px solid var(--fg-soft); border-radius: 8px; background: var(--bg); font-size: var(--type-fine); font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 13px; color: var(--fg); text-align: center; }
 
 /* 말풍선 — 잉크색 바탕. 이름(굵게) · 단축키(테 두른 칸) · 하는 일(옅게) */
 @keyframes tb-tip {
   from { opacity: 0; transform: translateY(3px); }
 }
-.tb-tip { position: fixed; z-index: 90; top: 0; left: 0; max-width: 300px; box-sizing: border-box; padding: 5px 9px 6px; border-radius: var(--radius-sharp); background: var(--fg); box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); font-size: 11.5px; line-height: 1.5; color: var(--bg); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; animation: tb-tip var(--motion-tap) ease-out backwards; }
+.tb-tip { position: fixed; z-index: 90; top: 0; left: 0; max-width: 300px; box-sizing: border-box; padding: 5px 9px 6px; border-radius: var(--radius-sharp); background: var(--fg); box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); font-size: var(--type-note); line-height: 1.5; color: var(--bg); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; animation: tb-tip var(--motion-tap) ease-out backwards; }
 .tb-tip[data-side='right'] { animation-name: tb-tip-right; }
 @keyframes tb-tip-right {
   from { opacity: 0; transform: translateX(-3px); }
 }
 .tb-tip[data-warm] { animation: none; }
 .tb-tip b { font-weight: 600; }
-.tb-tip kbd { margin-left: 8px; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--bg) 42%, transparent); border-radius: 3px; font: inherit; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-tip kbd { margin-left: 8px; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--bg) 42%, transparent); border-radius: 3px; font: inherit; font-size: var(--type-fine); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tb-tip span { display: block; opacity: 0.74; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1476,3 +1392,68 @@ html[data-theme] {
   .tb-ico:active, .tb-ib:active, .tb-btn:active:not(:disabled) { transform: none; }
   .tb-tip { animation: none !important; }
 }
+
+/* ==========================================================
+ * 화면들이 함께 쓰는 부품 (v0.35.0)
+ * ========================================================== */
+
+/* 키보드로 온 자리 — 먹 테 하나. 따로 정해 둔 곳이 없으면 이것이다(브라우저의 주황 · 파랑 테를 쓰지 않는다) */
+:where(a, button, summary, select, input[type='checkbox'], input[type='radio'], [tabindex]):focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+
+/* 둘 중 하나 고르기(Segmented) — 가라앉은 바닥 위의 흰 칸. 글자 굵기를 바꾸지 않아 골라도 폭이 흔들리지 않는다 */
+.tb-seg { display: inline-flex; box-sizing: border-box; height: 26px; padding: 1px; border-radius: 5px; background: var(--seg-floor); }
+.tb-seg button { display: inline-flex; min-width: 24px; box-sizing: border-box; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; font-size: var(--type-note); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--fg-muted); transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease; }
+.tb-seg button:hover:not(:disabled) { color: var(--fg); }
+.tb-seg button[aria-checked='true'] { border-color: var(--rule-strong); background: var(--bg-elevated); color: var(--fg); }
+.tb-seg button:disabled { cursor: not-allowed; color: var(--fg-faint); }
+.tb-seg.is-wide { display: flex; width: 100%; height: 32px; }
+.tb-seg.is-wide button { flex: 1; }
+
+/* 단의 머리 줄 — 왼쪽은 이름, 오른쪽은 그 단을 바꾸는 것 */
+.tb-pane-h { display: flex; flex-shrink: 0; height: 38px; box-sizing: border-box; align-items: center; gap: 10px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--rule); background: var(--bg); font-size: var(--type-note); color: var(--fg-muted); }
+.tb-pane-h > b { overflow: hidden; font-size: var(--type-body); font-weight: 600; color: var(--fg); text-overflow: ellipsis; white-space: nowrap; }
+.tb-pane-h > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-select { height: 26px; box-sizing: border-box; padding: 0 6px; border: 1px solid var(--rule-input); border-radius: var(--radius-sharp); background: var(--bg-elevated); font-size: var(--type-note); color: var(--fg); transition: border-color var(--motion-tap) ease; }
+.tb-select:hover { border-color: var(--fg-muted); }
+.tb-select:disabled { border-color: var(--rule); background: transparent; color: var(--fg-muted); }
+
+/* 설정 서랍 — 상자를 겹치지 않고 선으로만 가른다 */
+.dr-sec { padding: 18px 0; border-top: 1px solid var(--rule); }
+.dr-sec:first-child { border-top: 0; }
+.dr-sec h3 { margin: 0 0 8px; font-size: var(--type-body); font-weight: 700; line-height: 18px; color: var(--fg); }
+
+/* 이메일의 입력항목 — 보낼 메일의 표와 같은 모양: 왼쪽에 칸 이름, 오른쪽에 값 */
+.em-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.em-form fieldset + fieldset { margin-top: 18px; }
+.em-form legend { margin-bottom: 8px; padding: 0; font-size: var(--type-body); font-weight: 700; color: var(--fg); }
+.em-row { display: grid; grid-template-columns: 118px minmax(0, 1fr); align-items: start; gap: 12px; }
+.em-row + .em-row { margin-top: 6px; }
+.em-name { display: flex; min-height: 32px; flex-direction: column; justify-content: center; font-size: var(--type-fine); line-height: 1.35; color: var(--fg-muted); }
+.em-name b { font-size: var(--type-note); font-weight: 500; color: var(--fg-soft); }
+.em-name i { margin-left: 2px; font-style: normal; color: var(--stamp-red); }
+
+/* 보낼 메일의 머리 — 받는 사람과 제목. 받는 쪽의 메일 화면과 같은 순서 */
+.em-head { display: grid; flex-shrink: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 8px 14px 10px; border-bottom: 1px solid var(--rule); background: var(--bg); font-size: var(--type-note); }
+.em-head > div { grid-column: 1 / -1; }
+.em-head > div, .em-head > label { display: flex; min-width: 0; min-height: 24px; align-items: center; gap: 10px; }
+.em-head span { width: 52px; flex-shrink: 0; color: var(--fg-muted); }
+.em-head p { overflow: hidden; margin: 0; color: var(--fg-soft); text-overflow: ellipsis; white-space: nowrap; }
+.em-head em { margin-left: 10px; font-style: normal; color: var(--fg-muted); }
+.em-head .ms-input { font-weight: 600; }
+.em-head .ms-today { align-self: stretch; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-seg button, .tb-select { transition: none; }
+}
+
+/* 작업일지의 줄 기호 단추 — 왼쪽의 기호는 편집기의 부호 칸에 걸리는 것과 같은 글자다. 커서가 있는 줄의 종류가 눌려 있다 */
+.wl-keys { display: flex; flex-shrink: 0; align-items: center; gap: 1px; }
+.wl-keys button { display: inline-flex; height: 26px; box-sizing: border-box; align-items: center; gap: 5px; padding: 0 8px 0 6px; border: 1px solid transparent; border-radius: var(--radius-sharp); background: transparent; font-size: var(--type-note); color: var(--fg-soft); transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease; }
+.wl-keys i { min-width: 12px; font-style: normal; text-align: center; color: var(--fg); }
+.wl-keys button:hover:not(:disabled) { background: var(--bg-sunken); color: var(--fg); }
+.wl-keys button[aria-pressed='true'] { border-color: var(--rule-strong); background: var(--bg-sunken); color: var(--fg); }
+.wl-keys button:disabled { opacity: 0.4; }
+
+/* 알림 — 창이나 설정 서랍이 떠 있는 동안에는 왼쪽 아래로 비켜선다(오른쪽 아래에는 창의 실행 단추가 있다) */
+/* 설정 서랍은 닫혀 있어도 문서에 남으므로 열린 것만 센다 */
+body:has([aria-modal='true']:not([data-closed])) [data-sonner-toaster][data-x-position='right'] { right: auto; left: 16px; }

@@ -1,17 +1,17 @@
 /** 설정(F1)의 홈 구역 — 달력 연결, 읽을 달력, 후보를 찾는 기간, 시작 화면 + 가이드 (설계 §6.6) */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Segmented } from '../../components/Segmented';
 import { loadStartMode, saveStartMode, type StartMode } from '../../hooks/useDocType';
 import { plannerApi } from '../api';
 import type { CalendarInfo, CalendarStatus, PlannerSettings } from '../types';
 import { NotionSettingsBox } from './NotionHelp';
 
-const BOX = 'mb-3 rounded-card border border-rule bg-bg p-3';
-const H3 = 'mb-2 text-xs font-semibold text-fg';
-const P = 'text-[11px] leading-relaxed text-fg-muted';
-const SMALL_BTN = 'rounded-sharp border border-rule px-2 py-1 text-[11px] text-fg-soft hover:bg-bg-sunken';
+const BOX = 'dr-sec';
+const P = 'text-note leading-relaxed text-fg-muted';
+const SMALL_BTN = 'rounded-sharp border border-rule px-2 py-1 text-note text-fg-soft hover:bg-bg-sunken';
 const LOOKBACK = [14, 30, 60, 90];
 
-export function HomeSettings({ mono, open }: { mono: boolean; open: boolean }) {
+export function HomeSettings({ open }: { open: boolean }) {
   const api = useMemo(plannerApi, []);
   const [status, setStatus] = useState<CalendarStatus | null>(null);
   const [calendars, setCalendars] = useState<CalendarInfo[] | null>(null);
@@ -63,13 +63,13 @@ export function HomeSettings({ mono, open }: { mono: boolean; open: boolean }) {
   return (
     <>
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ calendar' : 'Google 달력'}</h3>
+        <h3>Google 달력</h3>
         {!status ? (
           <p className={P}>확인 중…</p>
         ) : status.canRead ? (
           <p className={P}>
-            <b className="text-fg">연결됨</b> — 일정 읽기{status.canWrite ? ' · 쓰기(만들기·옮기기·지우기)' : ''}
-            {!status.canWrite && ' (쓰기 권한은 없어 홈에서 일정을 만들거나 옮길 수 없습니다)'}
+            <b className="text-fg">연결됨</b>{' '}
+            {status.canWrite ? '홈에서 일정을 보고, 만들고, 옮기고, 지울 수 있습니다.' : '일정을 볼 수 있습니다. 쓰기 권한이 없어 홈에서 만들거나 옮길 수는 없습니다.'}
           </p>
         ) : (
           <p className={P}>
@@ -91,18 +91,18 @@ export function HomeSettings({ mono, open }: { mono: boolean; open: boolean }) {
         )}
         {status?.canRead && (
           <div className="mt-2">
-            <p className={`${P} mb-1`}>읽을 달력{calendars ? '' : status.canList ? ' — 목록을 읽는 중' : ' — 달력 목록 권한이 없어 본인 달력만 읽습니다'}</p>
+            <p className={`${P} mb-1`}>읽을 달력{calendars ? '' : status.canList ? ' (목록을 읽는 중)' : ' (달력 목록 권한이 없어 본인 달력만 읽습니다)'}</p>
             {calendars?.map((c) => {
               const on = c.primary || (c.holiday ? (settings?.holidays ?? true) : (settings?.calendars ?? []).includes(idOf(c)));
               return (
-                <label key={c.id} className="flex items-center gap-2 py-0.5 text-[11.5px] text-fg-soft">
+                <label key={c.id} className="flex items-center gap-2 py-0.5 text-note text-fg-soft">
                   <input type="checkbox" checked={on} disabled={c.primary} onChange={(e) => toggleCalendar(c, e.target.checked)} style={{ accentColor: 'var(--fg)' }} />
                   {/* 남의 달력은 Google 달력에서 정해 둔 색을 함께 보인다 — 홈의 띠·미리보기에서 그 색으로 가른다 */}
                   {!c.primary && !c.holiday && !c.mine && c.color && <i className="hm-dot" style={{ background: c.color }} aria-hidden="true" />}
                   <span className="min-w-0 truncate">
                     {c.primary ? '내 달력' : c.summary}
-                    {c.holiday && ' · 공휴일'}
-                    {!c.primary && !c.holiday && !c.mine && ' · 2주 띠에만 옅게'}
+                    {c.holiday && ' (공휴일)'}
+                    {!c.primary && !c.holiday && !c.mine && <span className="text-fg-muted"> 띠에만 보입니다</span>}
                   </span>
                 </label>
               );
@@ -111,54 +111,36 @@ export function HomeSettings({ mono, open }: { mono: boolean; open: boolean }) {
         )}
       </section>
 
-      <NotionSettingsBox mono={mono} open={open} />
+      <NotionSettingsBox open={open} />
 
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ candidates' : '작업일지에서 후보 찾기'}</h3>
+        <h3>작업일지에서 후보 찾기</h3>
         <p className={`${P} mb-2`}>작업일지의 ‘회신 대기’·‘확인 필요’ 같은 상태로 끝난 사안을 후보로 보여 줍니다. 이 기간보다 오래된 것은 세지 않습니다.</p>
-        <div className="flex items-center gap-1" role="group" aria-label="후보를 찾는 기간">
-          {LOOKBACK.map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={settings?.lookbackDays === d}
-              onClick={() => void save({ lookbackDays: d })}
-              className={SMALL_BTN}
-              style={settings?.lookbackDays === d ? { background: 'var(--accent)', color: 'var(--bg)', borderColor: 'var(--accent)' } : undefined}
-            >
-              최근 {d}일
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="후보를 찾는 기간"
+          value={String(settings?.lookbackDays ?? '')}
+          onChange={(d) => void save({ lookbackDays: Number(d) })}
+          options={LOOKBACK.map((d) => ({ value: String(d), label: `${d}일` }))}
+        />
       </section>
 
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ start' : '시작 화면'}</h3>
-        <div className="flex items-center gap-1" role="group" aria-label="시작 화면">
-          {(
-            [
-              ['home', '홈'],
-              ['last', '마지막으로 보던 화면'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={start === mode}
-              onClick={() => {
-                saveStartMode(mode);
-                setStart(mode);
-              }}
-              className={SMALL_BTN}
-              style={start === mode ? { background: 'var(--accent)', color: 'var(--bg)', borderColor: 'var(--accent)' } : undefined}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <h3>시작 화면</h3>
+        <Segmented
+          label="시작 화면"
+          value={start}
+          onChange={(mode) => {
+            saveStartMode(mode);
+            setStart(mode);
+          }}
+          options={[
+            { value: 'home', label: '홈' },
+            { value: 'last', label: '마지막으로 보던 화면' },
+          ]}
+        />
         <p className={`${P} mt-2`}>할 일은 이 파일에 저장됩니다 — 작업일지·달력에는 단추를 누를 때만 씁니다.</p>
         <div className="mt-1 flex items-center gap-2">
-          <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-soft" title={path}>
+          <code className="min-w-0 flex-1 truncate font-mono text-note text-fg-soft" title={path}>
             {path || '…'}
           </code>
           <button type="button" className={SMALL_BTN} onClick={() => void api.plannerReveal()}>
@@ -170,29 +152,29 @@ export function HomeSettings({ mono, open }: { mono: boolean; open: boolean }) {
   );
 }
 
-export function HomeGuide({ mono }: { mono: boolean }) {
+export function HomeGuide() {
   return (
     <>
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ read' : '화면 읽는 법'}</h3>
-        <ul className="space-y-1 text-[11px] text-fg-soft">
+        <h3>화면 읽는 법</h3>
+        <ul className="space-y-1 text-note text-fg-soft">
           <li>
-            <b>맨 위 한 줄</b> — 오늘 날짜, 다음 일정, 기한 지남·오늘·이번 주 할 일 수. 숫자를 누르면 그 묶음으로 갑니다.
+            <b>맨 위 한 줄</b> — 왼쪽은 오늘 날짜와 다음 일정, 오른쪽은 할 일 묶음의 수입니다. 묶음 이름을 누르면 그 묶음으로 갑니다.
           </li>
           <li>
-            <b>2주 띠</b> — 이번 주와 다음 주. 날 칸을 누르면 화면 가운데에 그날의 미리보기가 열립니다 — 일정·다른 달력·할 일·Notion 작성. ‹ ›나 ← → 키, 그 주의 날 줄로 닫지 않고 옆 날로 넘어가고, Esc나 바깥을 눌러 닫습니다. 여러 건이 겹쳐 날 칸에서 잘린 것은 여기서 읽습니다.
+            <b>2주 띠</b> — 이번 주와 다음 주. 오늘은 칸 위의 굵은 줄과 붉은 점으로 표시합니다. 날 칸을 누르면 화면 가운데에 그날의 미리보기가 열립니다 — 일정·다른 달력·할 일·Notion 작성. ‹ ›나 ← → 키, 그 주의 날 줄로 닫지 않고 옆 날로 넘어가고, Esc나 바깥을 눌러 닫습니다. 여러 건이 겹쳐 날 칸에서 잘린 것은 여기서 읽습니다.
           </li>
           <li>
             <b>할 일</b> — 기한 지남 → 오늘 → 이번 주 → 다음 주 이후 → 기한 없음 → 기다리는 중 순서입니다.
           </li>
           <li>
-            <b>확정 일정</b> — Google 달력에서 읽은 회의·작업·휴가입니다. 달력에서 바뀌면 ‘바뀜’으로 알려 줍니다.
+            <b>확정 일정</b> — Google 달력에서 읽은 회의·작업·휴가입니다. 붉은 점이 찍힌 줄이 다음 일정이고, 달력에서 바뀌면 ‘바뀜’으로 알려 줍니다.
           </li>
         </ul>
       </section>
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ tasks' : '할 일 쓰기'}</h3>
-        <ul className="space-y-1 text-[11px] text-fg-soft">
+        <h3>할 일 쓰기</h3>
+        <ul className="space-y-1 text-note text-fg-soft">
           <li>
             위의 <b>할 일 추가</b>(Ctrl+N)를 누르면 제목·기한·고객사·요청자·메모를 넣는 창이 뜹니다. 빨리 적을 때는 입력칸에 적고 <b>Enter</b> — 끝에 <code className="font-mono">11/27</code>처럼 쓰면 기한이 됩니다. 입력칸에 적어 둔 글이 있으면 창이 그 글로 열립니다.
           </li>
@@ -206,8 +188,8 @@ export function HomeGuide({ mono }: { mono: boolean }) {
         </ul>
       </section>
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ tasklog' : '할 일 → 오늘 일지'}</h3>
-        <ul className="space-y-1 text-[11px] text-fg-soft">
+        <h3>할 일 → 오늘 일지</h3>
+        <ul className="space-y-1 text-note text-fg-soft">
           <li>
             끝낸 뒤의 <b>오늘 일지에 기록</b>이나 펼친 상자의 <b>일지에 기록</b>을 누르면 창이 열립니다. <b>메모</b>에 이번에 한 일을 짧게 적으면, 그 사안의 <b>이전 일지 기록</b>과 <b>주고받은 메일</b>에 대조해 ▶ · - 블록으로 만듭니다. 결과를 고친 뒤 오늘 일지 끝에 넣습니다.
           </li>
@@ -224,8 +206,8 @@ export function HomeGuide({ mono }: { mono: boolean }) {
         </ul>
       </section>
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ worklog' : '작업일지와 잇기'}</h3>
-        <ul className="space-y-1 text-[11px] text-fg-soft">
+        <h3>작업일지와 잇기</h3>
+        <ul className="space-y-1 text-note text-fg-soft">
           <li>
             <b>후보</b> — 작업일지 사안의 마지막 상태 줄이 직접 적어 둔 ‘회신 대기’·‘확인 필요’·‘~ 예정’으로 끝나면 올라옵니다. [할 일로] 올리거나 [무시]합니다. 일지 루틴과 [대화 → 블록]은 이런 말을 스스로 붙이지 않습니다 — 한 일과 그 결과만 적습니다.
           </li>
@@ -236,14 +218,14 @@ export function HomeGuide({ mono }: { mono: boolean }) {
             작업일지 화면에서 커서를 사안 안에 두고 툴바의 <b>일정·할 일 달기</b>(Ctrl+Shift+D). ■ 줄 끝에 표지가 붙고, 표지를 누르면 홈으로 옵니다.
           </li>
           <li>
-            <b>직접 더한 할 일</b>도 일지에 기록하면 그 블록과 이어집니다 — 할 일 줄의 ‘직접 입력’이 <b>일지 11/18 ↗</b>로 바뀌고, 일지의 그 ■ 줄에 표지가 붙습니다. 끝낸 할 일의 표지는 옅은 <b>끝낸 할 일 ↗</b>이고, 누르면 홈이 끝낸 일을 펴서 그 줄을 보입니다.
+            <b>직접 더한 할 일</b>도 일지에 기록하면 그 블록과 이어집니다 — 할 일 줄에 <b>일지 11/18 ↗</b>이 생기고, 일지의 그 ■ 줄에 표지가 붙습니다. 끝낸 할 일의 표지는 옅은 <b>끝낸 할 일 ↗</b>이고, 누르면 홈이 끝낸 일을 펴서 그 줄을 보입니다.
           </li>
           <li>같은 사안이 일지에서 ‘완료’로 닫히면 할 일 옆에 [끝냄으로]가 나옵니다.</li>
         </ul>
       </section>
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ notion' : 'Notion과 잇기'}</h3>
-        <ul className="space-y-1 text-[11px] text-fg-soft">
+        <h3>Notion과 잇기</h3>
+        <ul className="space-y-1 text-note text-fg-soft">
           <li>
             <b>날짜별 Notion 작성</b> — 연결하면 2주 띠 위에 지난 주 줄이 붙고, 날 칸마다 그날 만들거나 고친 페이지가 표지와 함께 나옵니다. 날을 누르면 화면 가운데에 그날의 미리보기가 열리고, 줄을 누르면 그 페이지가 Notion에서 열립니다.
           </li>
@@ -254,8 +236,8 @@ export function HomeGuide({ mono }: { mono: boolean }) {
         </ul>
       </section>
       <section className={BOX}>
-        <h3 className={H3}>{mono ? '$ claude' : 'Claude에게 시키기 (플래너 MCP)'}</h3>
-        <ul className="space-y-1 text-[11px] text-fg-soft">
+        <h3>Claude에게 시키기 (플래너 MCP)</h3>
+        <ul className="space-y-1 text-note text-fg-soft">
           <li>
             저장소의 <code className="font-mono">scripts/planner-tool.mjs</code>를 Claude Code에 등록하면, 말로 할 일을 더하고 기한을 옮기고 작업일지의 사안에 할 일을 달 수 있습니다.
           </li>

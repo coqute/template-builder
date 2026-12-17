@@ -10,6 +10,7 @@ import {
   setLineMarker,
   setPins,
   worklogCompletions,
+  worklogGutter,
   worklogHighlight,
   worklogKeymap,
   worklogLinter,
@@ -153,6 +154,7 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
         // 끝 줄도 맨 위까지 올라올 수 있게 아래에 여백을 둔다 — 그날의 마지막 사안도 맨 위에 놓을 수 있어야 한다
         scrollPastEnd(),
         worklogHighlight,
+        worklogGutter,
         lintGutter(),
         worklogLinter(
           () => fileRef.current,
@@ -178,14 +180,15 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
         }),
         EditorView.theme({
           '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--fg)' },
-          '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.7' },
-          '.cm-content': { padding: '12px 0', caretColor: 'var(--accent)' },
+          // 글꼴 · 줄 간격 · 부호 칸의 모양은 tokens.css의 .wl-paper에 있다
+          '.cm-scroller': { fontFamily: 'inherit' },
+          '.cm-content': { caretColor: 'var(--accent)' },
           '.cm-cursor, .cm-cursor-primary, .cm-dropCursor': { borderLeft: '2px solid var(--accent)' },
           '.cm-selectionBackground, ::selection': { backgroundColor: 'var(--selection)' },
           '&.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--selection)' },
-          '.cm-activeLine': { backgroundColor: 'var(--bg-sunken)' },
-          '.cm-activeLineGutter': { backgroundColor: 'var(--bg-sunken)', color: 'var(--fg-soft)' },
-          '.cm-gutters': { backgroundColor: 'var(--bg-deep)', color: 'var(--fg-muted)', borderRight: '1px solid var(--rule)' },
+          '.cm-activeLine': { backgroundColor: 'var(--accent-glow)' },
+          '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--fg)' },
+          '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--fg-muted)', border: '0' },
           '.cm-lintRange-info': { backgroundImage: 'none', borderBottom: '1px dotted var(--fg-faint)' },
           '.cm-lintRange-warning': { backgroundImage: 'none', borderBottom: '1px dashed var(--stamp-amber)' },
         }),
@@ -226,7 +229,7 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
 
   return (
     <div className="relative h-full overflow-hidden bg-bg-elevated">
-      <div ref={hostRef} className="scrollbar-thin h-full" data-testid="worklog-editor" />
+      <div ref={hostRef} className="wl-paper h-full" data-testid="worklog-editor" />
     </div>
   );
 });

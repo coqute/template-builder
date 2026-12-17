@@ -2,6 +2,7 @@
  * 홈의 할 일 목록 — 기한 지남 → 오늘 → 이번 주 → 다음 주 이후 → 기한 없음 → 기다리는 중 → 일지에서 찾은 후보 (설계 §4.4·§6.4).
  * 줄을 누르면 그 줄 아래로 상자가 펼쳐져 칸을 고친다. 입력칸은 모두 테두리 있는 상자다.
  */
+import { Segmented } from '../../components/Segmented';
 import { useEffect, useRef, useState } from 'react';
 import { StickyNote } from 'lucide-react';
 import { canAnimate, foldAway } from '../../lib/motion';
@@ -61,11 +62,12 @@ function originLabel(origin: TaskOrigin): string {
     const [, m, d] = origin.anchor.date.split('-').map(Number);
     return `일지 ${m}/${d}`;
   }
-  return origin.kind === 'weekly' ? '주간보고' : '직접 입력';
+  return '주간보고';
 }
 
 function OriginTag({ origin, onOpen }: { origin: TaskOrigin; onOpen(o: TaskOrigin): void }) {
-  if (origin.kind === 'manual') return <span className="hm-org is-self">직접 입력</span>;
+  // 직접 더한 할 일에는 갈 곳이 없다 — 줄마다 '직접 입력'이라고 적던 것을 뺐다(v0.35.0). 일지나 보고와 이어진 줄만 그 이름을 단다
+  if (origin.kind === 'manual') return null;
   const title = origin.kind === 'worklog' ? `작업일지 화면에서 ${origin.anchor.name}의 그 사안을 엽니다` : '주간보고 화면으로 갑니다';
   return (
     <button type="button" className="hm-org" title={title} onClick={() => onOpen(origin)}>
@@ -124,14 +126,16 @@ function TaskEditor({ task, actions, onClose }: { task: Task; actions: TaskActio
       {/* 단추 묶음은 label로 감싸지 않는다 — label은 첫 단추의 이름이 되고, 글자를 눌러도 그 단추가 눌린다 */}
       <div className="hm-field">
         상태
-        <span className="hm-seg" role="group" aria-label="상태">
-          <button type="button" aria-pressed={task.state === 'todo'} onClick={() => task.state !== 'todo' && save({ state: 'todo' })}>
-            내 차례
-          </button>
-          <button type="button" data-testid="task-edit-waiting" aria-pressed={task.state === 'waiting'} onClick={() => task.state !== 'waiting' && save({ state: 'waiting' })}>
-            기다리는 중
-          </button>
-        </span>
+        <Segmented
+          label="상태"
+          wide
+          value={task.state === 'waiting' ? 'waiting' : 'todo'}
+          onChange={(state) => state !== task.state && save({ state })}
+          options={[
+            { value: 'todo', label: '내 차례' },
+            { value: 'waiting', label: '기다리는 중', testId: 'task-edit-waiting' },
+          ]}
+        />
       </div>
       <label className="is-half">
         기다리는 대상
@@ -249,18 +253,17 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
           <OriginTag origin={t.origin} onOpen={actions.openOrigin} />
           {bucket === 'waiting' ? (
             <div className={cx('hm-when is-wait', days > WAIT_NUDGE_DAYS && 'is-nudge')}>
-              {t.waitingOn ? `${t.waitingOn} 회신` : '회신 대기'}
               <small className="hm-num">{days}일째</small>
+              {t.waitingOn ? `${t.waitingOn} 회신` : '회신 대기'}
             </div>
           ) : t.due ? (
             <div className={cx('hm-when hm-num', bucket === 'late' && 'is-late')}>
+              {/* '오늘' 묶음에서는 묶음 이름이 이미 말한다 */}
+              {bucket !== 'today' && <small>{relDay(today, t.due)}</small>}
               {mdw(t.due)}
-              <small>{relDay(today, t.due)}</small>
             </div>
           ) : (
-            <div className="hm-when">
-              <small>—</small>
-            </div>
+            <div className="hm-when" />
           )}
         </div>
         {open === t.id && <TaskEditor task={t} actions={actions} onClose={() => setOpen(null)} />}
@@ -293,7 +296,7 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
           <div className="hm-cap">
             작업일지에서 찾은 후보{' '}
             <i className="hm-num">
-              {candidates.length} · 최근 {lookbackDays}일
+              {candidates.length} (최근 {lookbackDays}일)
             </i>
           </div>
           {candidates.map((c) => (
@@ -305,7 +308,7 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
                 {c.title}
               </span>
               <span className="hm-sub" title={c.phrase}>
-                — {c.phrase}
+                {c.phrase}
               </span>
               <OriginTag
                 origin={c.anchor ? { kind: 'worklog', anchor: c.anchor } : { kind: 'manual' }}

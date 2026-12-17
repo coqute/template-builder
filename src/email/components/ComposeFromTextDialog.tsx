@@ -127,7 +127,7 @@ export function ComposeFromTextDialog({ template, doc, myName, company, initialT
             <button type="button" className={BTN_GHOST} onClick={() => setResult(null)}>
               서술 고치기
             </button>
-            <span className="min-w-0 flex-1 text-right text-[11px]" style={{ color: 'var(--stamp-red)' }}>
+            <span className="min-w-0 flex-1 text-right text-note" style={{ color: 'var(--stamp-red)' }}>
               {stuck ? '되살리지 못한 자리표시(⟦…⟧)가 남아 있습니다 — 지우거나 고쳐야 넣을 수 있습니다.' : ''}
             </span>
             {overBody ? (
@@ -160,9 +160,9 @@ export function ComposeFromTextDialog({ template, doc, myName, company, initialT
     >
       <AiError error={error} />
       {result ? (
-        <div className="space-y-3 text-[12.5px]">
+        <div className="space-y-3 text-body">
           <AiNotes warnings={result.warnings} notes={[...result.gaps, ...result.questions]} />
-          <h3 className="text-xs font-semibold text-fg">넣을 내용 — 여기서 고친 뒤 넣으세요</h3>
+          <h3 className="text-note leading-4 font-semibold text-fg">넣을 내용 — 여기서 고친 뒤 넣으세요</h3>
           {result.fields.map((f) => {
             const d = draft.fields[f.key];
             const inSubject = doc.subject !== undefined && template.subjectPattern.includes(`{${f.key}}`);
@@ -176,8 +176,8 @@ export function ComposeFromTextDialog({ template, doc, myName, company, initialT
                   ) : (
                     <input value={d.value} onChange={(e) => setField(f.key, { value: e.target.value })} className={INPUT} disabled={!d.on} />
                   )}
-                  {f.before && <span className="mt-0.5 block text-[11px] text-fg-muted">지금 값: {f.before}</span>}
-                  {inSubject && d.on && <span className="mt-0.5 block text-[11px] text-fg-muted">직접 고쳐 둔 메일 제목 대신 이 값이 제목에 쓰입니다.</span>}
+                  {f.before && <span className="mt-0.5 block text-note text-fg-muted">지금 값: {f.before}</span>}
+                  {inSubject && d.on && <span className="mt-0.5 block text-note text-fg-muted">직접 고쳐 둔 메일 제목 대신 이 값이 제목에 쓰입니다.</span>}
                 </label>
               </div>
             );
@@ -195,7 +195,7 @@ export function ComposeFromTextDialog({ template, doc, myName, company, initialT
                   disabled={!draft.bodyOn}
                   spellCheck={false}
                 />
-                <span className="mt-0.5 block text-[11px] text-fg-muted">
+                <span className="mt-0.5 block text-note text-fg-muted">
                   빈 줄이 문단을 나눕니다. [이름]과 ■로 시작하는 줄은 굵게 들어갑니다.
                   {hasBodyContent(doc.bodyHtml) ? ' 본문에 이미 내용이 있습니다 — 그 위에 넣거나 바꿀 수 있습니다.' : ''}
                 </span>
@@ -221,9 +221,9 @@ export function ComposeFromTextDialog({ template, doc, myName, company, initialT
           )}
         </div>
       ) : (
-        <div className="space-y-2 text-[12.5px]">
+        <div className="space-y-2 text-body">
           {names.asks.length > 0 && (
-            <p className="text-[11.5px] leading-relaxed text-fg-muted">
+            <p className="text-note leading-relaxed text-fg-muted">
               <span className="font-semibold text-fg-soft">적으면 좋은 것</span> — {names.asks.join(' · ')}. 순서나 문장은 신경 쓰지 않아도 됩니다.
             </p>
           )}
@@ -239,9 +239,9 @@ export function ComposeFromTextDialog({ template, doc, myName, company, initialT
               spellCheck={false}
               onKeyDown={ctrlEnter(!!text.trim() && !busy, () => void run())}
             />
-            <span className="mt-1 block text-[11px] text-fg-muted">Ctrl+Enter로 실행 · {text.length.toLocaleString()}자 · 표에 이미 채워 둔 칸은 그대로 둡니다.</span>
-            {lockedLabels.length > 0 && <span className="mt-0.5 block text-[11px] text-fg-muted">읽지도 보내지도 않는 칸: {lockedLabels.join(' · ')} — 직접 넣으세요.</span>}
-            <span className="mt-0.5 block text-[11px] text-fg-muted">
+            <span className="mt-1 block text-note text-fg-muted">Ctrl+Enter로 실행 · {text.length.toLocaleString()}자 · 표에 이미 채워 둔 칸은 그대로 둡니다.</span>
+            {lockedLabels.length > 0 && <span className="mt-0.5 block text-note text-fg-muted">읽지도 보내지도 않는 칸: {lockedLabels.join(' · ')} — 직접 넣으세요.</span>}
+            <span className="mt-0.5 block text-note text-fg-muted">
               가리는 이름: 대화 참여자(이름 + 시각으로 시작하는 줄), 직함·님이 붙은 이름, 내 이름. 호칭 없이 본문에만 나오는 처음 보는 이름은 가려지지 않습니다.
             </span>
           </label>

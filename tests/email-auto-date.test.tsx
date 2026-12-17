@@ -320,7 +320,7 @@ describe('입력항목의 날짜 칸 — 따라가는지 보이고, 고른 날�
     expect(document.activeElement).toBe(input);
     expect(screen.getByTestId('date-fixed-requestDate')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('요청일자', { exact: false, selector: 'label' }));
+    fireEvent.click(screen.getByText('요청일자', { exact: false, selector: 'label b' }));
     expect(follow).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '오늘로' }));

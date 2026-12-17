@@ -113,20 +113,20 @@ export function BlockFromChatDialog({ date, folder, myName, vocab, initialChat, 
       <AiError error={error} />
       {result && draft.trim() ? (
         <div className="space-y-3">
-          <AiNotes warnings={result.warnings} notes={result.questions} className="text-[12.5px]" />
+          <AiNotes warnings={result.warnings} notes={result.questions} className="text-body" />
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-fg">넣을 블록 — 여기서 고친 뒤 넣으세요</span>
+            <span className="mb-1 block text-note leading-4 font-semibold text-fg">넣을 블록 — 여기서 고친 뒤 넣으세요</span>
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               rows={Math.min(24, Math.max(8, draft.split('\n').length + 1))}
-              className={`${INPUT} font-mono text-[12.5px] leading-relaxed`}
+              className={`${INPUT} font-mono text-body leading-relaxed`}
               spellCheck={false}
             />
           </label>
         </div>
       ) : (
-        <div className="space-y-3 text-[12.5px]">
+        <div className="space-y-3 text-body">
           <div className={`grid gap-2 ${pickCustomer ? 'grid-cols-4' : 'grid-cols-3'}`}>
             {pickCustomer && (
               <label className="block">
@@ -167,13 +167,13 @@ export function BlockFromChatDialog({ date, folder, myName, vocab, initialChat, 
               value={chat}
               onChange={(e) => setChat(e.target.value)}
               rows={16}
-              className={`${INPUT} font-mono text-[12.5px] leading-relaxed`}
+              className={`${INPUT} font-mono text-body leading-relaxed`}
               placeholder={'[홍길동] [오후 2:31] 프로세스 감시 이벤트가 메일로 안 와요\n[나] [오후 2:40] 이벤트 설정 > 수신 대상에 메일 그룹 추가하시면 됩니다\n…'}
               spellCheck={false}
               onKeyDown={ctrlEnter(!!chat.trim() && !busy, () => void run())}
             />
-            <span className="mt-1 block text-[11px] text-fg-muted">Ctrl+Enter로 실행 · {chat.length.toLocaleString()}자</span>
-            <span className="mt-0.5 block text-[11px] text-fg-muted">
+            <span className="mt-1 block text-note text-fg-muted">Ctrl+Enter로 실행 · {chat.length.toLocaleString()}자</span>
+            <span className="mt-0.5 block text-note text-fg-muted">
               가리는 이름: 대화 참여자(이름 + 시각으로 시작하는 줄), 직함·님이 붙은 이름, 일지의 요청자, 위에 적은 이름. 호칭 없이 본문에만 나오는 처음 보는 이름은 가려지지 않습니다.
             </span>
           </label>

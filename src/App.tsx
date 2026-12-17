@@ -164,19 +164,16 @@ export function App() {
         collapsed={sidebar.collapsed}
         onToggle={toggleSidebar}
         onToggleHelp={() => setHelpOpen((v) => !v)}
-        theme={theme}
         activeLog={active.id === LOG_SCREEN ? activeLog : null}
         onOpenLog={openLog}
       />
 
       <div ref={mainRef} className="flex min-w-0 flex-1 flex-col" data-narrow={narrow ? '' : undefined}>
-        <div className="reveal reveal-1">
-          <Toolbar
-            title={active.label}
-            group={NAV_WRITE.some((m) => m.id === active.id) ? WRITE_GROUP : undefined}
-            onToolbarSlot={setToolbarSlot}
-          />
-        </div>
+        <Toolbar
+          title={active.label}
+          group={NAV_WRITE.some((m) => m.id === active.id) ? WRITE_GROUP : undefined}
+          onToolbarSlot={setToolbarSlot}
+        />
 
         {/* 활성 문서 타입 워크스페이스 — 모듈이 본문+상태바를 소유 */}
         <div className="min-h-0 flex-1">
@@ -208,16 +205,15 @@ export function App() {
       <Toaster
         theme={theme === 'mono' ? 'dark' : 'light'}
         position="bottom-right"
+        // 상태 줄(32px) 위에 뜬다 — 전에는 상태 줄 오른쪽의 제목·파일 이름을 가렸다
+        offset={{ bottom: 44, right: 16 }}
         toastOptions={{
           style: {
             background: 'var(--bg-elevated)',
-            border: `${theme === 'mono' ? '1.5px' : '1px'} solid var(--rule)`,
+            border: '1px solid var(--rule-strong)',
             color: 'var(--fg)',
-            borderRadius: theme === 'mono' ? '0px' : '6px',
-            fontFamily:
-              theme === 'mono'
-                ? "'JetBrains Mono', 'D2Coding', Consolas, monospace"
-                : "'Pretendard Variable', Pretendard, system-ui, sans-serif",
+            borderRadius: 'var(--radius-card)',
+            fontFamily: 'var(--font-text)',
           },
         }}
       />

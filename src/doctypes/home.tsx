@@ -375,7 +375,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const openTasks = p.groups.buckets.late.length + p.groups.buckets.today.length + p.groups.buckets.week.length + p.groups.buckets.later.length + p.groups.buckets.none.length;
   const nothing = !!state && openTasks === 0 && p.groups.waiting.length === 0 && p.candidates.length === 0 && !showDone;
   const hiddenCount = (state?.hiddenCandidates.length ?? 0) + (state?.hiddenEvents.length ?? 0) + (state?.hiddenTitles.length ?? 0);
-  const agendaCount = p.agenda.reduce((n, d) => n + d.events.filter((e) => e.kind === 'meeting' || e.kind === 'work').length, 0);
 
   return (
     <>
@@ -467,7 +466,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
             </>
           }
         >
-          <p className="text-[12.5px] leading-relaxed text-fg-soft">
+          <p className="text-body leading-relaxed text-fg-soft">
             {removing.recurring ? '반복 일정의 이번 회차만 Google 달력에서 없어집니다. ' : 'Google 달력에서 이 일정이 없어집니다. '}
             홈에서만 가리려면 [이 일정 숨기기]를 쓰세요.
           </p>
@@ -475,7 +474,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       )}
       {log && (
         <Modal title="바뀐 기록" testId="planner-log" subtitle="앱·명령줄·Claude가 할 일 저장소를 고친 것 — 최근 것부터. 할 일마다 가장 최근 기록을 되돌릴 수 있습니다." width={620} onClose={() => setLog(null)}>
-          {log.length === 0 && <p className="text-[12.5px] text-fg-muted">아직 기록이 없습니다.</p>}
+          {log.length === 0 && <p className="text-body text-fg-muted">아직 기록이 없습니다.</p>}
           {log.map((e, i) => {
             const line = logLine(e);
             // 할 일 기록은 그 할 일의 가장 최근 것만 되돌린다 — 옛 기록을 되돌리면 그 뒤에 고친 것까지 함께 돌아간다
@@ -503,7 +502,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       )}
       {hiddenOpen && state && (
         <Modal title="무시한 후보 · 숨긴 일정" subtitle="되살리면 다시 홈에 나옵니다. 달력과 작업일지는 바뀌지 않습니다." width={520} onClose={() => setHiddenOpen(false)}>
-          {hiddenCount === 0 && <p className="text-[12.5px] text-fg-muted">숨긴 것이 없습니다.</p>}
+          {hiddenCount === 0 && <p className="text-body text-fg-muted">숨긴 것이 없습니다.</p>}
           {state.hiddenTitles.map((title) => (
             <div className="hm-row" key={`t:${title}`}>
               <span className="hm-chip">제목</span>
@@ -559,7 +558,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                   : `Notion에서 읽지 못한 DB ${p.notion.failed.length}개 — 그 DB에 이 연결을 더했는지 확인하세요.`}{' '}
               {notionSettings.sources.length === 0 ? (
                 <button type="button" className="hm-mini" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1' }))}>
-                  DB 고르기 — 설정(F1)
+                  설정에서 DB 고르기
                 </button>
               ) : (
                 <button type="button" className="hm-mini" onClick={() => void p.reloadNotion()}>
@@ -572,19 +571,17 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
             <section aria-label="할 일" data-testid="home-task-section" ref={listRef}>
               <div className="hm-h">
                 <h2>할 일</h2>
-                <small>남은 작업과 앞으로 할 작업</small>
                 <button type="button" className="hm-tgl hm-r" aria-label="끝낸 일 보기" aria-pressed={showDone} title="끝낸 일 보기 — 끝낸 할 일과 그 메모를 목록 아래에 펼칩니다" onClick={flipDone}>
                   <ListChecks size={13} aria-hidden="true" />
                   끝낸 일 <i className="hm-num">{p.groups.done.length}</i>
                 </button>
-                
               </div>
               <input
                 className="hm-in"
                 value={draft}
                 aria-label="할 일 추가"
                 data-testid="task-quick-add"
-                placeholder="할 일을 적고 Enter — 끝에 11/27 처럼 쓰면 기한이 됩니다"
+                placeholder="할 일을 적고 Enter. 끝에 12/27을 붙이면 기한이 됩니다"
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) void addTask();
@@ -636,7 +633,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
               <div className="hm-h">
                 <h2>확정 일정</h2>
                 <small>앞으로 2주</small>
-                {p.cal.readAt && <span className="hm-r hm-num">Google 달력 · {clock(p.cal.readAt)} 확인</span>}
               </div>
               <ChangeBanner changes={p.changes} onAck={() => void p.ackChanges()} />
               <Agenda
@@ -650,6 +646,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                 focus={focus}
                 flash={flash}
                 canLog={p.wl.ready}
+                nextKey={p.summary.next?.key}
                 actions={eventActions}
                 onRetry={() => void p.reloadCalendar()}
                 onHelp={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1' }))}
@@ -658,10 +655,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
           </div>
         </main>
         <footer className="hm-sb" data-testid="home-status">
-          <span>
-            <b>할 일 {openTasks}</b> · 기다림 {p.groups.waiting.length} · 후보 {p.candidates.length}
-          </span>
-          <span>일정 {agendaCount}건 (2주)</span>
           <span data-testid="home-calendar-status" data-read-at={p.cal.readAt ?? undefined}>
             <i className={p.cal.status?.canRead && !p.cal.error ? 'is-on' : undefined} />
             {!p.cal.status
@@ -670,12 +663,12 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                 ? 'Google 달력 미연결'
                 : p.cal.error
                   ? '달력을 읽지 못함'
-                  : `Google 달력 연결됨${canWrite ? ' (쓰기 가능)' : ''}${p.cal.readAt ? ` · ${clock(p.cal.readAt)} 확인` : ''}`}
+                  : `Google 달력 연결됨${canWrite ? '' : ' (읽기만)'}${p.cal.readAt ? `, ${clock(p.cal.readAt)}에 읽음` : ''}`}
           </span>
           {p.notion.status?.connected && (
             <span data-testid="home-notion-status" data-read-at={p.notion.readAt ?? undefined}>
               <i className={!p.notion.error && p.notion.readAt ? 'is-on' : undefined} />
-              {p.notion.error ? 'Notion을 읽지 못함' : p.notion.readAt ? `Notion 연결됨 · ${clock(p.notion.readAt)} 확인` : notionSettings.sources.length ? 'Notion 확인 중' : 'Notion — 볼 DB를 고르지 않음'}
+              {p.notion.error ? 'Notion을 읽지 못함' : p.notion.readAt ? `Notion 연결됨, ${clock(p.notion.readAt)}에 읽음` : notionSettings.sources.length ? 'Notion 확인 중' : 'Notion에서 볼 DB를 고르지 않음'}
             </span>
           )}
           <span className="hm-r">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CANVAS_WIDTH } from '@core/index';
+import { Segmented } from './Segmented';
 
 /** Fit(화면 맞춤) / 100%(실제 크기) — 50%·75%는 쓰임이 없어 정리 */
 export type ZoomMode = 'fit' | '100';
@@ -10,6 +11,8 @@ interface Props {
   zoom: ZoomMode;
   /** 미리보기 캔버스 폭(px). 주간보고서 960(기본), 이메일 680 등 */
   canvasWidth?: number;
+  /** 지금 배율(%)이 바뀔 때 — 배율은 머리 줄의 [맞춤 64%]에 적힌다(미리보기 위에 겹쳐 띄우지 않는다) */
+  onScale?: (percent: number) => void;
 }
 
 const CANVAS_PADDING_X = 28;
@@ -87,7 +90,7 @@ const shown = new WeakMap<Element, string>();
 const emptyBody = (hint?: string) =>
   `<div style="color:#94a3b8;text-align:center;padding:48px 12px;font-size:13px;">${hint ?? '입력을 시작하면 이곳에 표가 나타납니다.'}</div>`;
 
-export function HtmlPreview({ html, emptyHint, zoom, canvasWidth = CANVAS_WIDTH }: Props) {
+export function HtmlPreview({ html, emptyHint, zoom, canvasWidth = CANVAS_WIDTH, onScale }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const ref = useRef<HTMLIFrameElement | null>(null);
   const [containerWidth, setContainerWidth] = useState<number>(canvasWidth);
@@ -118,6 +121,10 @@ export function HtmlPreview({ html, emptyHint, zoom, canvasWidth = CANVAS_WIDTH 
         return 1;
     }
   }, [zoom, fitScale]);
+
+  useEffect(() => {
+    onScale?.(Math.round(scale * 100));
+  }, [scale, onScale]);
 
   /** 지금 보여야 할 것 — 문서가 실린 직후(load)에도 이것으로 맞춘다 */
   const want = useRef({ inner: '', scale: 1, width: canvasWidth });
@@ -168,7 +175,7 @@ export function HtmlPreview({ html, emptyHint, zoom, canvasWidth = CANVAS_WIDTH 
 
   return (
     <div ref={wrapRef} className="relative h-full bg-bg-deep p-3">
-      <div className="scrollbar-thin h-full overflow-auto rounded-card border border-rule bg-white shadow-themed">
+      <div className="scrollbar-thin h-full overflow-auto rounded border border-rule bg-white">
         <iframe
           ref={ref}
           title="HTML 미리보기"
@@ -176,12 +183,6 @@ export function HtmlPreview({ html, emptyHint, zoom, canvasWidth = CANVAS_WIDTH 
           className="preview-frame h-full w-full border-0"
         />
       </div>
-      <span
-        className="pointer-events-none absolute right-5 top-5 rounded-sharp px-2 py-0.5 text-[10px] font-medium tabular-nums"
-        style={{ background: 'var(--accent)', color: 'var(--bg)' }}
-      >
-        {Math.round(scale * 100)}%
-      </span>
     </div>
   );
 }
@@ -189,41 +190,20 @@ export function HtmlPreview({ html, emptyHint, zoom, canvasWidth = CANVAS_WIDTH 
 interface ZoomToggleProps {
   zoom: ZoomMode;
   onZoomChange: (mode: ZoomMode) => void;
+  /** 맞춤일 때의 배율(%) — 이름 옆에 적는다 */
+  percent?: number;
 }
 
-const ZOOM_OPTIONS: Array<{ value: ZoomMode; label: string }> = [
-  { value: 'fit', label: 'Fit' },
-  { value: '100', label: '100%' },
-];
-
-export function ZoomToggle({ zoom, onZoomChange }: ZoomToggleProps) {
+export function ZoomToggle({ zoom, onZoomChange, percent }: ZoomToggleProps) {
   return (
-    <div
-      role="radiogroup"
-      aria-label="미리보기 줌"
-      className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-sharp border border-rule p-0.5"
-      style={{ background: 'var(--bg-elevated)' }}
-    >
-      {ZOOM_OPTIONS.map((opt) => {
-        const active = zoom === opt.value;
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => onZoomChange(opt.value)}
-            className={[
-              'shrink-0 whitespace-nowrap rounded-sharp px-1.5 py-0.5 text-[10px] leading-none transition',
-              active ? 'font-semibold' : 'text-fg-soft hover:text-fg',
-            ].join(' ')}
-            style={active ? { background: 'var(--accent)', color: 'var(--bg)' } : undefined}
-            title={opt.value === 'fit' ? '컨테이너에 자동 맞춤' : `고정 ${opt.label} 줌`}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
-    </div>
+    <Segmented
+      label="미리보기 크기"
+      value={zoom}
+      onChange={onZoomChange}
+      options={[
+        { value: 'fit', label: zoom === 'fit' && percent ? `맞춤 ${percent}%` : '맞춤', hint: '폭에 맞춰 전체를 봅니다' },
+        { value: '100', label: '실제 크기', hint: '보내는 크기 그대로 봅니다' },
+      ]}
+    />
   );
 }

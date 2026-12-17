@@ -3,6 +3,7 @@
  * 전에는 그 단추가 아래 입력칸으로 커서만 옮겨, 눌러도 화면에 아무것도 나오지 않았다(v0.29.1, 사용자 지적).
  * 칸은 할 일을 눌러 펼친 상자와 같다. 플래너 저장소에만 쓴다 — 달력·작업일지는 건드리지 않는다.
  */
+import { Segmented } from '../../components/Segmented';
 import { useState } from 'react';
 import { BTN_GHOST, BTN_SOLID, Modal, SOLID_STYLE } from '../../components/Modal';
 import { isoOf, toDate } from '../dates';
@@ -73,7 +74,7 @@ export function TaskDialog({ initial, busy, onSubmit, onClose }: Props) {
       footer={
         <>
           {error && (
-            <span className="text-[12px]" style={{ color: 'var(--stamp-red)' }} role="alert">
+            <span className="text-note" style={{ color: 'var(--stamp-red)' }} role="alert">
               {error}
             </span>
           )}
@@ -110,14 +111,16 @@ export function TaskDialog({ initial, busy, onSubmit, onClose }: Props) {
         {/* 단추 묶음은 label로 감싸지 않는다 — label은 첫 단추의 이름이 되고, 글자를 눌러도 그 단추가 눌린다 */}
         <div className="hm-field">
           상태
-          <span className="hm-seg" role="group" aria-label="상태">
-            <button type="button" aria-pressed={!waiting} onClick={() => setWaiting(false)}>
-              내 차례
-            </button>
-            <button type="button" data-testid="task-waiting" aria-pressed={waiting} onClick={() => setWaiting(true)}>
-              기다리는 중
-            </button>
-          </span>
+          <Segmented
+            label="상태"
+            wide
+            value={waiting ? 'waiting' : 'todo'}
+            onChange={(v) => setWaiting(v === 'waiting')}
+            options={[
+              { value: 'todo', label: '내 차례' },
+              { value: 'waiting', label: '기다리는 중', testId: 'task-waiting' },
+            ]}
+          />
         </div>
         <label>
           고객사·구분

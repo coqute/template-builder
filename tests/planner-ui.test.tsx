@@ -158,8 +158,10 @@ describe('홈 화면', () => {
     expect(within(box).getByText('고객 회신')).toBeTruthy();
     await waitFor(() => expect(screen.getByTestId('home-next').textContent).toContain('MX 주간 미팅'));
     expect(screen.getByTestId('home-next').textContent).toContain('14:00');
-    expect(screen.getByTestId('home-tiles').textContent).toBe('1기한 지남1오늘 할 일0이번 주 할 일' + (tomorrow <= addDays(mondayOf(TODAY), 6) ? '1' : '0') + '이번 주 일정1기다리는 중');
-    expect(screen.getByTestId('home-status').textContent).toContain('할 일 3 · 기다림 1');
+    const weekEvents = tomorrow <= addDays(mondayOf(TODAY), 6) ? 1 : 0;
+    expect([...screen.getByTestId('home-tiles').querySelectorAll('b')].map((b) => b.textContent)).toEqual(['1', '1', '0', '1', String(weekEvents)]);
+    // 같은 수를 상태 줄에서 되풀이하지 않는다 — 상태 줄은 무엇을 언제 읽었는지만 말한다(v0.35.0)
+    expect(screen.getByTestId('home-status').textContent).not.toContain('할 일');
   });
 
   it('입력칸에 적고 Enter — 끝의 M/D는 기한이 되고, 체크하면 끝남·되돌리기', async () => {
@@ -1024,7 +1026,7 @@ describe('홈 화면 — 날을 고르면 그날의 미리보기가 가운데에
     expect(within(todo).getByText('정기점검 체크리스트 갱신')).toBeTruthy();
     expect(todo.textContent).toContain('3일 지남');
     expect(within(todo).queryByText('다음 주 할 일')).toBeNull();
-    expect(box.textContent).toContain('일정 2 · 다른 달력 1 · 할 일 2');
+    expect([...box.querySelectorAll('.hm-pk-sum span')].map((s) => s.textContent)).toEqual(expect.arrayContaining(['일정 2', '다른 달력 1', '할 일 2']));
 
     // 달력으로, 할 일 줄로
     fireEvent.click(within(mine).getByRole('button', { name: '달력에서 열기 — AB Z+ 수집 서버 패치 사전 점검과 작업 순서 협의' }));
@@ -1353,7 +1355,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
   const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
   const rowOf = (id: string) => tasksBox().querySelector(`[data-task="${id}"]`) as HTMLElement;
 
-  it('끝낸 뒤 [오늘 일지에 기록] → [완료만 기록] — 할 일 줄의 "직접 입력"이 `일지 M/D ↗`로 바뀌고, 누르면 방금 적은 블록으로 간다', async () => {
+  it('끝낸 뒤 [오늘 일지에 기록] → [완료만 기록] — 할 일 줄에 `일지 M/D ↗`가 생기고, 누르면 방금 적은 블록으로 간다', async () => {
     store.set('tb:home-done', '1'); // 끝낸 일을 펴 둔다 — 끝낸 줄에서 확인한다
     const { api, state } = fakeApi({ tasks: [{ title: '남은 일', due: TODAY }, { title: '체크리스트 갱신' }] });
     const files: Record<string, string> = {};
@@ -1365,7 +1367,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     const { navigate } = renderHome(api, null, slot);
     await within(await screen.findByTestId('home-tasks')).findByText('체크리스트 갱신');
     const id = state().tasks[1].id;
-    expect(rowOf(id).textContent).toContain('직접 입력');
+    // 직접 더한 할 일에는 출처를 적지 않는다(v0.35.0) — 갈 곳이 없는 표시다
     expect(within(rowOf(id)).queryByRole('button', { name: /^일지 / })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /체크리스트 갱신 — 끝냄으로/ }));
@@ -1382,8 +1384,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     expect(state().tasks[0].origin).toEqual({ kind: 'manual' }); // 다른 할 일은 건드리지 않는다
 
     // 줄의 출처가 누를 수 있는 일지 링크가 됐다
-    await waitFor(() => expect(rowOf(id).textContent).not.toContain('직접 입력'));
-    fireEvent.click(within(rowOf(id)).getByRole('button', { name: new RegExp(`^일지 ${md(TODAY)}`) }));
+    fireEvent.click(await within(rowOf(id)).findByRole('button', { name: new RegExp(`^일지 ${md(TODAY)}`) }));
     expect(navigate).toHaveBeenLastCalledWith('worklog', { kind: 'worklog-open', anchor });
     // 알림에서도 바로 간다
     navigate.mockClear();
@@ -1391,7 +1392,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     fireEvent.click(screen.getByRole('button', { name: '일지에서 보기' }));
     expect(navigate).toHaveBeenCalledWith('worklog', { kind: 'worklog-open', anchor });
 
-    // 바뀐 기록에 한 줄로 남고, 되돌리면 직접 입력으로 돌아간다
+    // 바뀐 기록에 한 줄로 남고, 되돌리면 이음이 풀린다
     fireEvent.click(within(slot).getByTestId('planner-log-open'));
     const logBox = await screen.findByTestId('planner-log');
     await waitFor(() => expect(logBox.textContent).toContain('일지에 이음'));
@@ -1438,7 +1439,6 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     expect(state().tasks[0]).toMatchObject({ doneAt: null, origin: { kind: 'worklog', anchor: { folder: FOLDER, name, date: TODAY, nth: 1, line: 6, title: '체크리스트 갱신' } } });
     const id = state().tasks[0].id;
     await waitFor(() => expect(within(rowOf(id)).getByRole('button', { name: new RegExp(`^일지 ${md(TODAY)}`) })).toBeTruthy());
-    expect(rowOf(id).textContent).not.toContain('직접 입력');
     expect(await screen.findByText(/오늘 일지 끝에 기록했습니다: .* — 이 할 일과 이었습니다/)).toBeTruthy();
   });
 

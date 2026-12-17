@@ -244,7 +244,7 @@ describe('사이드바 — 켜진 줄', () => {
       { id: 'email', label: '이메일' },
     ];
     const { container, rerender } = render(
-      <AppSidebar top={[]} write={items} active="weekly" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />,
+      <AppSidebar top={[]} write={items} active="weekly" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} activeLog={null} onOpenLog={() => undefined} />,
     );
     const side = container.querySelector('aside[aria-label="사이드바"]') as HTMLElement;
     expect(side.getAttribute('data-tip-side')).toBe('right');
@@ -253,7 +253,7 @@ describe('사이드바 — 켜진 줄', () => {
     const on = () => [...side.querySelectorAll(".tb-screens .tb-it[aria-current='page']")].map((b) => b.textContent);
     expect(side.querySelector('.tb-cell')).toBeNull();
     expect(on()).toEqual(['주간보고서']);
-    rerender(<AppSidebar top={[]} write={items} active="email" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} theme="paper" activeLog={null} onOpenLog={() => undefined} />);
+    rerender(<AppSidebar top={[]} write={items} active="email" onNavigate={() => undefined} collapsed={false} onToggle={() => undefined} onToggleHelp={() => undefined} activeLog={null} onOpenLog={() => undefined} />);
     expect(on()).toEqual(['이메일']);
     expect(side.querySelector('.tb-cell')).toBeNull();
     // 줄 자신의 표시(흰 칸 + 테)를 쓴다 — 칸에 자리를 내주려고 그 표시를 지우던 규칙도, 칸을 옮기던 코드도 없다

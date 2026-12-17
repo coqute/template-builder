@@ -1,21 +1,13 @@
-import type { Theme } from '../hooks/useTheme';
-
 interface Props {
-  theme: Theme;
   size?: number;
 }
 
 /**
  * K Monogram — 작성자 이니셜 wordmark + accent dot
  *  - 배경 없음, 글자만 anchor
- *  - White: ink K + red dot (휴무 색과 일관)
- *  - Mono : amber K + amber dot
+ *  - 먹 K + 인주 점. 점은 앱 안에서 '지금'을 가리키는 부호(●)와 같은 것이다 — 홈의 오늘 · 다음 일정
  */
-export function StampLogo({ theme, size = 28 }: Props) {
-  const isMono = theme === 'mono';
-  const letter = isMono ? 'var(--accent)' : 'var(--fg)';
-  const dot = isMono ? 'var(--accent)' : 'var(--stamp-red)';
-
+export function StampLogo({ size = 28 }: Props) {
   return (
     <span
       role="img"
@@ -43,12 +35,12 @@ export function StampLogo({ theme, size = 28 }: Props) {
           fontFamily="'Pretendard Variable', Pretendard, -apple-system, system-ui, sans-serif"
           fontWeight={900}
           fontSize={28}
-          fill={letter}
+          fill="var(--fg)"
           style={{ letterSpacing: '-0.06em' }}
         >
           K
         </text>
-        <circle cx={26} cy={24} r={2.6} fill={dot} />
+        <circle cx={26} cy={24} r={2.6} fill="var(--stamp-red)" />
       </svg>
     </span>
   );

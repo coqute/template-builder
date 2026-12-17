@@ -77,14 +77,14 @@ export function WorklogCustomersDialog({ counts, folder, onSave, onRenameFolder,
       labelId="wl-customers-title"
       footer={
         <>
-          <span className="min-w-0 flex-1 text-[11px] text-fg-muted">바꾼 것은 바로 저장됩니다.</span>
+          <span className="min-w-0 flex-1 text-note text-fg-muted">바꾼 것은 바로 저장됩니다.</span>
           <button type="button" className={BTN_GHOST} onClick={onClose}>
             닫기
           </button>
         </>
       }
     >
-      <div className="space-y-4 text-[12.5px]">
+      <div className="space-y-4 text-body">
         <section aria-label="고객사 목록">
           <ul className="divide-y divide-rule-thin rounded-sharp border border-rule">
             {names.map((n) => {
@@ -103,15 +103,15 @@ export function WorklogCustomersDialog({ counts, folder, onSave, onRenameFolder,
                       aria-label={`${n} — 기본 고객사로`}
                     />
                     <span className="min-w-0 truncate font-semibold text-fg">{n}</span>
-                    {isBase && <span className="shrink-0 rounded-sharp border border-fg px-1 text-[10px] leading-tight text-fg">기본</span>}
+                    {isBase && <span className="shrink-0 rounded-sharp border border-fg px-1 text-fine leading-tight text-fg">기본</span>}
                   </label>
-                  <span className="shrink-0 text-[11px] tabular-nums text-fg-muted">사안 {count}건</span>
+                  <span className="shrink-0 text-note tabular-nums text-fg-muted">사안 {count}건</span>
                   {mine ? (
-                    <button type="button" className="shrink-0 rounded-sharp border border-rule px-1.5 py-0.5 text-[11px] text-fg-soft hover:border-fg hover:text-fg disabled:opacity-40" disabled={busy} onClick={() => void remove(n)}>
+                    <button type="button" className="shrink-0 rounded-sharp border border-rule px-1.5 py-0.5 text-note text-fg-soft hover:border-fg hover:text-fg disabled:opacity-40" disabled={busy} onClick={() => void remove(n)}>
                       {confirming === n ? '한 번 더 눌러 지우기' : '지우기'}
                     </button>
                   ) : (
-                    <span className="shrink-0 text-[10.5px] text-fg-muted" title="앱에 들어 있는 고객사는 지울 수 없습니다">
+                    <span className="shrink-0 text-fine text-fg-muted" title="앱에 들어 있는 고객사는 지울 수 없습니다">
                       기본 제공
                     </span>
                   )}
@@ -120,7 +120,7 @@ export function WorklogCustomersDialog({ counts, folder, onSave, onRenameFolder,
             })}
           </ul>
           {confirming && (
-            <p className="mt-1 text-[11px]" style={{ color: 'var(--stamp-amber)' }} role="status">
+            <p className="mt-1 text-note" style={{ color: 'var(--stamp-amber)' }} role="status">
               '{confirming}'를 지우면 일지의 ■ [{confirming}] 사안 {counts.get(confirming) ?? 0}건이 고객사 표지가 아니라 사안 글로 읽힙니다(일지 파일은 그대로입니다).
             </p>
           )}
@@ -151,11 +151,11 @@ export function WorklogCustomersDialog({ counts, folder, onSave, onRenameFolder,
             </button>
           </form>
           {error && (
-            <p className="mt-1 text-[11px]" style={{ color: 'var(--stamp-red)' }} role="alert">
+            <p className="mt-1 text-note" style={{ color: 'var(--stamp-red)' }} role="alert">
               {error}
             </p>
           )}
-          <div className="mt-2 rounded-sharp border border-rule bg-bg-sunken px-2.5 py-2 text-[11.5px] leading-relaxed text-fg-soft">
+          <div className="mt-2 rounded-sharp border border-rule bg-bg-sunken px-2.5 py-2 text-note leading-relaxed text-fg-soft">
             <p>
               <span className="font-mono text-fg">■ (요청자/채널) 사안</span> — 표지 없는 사안은 기본 고객사({base || '없음'})의 사안입니다.
             </p>
@@ -188,7 +188,7 @@ export function WorklogCustomersDialog({ counts, folder, onSave, onRenameFolder,
                   </button>
                 </form>
               )}
-              <p className="mt-1 text-[11px] leading-relaxed text-fg-muted">
+              <p className="mt-1 text-note leading-relaxed text-fg-muted">
                 이름을 바꾸면 홈의 할 일·일정이 가리키는 폴더, 저장 전 보관본, 주간보고 가져오기의 폴더 설정을 함께 옮깁니다. 작업일지 루틴을 쓰면 루틴이 아는 폴더 이름과 같아야 합니다.
               </p>
             </>

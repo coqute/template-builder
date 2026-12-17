@@ -25,6 +25,7 @@ import { lineOfKey, locateLine } from '../lib/locate';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../components/MarkdownEditor';
 import { HtmlPreview, ZoomToggle } from '../components/HtmlPreview';
 import { StatusBar } from '../components/StatusBar';
+import { Segmented } from '../components/Segmented';
 import { Btn, IconBar, OpenSplitButton } from '../components/ToolbarButton';
 import { VisualWeeklyEditor, type VisualEditorHandle } from './weekly-visual/VisualWeeklyEditor';
 import { WeeklyImportDialog } from '../worklog/components/WeeklyImportDialog';
@@ -34,7 +35,6 @@ import { fileBaseName as baseName } from '../lib/recentFiles';
 import { readWithFallback, safeSetItem } from '../lib/storage';
 import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
 import type { DocTypeModule, DocTypeWorkspaceProps } from './registry';
-import type { Theme } from '../hooks/useTheme';
 
 const STORAGE_KEY_SPLIT = 'tb:split';
 const LEGACY_KEY_SPLIT = 'weekly-report-builder:split';
@@ -94,7 +94,7 @@ function loadSplit(): [number, number] {
   return DEFAULT_SPLIT;
 }
 
-function WeeklyWorkspace({ theme, profile, zoom, onZoomChange }: DocTypeWorkspaceProps) {
+function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps) {
   const { toolbarSlot } = useDocTypeHost();
   const w = useWeeklyState(profile.name);
   const ai = useAiTidy();
@@ -252,7 +252,7 @@ function WeeklyWorkspace({ theme, profile, zoom, onZoomChange }: DocTypeWorkspac
     );
   };
   const subject = w.output?.subject ?? w.state.subject;
-  const subjectHint = subject ?? '제목은 @PREV(보고 대상 주)로 자동 생성됩니다.';
+  const [percent, setPercent] = useState(0);
   const previewHtml = w.output?.html ?? '';
 
   const copySubject = useCallback(async () => {
@@ -336,13 +336,12 @@ function WeeklyWorkspace({ theme, profile, zoom, onZoomChange }: DocTypeWorkspac
               label="HTML 복사"
               shortcut="Ctrl+Shift+C"
               icon={<ClipboardCopy size={14} />}
-              primary
               disabled={!canSend}
               hint={blockedHint}
               onClick={() => void w.copyHtml()}
             />
             <Btn
-              label={w.draftBusy ? '생성 중…' : '임시보관함'}
+              label={w.draftBusy ? '넣는 중…' : '임시보관함에 넣기'}
               shortcut="Ctrl+Enter · 받는사람·참조는 설정(F1)"
               icon={<Mails size={14} />}
               primary
@@ -397,36 +396,26 @@ function WeeklyWorkspace({ theme, profile, zoom, onZoomChange }: DocTypeWorkspac
         <main className="min-h-0 flex-1">
           <Allotment defaultSizes={splitSizes} onChange={handleSplitChange}>
             <Allotment.Pane minSize={320}>
+              <div className="flex h-full flex-col">
               <PaneHeader
-                title={
-                  w.filePath
-                    ? `${baseName(w.filePath)}${w.dirty ? ' ●' : ''}`
-                    : theme === 'mono'
-                      ? 'INPUT.md'
-                      : '입력'
-                }
-                hint={
-                  editorMode === 'visual'
-                    ? '폼으로 작성 — 저장은 .md 그대로'
-                    : '@PREV · @CURRENT · @LOC · @CUS · # 일자 · @SUM · @HOLIDAY · @HALFDAY · 1) · - · <- · -> · >'
-                }
+                title={w.filePath ? baseName(w.filePath) : '저장하지 않은 보고'}
+                note={w.filePath && w.dirty ? '저장 전' : undefined}
                 actions={<EditorModeToggle mode={editorMode} onChange={switchMode} />}
-                theme={theme}
               />
-              <div className="h-[calc(100%-32px)]">
+              <div className="min-h-0 flex-1">
                 {editorMode === 'visual' ? (
                   <VisualWeeklyEditor ref={visualRef} md={w.md} onMd={w.setMd} />
                 ) : (
                   <MarkdownEditor ref={editorRef} value={w.md} onChange={w.setMd} />
                 )}
               </div>
+              </div>
             </Allotment.Pane>
             <Allotment.Pane minSize={400}>
+              <div className="flex h-full flex-col">
               <PaneHeader
-                title={theme === 'mono' ? 'PREVIEW.html' : '미리보기'}
-                hint={
-                  w.state.stale ? '⚠ 입력 오류 — 마지막 정상 미리보기를 유지 중입니다' : subjectHint
-                }
+                title="미리보기"
+                note={w.state.stale ? '입력에 오류가 있어 마지막으로 맞았던 모습을 보입니다' : undefined}
                 actions={
                   <div className="flex items-center gap-2">
                     <CombineControl
@@ -435,13 +424,13 @@ function WeeklyWorkspace({ theme, profile, zoom, onZoomChange }: DocTypeWorkspac
                       onRemove={w.removeExtra}
                       onClear={w.clearExtras}
                     />
-                    <ZoomToggle zoom={zoom} onZoomChange={onZoomChange} />
+                    <ZoomToggle zoom={zoom} onZoomChange={onZoomChange} percent={percent} />
                   </div>
                 }
-                theme={theme}
               />
-              <div className="h-[calc(100%-32px)]">
-                <HtmlPreview html={previewHtml} zoom={zoom} />
+              <div className="min-h-0 flex-1">
+                <HtmlPreview html={previewHtml} zoom={zoom} onScale={setPercent} />
+              </div>
               </div>
             </Allotment.Pane>
           </Allotment>
@@ -453,7 +442,6 @@ function WeeklyWorkspace({ theme, profile, zoom, onZoomChange }: DocTypeWorkspac
           fatalError={w.state.fatalError}
           subject={subject}
           onCopySubject={() => void copySubject()}
-          theme={theme}
         />
       </div>
     </>
@@ -478,7 +466,7 @@ function CombineControl({
       {extras.map((e) => (
         <span
           key={e.filePath}
-          className="flex items-center gap-0.5 rounded-sharp border border-rule px-1 py-0.5 text-[10px] text-fg-soft"
+          className="flex items-center gap-0.5 rounded-sharp border border-rule px-1 py-0.5 text-fine text-fg-soft"
           title={e.filePath}
         >
           {label(e)}
@@ -488,14 +476,14 @@ function CombineControl({
         </span>
       ))}
       {extras.length > 1 && (
-        <button type="button" onClick={onClear} className="text-[10px] text-fg-muted hover:text-fg" title="합본 전체 해제">
+        <button type="button" onClick={onClear} className="text-fine text-fg-muted hover:text-fg" title="합본 전체 해제">
           해제
         </button>
       )}
       <button
         type="button"
         onClick={onAdd}
-        className="flex items-center gap-1 rounded-sharp border border-rule px-1.5 py-0.5 text-[10px] text-fg-soft transition hover:bg-bg-sunken hover:text-fg"
+        className="flex items-center gap-1 rounded-sharp border border-rule px-1.5 py-0.5 text-fine text-fg-soft transition hover:bg-bg-sunken hover:text-fg"
         title="건너뛴 주가 있으면 이전 주 .md를 골라 한 메일로 합본 (최근 주가 위)"
       >
         <Layers size={11} />
@@ -512,65 +500,26 @@ function EditorModeToggle({
   mode: EditorMode;
   onChange: (next: EditorMode) => void;
 }) {
-  const opt = (value: EditorMode, label: string) => (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={mode === value}
-      onClick={() => onChange(value)}
-      className={[
-        'rounded-sharp px-1.5 py-0.5 text-[10px] leading-none transition',
-        mode === value ? 'font-semibold' : 'text-fg-soft hover:text-fg',
-      ].join(' ')}
-      style={mode === value ? { background: 'var(--accent)', color: 'var(--bg)' } : undefined}
-      title={value === 'visual' ? '폼 기반 작성 (문법 불필요)' : '.md 텍스트 직접 편집 (자동완성·린트)'}
-    >
-      {label}
-    </button>
-  );
   return (
-    <div
-      role="radiogroup"
-      aria-label="편집 방식"
-      className="flex items-center gap-0.5 rounded-sharp border border-rule p-0.5"
-      style={{ background: 'var(--bg-elevated)' }}
-    >
-      {opt('visual', '비주얼')}
-      {opt('text', '텍스트')}
-    </div>
+    <Segmented
+      label="편집 방식"
+      value={mode}
+      onChange={onChange}
+      options={[
+        { value: 'visual', label: '비주얼', hint: '칸을 채워 씁니다 — 문법을 몰라도 됩니다' },
+        { value: 'text', label: '텍스트', hint: '.md 글을 바로 고칩니다 — 자동완성과 검사가 돕습니다' },
+      ]}
+    />
   );
 }
 
-function PaneHeader({
-  title,
-  hint,
-  actions,
-  theme,
-}: {
-  title: string;
-  hint?: string;
-  actions?: React.ReactNode;
-  theme: Theme;
-}) {
-  const isMono = theme === 'mono';
+/** 단의 머리 줄 — 이름 하나와 그 단을 바꾸는 것만 둔다. 덧말은 지금 알아야 할 때만(저장 전 · 오류) */
+function PaneHeader({ title, note, actions }: { title: string; note?: string; actions?: React.ReactNode }) {
   return (
-    <div className="flex h-8 flex-nowrap items-center justify-between gap-3 overflow-hidden border-b border-rule bg-bg-deep px-3 text-[11px]">
-      <div className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-        <span
-          className={[
-            'shrink-0 whitespace-nowrap text-fg-soft',
-            isMono ? 'font-medium uppercase tracking-wider text-[10px]' : 'font-display text-[12px]',
-          ].join(' ')}
-        >
-          {title}
-        </span>
-        {hint && (
-          <span className="min-w-0 flex-1 truncate text-fg-muted" title={hint}>
-            {hint}
-          </span>
-        )}
-      </div>
-      {actions && <div className="flex shrink-0 items-center whitespace-nowrap">{actions}</div>}
+    <div className="tb-pane-h">
+      <b title={title}>{title}</b>
+      {note && <span>{note}</span>}
+      {actions && <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">{actions}</div>}
     </div>
   );
 }

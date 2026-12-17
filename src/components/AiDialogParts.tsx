@@ -23,7 +23,7 @@ export function aiResultLine(r: Pick<AiMeta, 'model' | 'usd' | 'ms' | 'masked'> 
 export function AiError({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <p className="mb-3 flex items-start gap-1.5 rounded-sharp border border-rule px-2.5 py-2 text-[12px]" style={{ color: 'var(--stamp-red)' }}>
+    <p className="mb-3 flex items-start gap-1.5 rounded-sharp border border-rule px-2.5 py-2 text-note" style={{ color: 'var(--stamp-red)' }}>
       <AlertTriangle size={13} className="mt-0.5 shrink-0" /> {error}
     </p>
   );
@@ -34,7 +34,7 @@ export function AiNotes({ warnings, notes, className = '' }: { warnings: string[
   if (warnings.length === 0 && notes.length === 0) return null;
   return (
     <section className={`rounded-card border border-rule bg-bg p-3 ${className}`.trim()} aria-label="확인할 점">
-      <h3 className="mb-1 text-xs font-semibold text-fg">확인할 점</h3>
+      <h3 className="mb-1 text-note leading-4 font-semibold text-fg">확인할 점</h3>
       <ul className="space-y-0.5 text-fg-soft">
         {warnings.map((w, i) => (
           <li key={`w${i}`} className="flex gap-1">
@@ -67,7 +67,7 @@ export function AiRunFooter({ ai, idle, busyLabel, runLabel, canRun, onRun, onCl
   const busy = !!ai.busy;
   return (
     <>
-      <span className="min-w-0 flex-1 text-[11px] text-fg-muted">{ai.busy ? <AiProgressLine startedAt={ai.busy.startedAt} progress={ai.busy.progress} /> : idle}</span>
+      <span className="min-w-0 flex-1 text-note text-fg-muted">{ai.busy ? <AiProgressLine startedAt={ai.busy.startedAt} progress={ai.busy.progress} /> : idle}</span>
       {busy ? (
         <button type="button" className={BTN_GHOST} onClick={ai.cancel}>
           멈추기

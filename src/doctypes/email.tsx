@@ -17,7 +17,6 @@ import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
 import type { DocTypeModule, DocTypeWorkspaceProps } from './registry';
 
 function EmailModuleWorkspace({
-  theme,
   profile,
   zoom,
   onZoomChange,
@@ -79,7 +78,7 @@ function EmailModuleWorkspace({
       'menu:copy-html': () =>
         allowHtmlCopy
           ? void emailExport.copyEmailHtml()
-          : toast.info('이 서식은 이미지가 포함될 수 있어 [임시보관함](Ctrl+Enter)으로 작성하세요.'),
+          : toast.info('이 서식은 이미지가 포함될 수 있어 [임시보관함에 넣기](Ctrl+Enter)로 보내세요.'),
     },
     shortcut: (combo) => {
       switch (combo) {
@@ -91,7 +90,7 @@ function EmailModuleWorkspace({
           return true;
         case 'shift+c':
           if (allowHtmlCopy) void emailExport.copyEmailHtml();
-          else toast.info('이 서식은 이미지가 포함될 수 있어 [임시보관함](Ctrl+Enter)으로 작성하세요.');
+          else toast.info('이 서식은 이미지가 포함될 수 있어 [임시보관함에 넣기](Ctrl+Enter)로 보내세요.');
           return true;
         case 'enter':
           void emailExport.createDraft();
@@ -147,12 +146,11 @@ function EmailModuleWorkspace({
               label={compose.label}
               shortcut="Ctrl+Shift+B · 편하게 적은 글을 이 서식의 칸에 맞는 글로 바꿔 채움 (Claude)"
               icon={<ScrollText size={14} />}
-              primary
               disabled={!emailState.template}
               onClick={openCompose}
             />
             <Btn
-              label={emailExport.busy ? '생성 중…' : '임시보관함'}
+              label={emailExport.busy ? '넣는 중…' : '임시보관함에 넣기'}
               shortcut="Ctrl+Enter · 이미지 인라인 포함"
               icon={<Mails size={14} />}
               primary
@@ -220,14 +218,12 @@ function EmailModuleWorkspace({
             onRegenerateSubject={emailDoc.regenerateSubject}
             zoom={zoom}
             onZoomChange={onZoomChange}
-            theme={theme}
           />
         </main>
         <EmailStatusBar
           validation={emailState.validation}
           recipientHint={emailState.template?.recipientHint}
           error={emailState.error}
-          theme={theme}
         />
       </div>
     </>

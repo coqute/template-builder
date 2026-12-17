@@ -59,13 +59,14 @@ export function WorklogStatusBar({ current, status, dirty, savedAt, error, issue
     ) : null;
 
   return (
-    <footer className="relative flex items-center justify-between gap-3 border-t border-rule bg-bg-deep px-4 text-xs text-fg-soft" style={{ height: 'var(--gap-statusbar, 32px)' }}>
+    <footer className="relative flex items-center justify-between gap-3 border-t border-rule bg-bg-deep px-4 text-note leading-4 text-fg-soft" style={{ height: 'var(--gap-statusbar, 32px)' }}>
       <div className="flex min-w-0 items-center gap-3">
         {state}
         {current && (
           <span className="text-fg-muted">
             ■ {counts.cases}
-            {counts.byClient?.length ? ` (${counts.byClient.map((c) => `${c.client} ${c.n}`).join(' · ')})` : ''} · ▶ {counts.acts}
+            {counts.byClient?.length ? ` (${counts.byClient.map((c) => `${c.client} ${c.n}`).join(', ')})` : ''}
+            <span className="ml-3">▶ {counts.acts}</span>
           </span>
         )}
         {issues.length > 0 && (
@@ -74,16 +75,16 @@ export function WorklogStatusBar({ current, status, dirty, savedAt, error, issue
               type="button"
               onClick={() => setOpen((v) => !v)}
               aria-expanded={open}
-              className="flex items-center gap-1 rounded-sharp border border-rule px-1.5 py-0.5 text-[11px] hover:bg-bg-sunken"
+              className="flex items-center gap-1 rounded-sharp border border-rule px-1.5 py-0.5 text-note hover:bg-bg-sunken"
             >
               <Info size={12} /> 형식 제안 {issues.length}
             </button>
             {open && (
               <div className="absolute bottom-full left-0 z-40 mb-1 w-[min(520px,80vw)] rounded-sharp border border-rule-strong bg-bg-elevated py-1 shadow-pop" role="dialog" aria-label="형식 제안">
-                <p className="px-3 pb-1 pt-0.5 text-[10.5px] text-fg-muted">제안일 뿐입니다 — 수기 내용은 그대로 두어도 됩니다.</p>
+                <p className="px-3 pb-1 pt-0.5 text-fine text-fg-muted">제안일 뿐입니다 — 수기 내용은 그대로 두어도 됩니다.</p>
                 <ul className="max-h-[40vh] overflow-y-auto">
                   {issues.map((i, k) => (
-                    <li key={k} className="flex items-start gap-2 px-3 py-1.5 text-[12px] hover:bg-bg-sunken">
+                    <li key={k} className="flex items-start gap-2 px-3 py-1.5 text-note hover:bg-bg-sunken">
                       <button type="button" onClick={() => onJump(i.line)} className="shrink-0 tabular-nums text-fg-muted hover:text-fg" title="그 줄로 이동">
                         {i.line}행
                       </button>
@@ -96,7 +97,7 @@ export function WorklogStatusBar({ current, status, dirty, savedAt, error, issue
                             setOpen(false);
                             onFix(f.fix);
                           }}
-                          className="shrink-0 rounded-sharp border border-rule px-1.5 py-0.5 text-[11px] text-fg hover:border-fg"
+                          className="shrink-0 rounded-sharp border border-rule px-1.5 py-0.5 text-note text-fg hover:border-fg"
                         >
                           {f.label}
                         </button>

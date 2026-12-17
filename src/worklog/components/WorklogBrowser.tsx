@@ -140,7 +140,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
             }}
             placeholder="전체 일지 검색 (Ctrl+F)"
             aria-label="전체 일지 검색"
-            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-fg-muted"
+            className="min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-fg-muted"
           />
           {query && (
             <button type="button" onClick={() => setQuery('')} aria-label="검색어 지우기" className="text-fg-muted hover:text-fg">
@@ -162,7 +162,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
                       aria-checked={on}
                       onClick={() => setFilter(c.filter)}
                       className={[
-                        'rounded-sharp border px-1.5 py-0.5 text-[10.5px] leading-none',
+                        'rounded-sharp border px-1.5 py-0.5 text-fine leading-none',
                         on ? 'border-fg font-semibold text-fg' : 'border-rule text-fg-soft hover:text-fg',
                       ].join(' ')}
                       title={c.hint}
@@ -177,7 +177,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
               <button
                 type="button"
                 onClick={onManage}
-                className="flex items-center gap-0.5 rounded-sharp border border-dashed border-rule px-1.5 py-0.5 text-[10.5px] leading-none text-fg-soft hover:border-fg hover:text-fg"
+                className="flex items-center gap-0.5 rounded-sharp border border-dashed border-rule px-1.5 py-0.5 text-fine leading-none text-fg-soft hover:border-fg hover:text-fg"
                 title="고객사 등록 · 기본 고객사 · 일지 폴더 이름"
               >
                 <Plus size={10} aria-hidden="true" /> 고객사
@@ -190,10 +190,10 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
       <div data-scroll="" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
         {debounced.trim() ? (
           hits.length === 0 ? (
-            <p className="px-3 py-6 text-center text-[12px] text-fg-muted">찾는 낱말이 모두 든 일지가 없습니다.</p>
+            <p className="px-3 py-6 text-center text-note text-fg-muted">찾는 낱말이 모두 든 일지가 없습니다.</p>
           ) : (
             <ul aria-label="검색 결과">
-              <li className="px-3 pb-1 pt-2 text-[10.5px] text-fg-muted">{hits.length}개 일지</li>
+              <li className="px-3 pb-1 pt-2 text-fine text-fg-muted">{hits.length}개 일지</li>
               {hits.map((h) => {
                 const en = entryOf(h);
                 return (
@@ -203,7 +203,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
                       data-row=""
                       disabled={!en}
                       onClick={() => en && onOpen(en, h.lines[0]?.no)}
-                      className="tb-pick block w-full px-3 pt-1.5 text-left text-[12px] font-semibold text-fg"
+                      className="tb-pick block w-full px-3 pt-1.5 text-left text-note font-semibold text-fg"
                       title={h.name}
                     >
                       {h.date.slice(5)} ({weekdayOf(h.date)}) <span className="font-normal text-fg-soft">{h.title}</span>
@@ -216,7 +216,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
                             data-row=""
                             disabled={!en}
                             onClick={() => en && onOpen(en, l.no)}
-                            className="tb-pick block w-full truncate px-3 py-0.5 text-left text-[11.5px] text-fg-soft"
+                            className="tb-pick block w-full truncate px-3 py-0.5 text-left text-note text-fg-soft"
                             title={l.text}
                           >
                             <span className="mr-1 text-fg-faint">{l.no}</span>
@@ -224,7 +224,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
                           </button>
                         </li>
                       ))}
-                      {h.total > h.lines.length && <li className="px-3 text-[10.5px] text-fg-muted">… {h.total - h.lines.length}줄 더</li>}
+                      {h.total > h.lines.length && <li className="px-3 text-fine text-fg-muted">… {h.total - h.lines.length}줄 더</li>}
                     </ul>
                   </li>
                 );
@@ -232,11 +232,11 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
             </ul>
           )
         ) : months.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[12px] text-fg-muted">일지가 없습니다.</p>
+          <p className="px-3 py-6 text-center text-note text-fg-muted">일지가 없습니다.</p>
         ) : (
           months.map(([month, list]) => (
             <section key={month}>
-              <h3 className="sticky top-0 z-[1] bg-bg-elevated px-3 pb-0.5 pt-2 text-[10.5px] font-semibold text-fg-muted">
+              <h3 className="sticky top-0 z-[1] bg-bg-elevated px-3 pb-0.5 pt-2 text-fine font-semibold text-fg-muted">
                 {month.replace('-', '. ')}월 · {list.length}
               </h3>
               <ul>
@@ -249,7 +249,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
                         data-row=""
                         onClick={() => onOpen(f, lineFor(f))}
                         aria-current={active ? 'true' : undefined}
-                        className={['tb-pick flex w-full items-baseline gap-2 px-3 py-1 text-left text-[12px]', active ? 'font-semibold text-fg' : 'text-fg-soft'].join(' ')}
+                        className={['tb-pick flex w-full items-baseline gap-2 px-3 py-1 text-left text-note', active ? 'font-semibold text-fg' : 'text-fg-soft'].join(' ')}
                         title={`${f.folder ? `${f.folder} › ` : ''}${f.name}`}
                       >
                         <span className="shrink-0 tabular-nums">
@@ -273,7 +273,7 @@ export function WorklogBrowser({ files, corpus, current, dirty, onOpen, onManage
 
 /** 그날의 표지 — 든 고객사(둘까지, 나머지는 +n), 고객사가 없으면 폴더 이름 */
 function DayTags({ clients, folder }: { clients: FileClient[]; folder: string }) {
-  const cls = 'shrink-0 rounded-sharp border border-rule px-1 text-[9.5px] leading-tight text-fg-muted';
+  const cls = 'shrink-0 rounded-sharp border border-rule px-1 text-fine leading-tight text-fg-muted';
   if (clients.length === 0) return <span className={cls}>{folderLabel(folder)}</span>;
   const names = clients.map((c) => c.client);
   return (
@@ -283,7 +283,7 @@ function DayTags({ clients, folder }: { clients: FileClient[]; folder: string })
           {n}
         </span>
       ))}
-      {names.length > 2 && <span className="text-[9.5px] text-fg-muted">+{names.length - 2}</span>}
+      {names.length > 2 && <span className="text-fine text-fg-muted">+{names.length - 2}</span>}
     </span>
   );
 }

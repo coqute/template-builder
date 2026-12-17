@@ -33,15 +33,15 @@ export function AiBusyCard({ label, startedAt, progress, note, onCancel }: Props
       <div className="flex items-center gap-3 rounded-card border border-rule-strong bg-bg-elevated px-5 py-4" style={{ boxShadow: 'var(--shadow-pop)' }}>
         <Loader2 size={16} className="shrink-0 animate-spin text-fg-muted" aria-hidden="true" />
         <div className="min-w-[230px]">
-          <div className="text-[13px] font-semibold text-fg" aria-live="polite">
+          <div className="text-body font-semibold text-fg" aria-live="polite">
             {label}
           </div>
-          <div className="text-[11.5px] text-fg-soft">
+          <div className="text-note text-fg-soft">
             <AiProgressLine startedAt={startedAt} progress={progress} />
           </div>
-          {note && <div className="text-[11px] text-fg-muted">{note}</div>}
+          {note && <div className="text-note text-fg-muted">{note}</div>}
         </div>
-        <button type="button" onClick={onCancel} className="ml-2 shrink-0 rounded-sharp border border-rule px-2.5 py-1 text-[11.5px] text-fg-soft hover:bg-bg-sunken">
+        <button type="button" onClick={onCancel} className="ml-2 shrink-0 rounded-sharp border border-rule px-2.5 py-1 text-note text-fg-soft hover:bg-bg-sunken">
           취소
         </button>
       </div>

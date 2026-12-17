@@ -144,7 +144,7 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
           <div className="hm-pk-sum">
             {day.off && <b className="hm-pk-off">{day.off}</b>}
             {day.place && <span className="hm-chip">{day.place}</span>}
-            <span>{counts.length ? counts.join(' · ') : '잡힌 것 없음'}</span>
+            {counts.length ? counts.map((c) => <span key={String(c)}>{c}</span>) : <span>잡힌 것 없음</span>}
           </div>
           {/* 그 주의 날 — 띠가 가려져 있으므로 여기서 옆 날로 넘어간다 */}
           <div className="hm-pk-wk" role="group" aria-label="그 주의 날">
@@ -293,7 +293,7 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
         </div>
 
         <footer className="hm-pk-f">
-          <span>← → 옆 날 · Esc 닫기</span>
+          <span>← → 키로 옆 날, Esc로 닫기</span>
           {onAddEvent && day.date >= today && (
             <button type="button" className="hm-mini" onClick={onAddEvent} title="Google 달력에 이 날의 일정을 만듭니다">
               ＋ 이 날에 일정 추가

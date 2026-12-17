@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react';
 import type { WorklogFileRef } from '../../electron/worklog-types';
 import { FolderTree } from '../folders/FolderTree';
-import type { Theme } from '../hooks/useTheme';
 import { StampLogo } from './StampLogo';
 
 export interface SidebarItem {
@@ -26,7 +25,6 @@ interface Props {
   /** 접고 편다 */
   onToggle: () => void;
   onToggleHelp: () => void;
-  theme: Theme;
   activeLog: WorklogFileRef | null;
   onOpenLog: (ref: WorklogFileRef) => void;
 }
@@ -43,7 +41,7 @@ interface Props {
  *   칸만 0.3초쯤 뒤따라오며 가는 길의 다른 줄을 감쌌다(사용자 지적, 2026-12-10). 폴더 줄과 같은 표시를 쓴다.
  * - 항목은 화면 등록부에서 온다. 여기에 화면 이름을 적지 않는다.
  */
-export function AppSidebar({ home, top, write, active, onNavigate, collapsed, onToggle, onToggleHelp, theme, activeLog, onOpenLog }: Props) {
+export function AppSidebar({ home, top, write, active, onNavigate, collapsed, onToggle, onToggleHelp, activeLog, onOpenLog }: Props) {
   // 접힌 동안 붙인 폴더는 보이지 않는다 — 키보드로도 들어가지 않게 한다(나무는 떼지 않는다: 읽어 둔 것이 남는다)
   const foldersRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -88,10 +86,10 @@ export function AppSidebar({ home, top, write, active, onNavigate, collapsed, on
               title={home.hint ? `홈 — ${home.hint}` : '홈'}
               onClick={() => onNavigate(home.id)}
             >
-              <StampLogo theme={theme} size={28} />
+              <StampLogo size={28} />
             </button>
           ) : (
-            <StampLogo theme={theme} size={28} />
+            <StampLogo size={28} />
           )}
         </div>
         <nav className="tb-side-scroll scrollbar-thin" aria-label="화면" data-testid="side-nav">

@@ -4,10 +4,18 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Pretendard Variable', 'Pretendard', '-apple-system', 'BlinkMacSystemFont',
-          'Apple SD Gothic Neo', 'Malgun Gothic', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'D2Coding', 'Consolas', 'monospace'],
+        sans: ['var(--font-text)'],
+        mono: ['var(--font-code)'],
         report: ['Malgun Gothic', '맑은 고딕', 'sans-serif'],
+      },
+      // 글자 크기는 여섯뿐이다(tokens.css의 --type-*) — `text-[11.5px]`처럼 그 자리에서 정하지 않는다
+      fontSize: {
+        fine: 'var(--type-fine)',
+        note: 'var(--type-note)',
+        body: 'var(--type-body)',
+        head: 'var(--type-head)',
+        title: 'var(--type-title)',
+        day: 'var(--type-day)',
       },
       colors: {
         bg: 'var(--bg)',
@@ -21,6 +29,7 @@ export default {
         rule: 'var(--rule)',
         'rule-thin': 'var(--rule-thin)',
         'rule-strong': 'var(--rule-strong)',
+        'rule-input': 'var(--rule-input)',
         accent: 'var(--accent)',
         'accent-soft': 'var(--accent-soft)',
         'accent-glow': 'var(--accent-glow)',

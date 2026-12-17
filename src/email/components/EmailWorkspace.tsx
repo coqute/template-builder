@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Allotment } from 'allotment';
 import { toast } from 'sonner';
-import { AlertCircle, FileText, PencilLine, RotateCcw } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { HtmlPreview, ZoomToggle, type ZoomMode } from '../../components/HtmlPreview';
 import type { EmailRenderResult, EmailTemplate, EmailDocState } from '../types';
 import { EmailFieldForm } from './EmailFieldForm';
 import { RichBodyEditor } from './RichBodyEditor';
-import type { Theme } from '../../hooks/useTheme';
+import { Segmented } from '../../components/Segmented';
 
 interface Props {
   /** 현재 doc.templateId가 해석된 템플릿 — 오버레이 미로드/삭제 시 undefined */
@@ -27,7 +27,6 @@ interface Props {
   onRegenerateSubject: () => void;
   zoom: ZoomMode;
   onZoomChange: (z: ZoomMode) => void;
-  theme: Theme;
 }
 
 const EMAIL_CANVAS_WIDTH = 680;
@@ -47,134 +46,76 @@ export function EmailWorkspace({
   onRegenerateSubject,
   zoom,
   onZoomChange,
-  theme,
 }: Props) {
-  const isMono = theme === 'mono';
   const [leftTab, setLeftTab] = useState<'fields' | 'body'>('fields');
   // hasBody=false 템플릿(출입정보 등)은 본문 탭 없음 → 입력항목 강제
   const effectiveTab: 'fields' | 'body' = template?.hasBody ? leftTab : 'fields';
   const templateMissing = !templates.some((t) => t.id === doc.templateId);
+  const [percent, setPercent] = useState(0);
+  const auto = doc.subject === undefined;
+  const cc = template?.recipientCc ?? [];
+
+  // 서식 고르기 — 서식을 읽지 못해도 늘 보인다(서식 폴더를 다시 읽어 지금 서식이 사라졌을 때 다른 것을 고를 길)
+  const picker = (
+    <select
+      aria-label="서식"
+      title="서식 — 바꾸면 칸과 보낼 메일의 모양이 바뀝니다"
+      value={doc.templateId}
+      onChange={(e) => onTemplateChange(e.target.value)}
+      className="tb-select min-w-0"
+    >
+      {templateMissing && (
+        <option value={doc.templateId} disabled>
+          (찾을 수 없음) {doc.templateId}
+        </option>
+      )}
+      {templates.map((t) => (
+        <option key={t.id} value={t.id}>
+          {t.name}
+        </option>
+      ))}
+    </select>
+  );
 
   return (
     <div className="flex h-full flex-col">
-      {/* 컴포즈 헤더 — 템플릿 선택 + 제목 직접 입력.
-          템플릿을 해석하지 못해도 항상 렌더 — 오버레이 reload로 현재 템플릿이 사라졌을 때
-          드롭다운까지 사라져 복구 경로가 없던 고착 상태 방지 */}
-      <div className="flex shrink-0 flex-nowrap items-center gap-2 border-b border-rule bg-bg-deep px-3 py-1.5">
-        <span className="shrink-0 text-[11px] font-medium text-fg-muted">템플릿</span>
-        <select
-          value={doc.templateId}
-          onChange={(e) => onTemplateChange(e.target.value)}
-          className="w-40 shrink-0 rounded-sharp border border-rule bg-bg-elevated px-2 py-1 text-xs text-fg outline-none focus:border-fg"
-        >
-          {templateMissing && (
-            <option value={doc.templateId} disabled>
-              (찾을 수 없음) {doc.templateId}
-            </option>
-          )}
-          {templates.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <span className="mx-0.5 h-4 w-px shrink-0 bg-rule" />
-        <span className="shrink-0 text-[11px] font-medium text-fg-muted">제목</span>
-        {/* 자동 모드(직접 편집 전): 입력값이 패턴에 실시간 반영된 제목을 그대로 표시.
-            타이핑하면 수동 고정, 전부 지우면 자동 복귀 */}
-        <input
-          type="text"
-          value={doc.subject ?? rendered?.subject ?? ''}
-          onChange={(e) => onSubject(e.target.value)}
-          placeholder="제목을 입력하세요"
-          title={
-            doc.subject === undefined
-              ? '자동 — 문의 주제·고객사 입력이 제목에 그대로 반영됩니다. 직접 수정하면 고정됩니다.'
-              : '직접 입력한 제목 (전부 지우면 자동으로 복귀)'
-          }
-          className={[
-            'min-w-0 flex-1 rounded-sharp border border-rule bg-bg-elevated px-2 py-1 text-xs outline-none focus:border-fg',
-            doc.subject === undefined ? 'text-fg-soft' : 'text-fg',
-          ].join(' ')}
-        />
-        <span
-          className="shrink-0 rounded-sharp px-1.5 py-0.5 text-[10px] font-medium"
-          style={
-            doc.subject === undefined
-              ? { background: 'var(--accent)', color: 'var(--bg)' }
-              : { border: '1px solid var(--rule)', color: 'var(--fg-muted)' }
-          }
-          title={doc.subject === undefined ? '입력값이 제목에 실시간 반영 중' : '직접 입력한 제목으로 고정됨'}
-        >
-          {doc.subject === undefined ? '자동' : '수동'}
-        </span>
-        {doc.subject !== undefined && (
-          <button
-            type="button"
-            onClick={onRegenerateSubject}
-            title="자동 생성으로 되돌리기"
-            className="flex shrink-0 items-center gap-1 rounded-sharp border border-rule px-1.5 py-1 text-[11px] text-fg-soft transition hover:bg-bg-sunken hover:text-fg"
-          >
-            <RotateCcw size={12} />
-            <span className="hidden lg:inline">자동으로</span>
-          </button>
-        )}
-        {template?.recipientHint && (
-          <span
-            className="hidden shrink-0 rounded-sharp border border-rule px-2 py-0.5 text-[10px] text-fg-muted xl:inline-block"
-            title={
-              template.recipientCc?.length
-                ? `받는사람 ${template.recipientHint} · 참조 ${template.recipientCc.join(', ')}`
-                : `받는사람 ${template.recipientHint}`
-            }
-          >
-            {template.recipientHint}
-            {template.recipientCc?.length ? ` · CC ${template.recipientCc.length}` : ''}
-          </span>
-        )}
-      </div>
-
       {!template ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-fg-muted">
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-fg-muted">
           <AlertCircle size={20} style={{ color: 'var(--stamp-red)' }} />
-          <p className="text-sm text-fg">템플릿을 찾을 수 없습니다: <code className="font-mono">{doc.templateId}</code></p>
-          <p className="text-[11px] leading-relaxed">
-            {error ?? '팀/개인 템플릿이 아직 로드되지 않았거나 폴더에서 제거되었습니다.'}
-            <br />
-            위 드롭다운에서 다른 템플릿을 고르거나, 설정(F1)에서 템플릿 폴더를 확인하고 [다시 불러오기]를 누르세요.
-            현재 입력값은 그대로 보존됩니다.
+          <p className="text-head font-semibold leading-5 text-fg">
+            서식을 찾을 수 없습니다: <code className="font-mono">{doc.templateId}</code>
           </p>
+          <p className="max-w-[460px] text-note leading-relaxed">
+            {error ?? '팀 · 개인 서식을 아직 읽지 못했거나 폴더에서 지워졌습니다.'} 다른 서식을 고르거나, 설정(F1)에서 서식 폴더를 확인한 뒤
+            [다시 불러오기]를 누르세요. 적어 둔 값은 그대로 남아 있습니다.
+          </p>
+          {picker}
         </div>
       ) : (
         <main className="min-h-0 flex-1">
           <Allotment defaultSizes={[44, 56]}>
-            {/* 좌측: [입력항목]↔[본문] 탭 — 선택 탭이 전체 높이 사용 */}
+            {/* 왼쪽: 채울 칸 — 머리 줄에서 서식을 고르고, 칸과 본문을 오간다 */}
             <Allotment.Pane minSize={360}>
               <div className="flex h-full flex-col">
-                <div className="flex h-8 shrink-0 items-center gap-1 border-b border-rule bg-bg-deep px-2">
-                  <TabBtn
-                    active={effectiveTab === 'fields'}
-                    onClick={() => setLeftTab('fields')}
-                    icon={<FileText size={12} />}
-                    label={isMono ? 'fields' : '입력항목'}
-                  />
+                <div className="tb-pane-h">
+                  {picker}
                   {template.hasBody && (
-                    <TabBtn
-                      active={effectiveTab === 'body'}
-                      onClick={() => setLeftTab('body')}
-                      icon={<PencilLine size={12} />}
-                      label={template.bodyLabel ?? (isMono ? 'body' : '본문')}
-                    />
-                  )}
-                  {effectiveTab === 'body' && (
-                    <span className="ml-1 hidden truncate text-[10px] text-fg-faint lg:inline">
-                      이미지·표·글머리 자유 작성
-                    </span>
+                    <div className="ml-auto">
+                      <Segmented
+                        label="쓰는 곳"
+                        value={effectiveTab}
+                        onChange={setLeftTab}
+                        options={[
+                          { value: 'fields', label: '입력항목', hint: '표에 들어갈 칸을 채웁니다' },
+                          { value: 'body', label: template.bodyLabel ?? '본문', hint: '글 · 그림 · 표를 자유롭게 씁니다' },
+                        ]}
+                      />
+                    </div>
                   )}
                 </div>
                 <div className="min-h-0 flex-1">
                   {effectiveTab === 'fields' ? (
-                    <div className="scrollbar-thin h-full overflow-auto px-3 py-2.5">
+                    <div className="h-full overflow-auto px-4 pb-6 pt-3">
                       <EmailFieldForm
                         template={template}
                         values={doc.fieldValues}
@@ -200,19 +141,50 @@ export function EmailWorkspace({
               </div>
             </Allotment.Pane>
 
-            {/* 우측: 이메일 미리보기 */}
+            {/* 오른쪽: 보낼 메일 — 받는 사람 · 제목 · 본문이 받는 쪽에서 보이는 순서 그대로다 */}
             <Allotment.Pane minSize={380}>
               <div className="flex h-full flex-col">
-                <div className="flex h-8 shrink-0 items-center justify-between border-b border-rule bg-bg-deep px-3 text-[11px]">
-                  <span className="text-fg-muted">{isMono ? 'PREVIEW.eml' : '이메일 미리보기'}</span>
-                  <ZoomToggle zoom={zoom} onZoomChange={onZoomChange} />
+                <div className="tb-pane-h">
+                  <b>보낼 메일</b>
+                  <div className="ml-auto">
+                    <ZoomToggle zoom={zoom} onZoomChange={onZoomChange} percent={percent} />
+                  </div>
                 </div>
-                <div className="h-[calc(100%-32px)]">
+                <div className="em-head">
+                  {template.recipientHint && (
+                    <div>
+                      <span>받는 사람</span>
+                      <p title={cc.length ? `참조 ${cc.join(', ')}` : undefined}>
+                        {template.recipientHint}
+                        {cc.length > 0 && <em>참조 {cc.length}명</em>}
+                      </p>
+                    </div>
+                  )}
+                  <label>
+                    <span>제목</span>
+                    {/* 손대기 전에는 왼쪽 칸에 적은 값으로 만든 제목이 그대로 보인다. 고치면 고친 대로 남고, 전부 지우면 다시 만든다 */}
+                    <input
+                      type="text"
+                      className="ms-input min-w-0 flex-1"
+                      value={doc.subject ?? rendered?.subject ?? ''}
+                      onChange={(e) => onSubject(e.target.value)}
+                      placeholder="왼쪽 칸을 채우면 제목이 만들어집니다"
+                      title={auto ? '왼쪽 칸에 적은 값으로 만든 제목입니다. 여기서 고치면 고친 대로 남습니다' : '직접 고친 제목입니다. 전부 지우면 다시 왼쪽 칸에서 만듭니다'}
+                    />
+                  </label>
+                  {!auto && (
+                    <button type="button" className="ms-today" onClick={onRegenerateSubject} title="직접 고친 제목을 버리고, 왼쪽 칸에 적은 값으로 다시 만듭니다">
+                      다시 만들기
+                    </button>
+                  )}
+                </div>
+                <div className="min-h-0 flex-1">
                   <HtmlPreview
                     html={rendered?.html ?? ''}
                     zoom={zoom}
+                    onScale={setPercent}
                     canvasWidth={EMAIL_CANVAS_WIDTH}
-                    emptyHint={error ? `렌더 오류: ${error}` : '템플릿을 선택하고 항목을 입력하면 이메일이 나타납니다.'}
+                    emptyHint={error ? `메일을 만들지 못했습니다: ${error}` : '왼쪽 칸을 채우면 보낼 메일이 여기에 나타납니다.'}
                   />
                 </div>
               </div>
@@ -221,32 +193,5 @@ export function EmailWorkspace({
         </main>
       )}
     </div>
-  );
-}
-
-function TabBtn({
-  active,
-  onClick,
-  icon,
-  label,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={[
-        'flex shrink-0 items-center gap-1 rounded-sharp px-2 py-1 text-[11px] leading-none transition',
-        active ? 'font-semibold' : 'text-fg-soft hover:text-fg',
-      ].join(' ')}
-      style={active ? { background: 'var(--accent)', color: 'var(--bg)' } : undefined}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
   );
 }

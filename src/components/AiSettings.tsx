@@ -6,12 +6,12 @@ import { MODEL_INFO, loadAiModel, loadModelList, modelChoices, modelLabel, price
 const LIST_STALE_MS = 24 * 60 * 60 * 1000;
 
 function optionText(c: ModelChoice): string {
-  const hint = isKnownModel(c.id) ? ` — ${MODEL_INFO[c.id].hint}` : '';
-  return `${c.label}${hint} (${priceText(c.id)} per 1M)${c.available === false ? ' · 이 키에서 사용 불가' : ''}`;
+  const hint = isKnownModel(c.id) ? ` ${MODEL_INFO[c.id].hint}` : '';
+  return `${c.label}${hint} (${priceText(c.id)} per 1M)${c.available === false ? ', 이 키에서 사용 불가' : ''}`;
 }
 
 /** 설정 — AI 기능(Claude API)의 키와 모델. 키는 저장만 하고 화면에 다시 보여 주지 않는다 */
-export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
+export function AiSettings({ open }: { open: boolean }) {
   const api = typeof window === 'undefined' ? undefined : window.reportApi;
   const [status, setStatus] = useState<AiKeyStatus | null>(null);
   const [key, setKey] = useState('');
@@ -58,9 +58,9 @@ export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
 
   if (!api?.aiKeyStatus) {
     return (
-      <section className="mb-3 rounded-card border border-rule bg-bg p-3">
-        <h3 className="mb-1 text-xs font-semibold text-fg">{mono ? '$ ai' : 'AI (Claude API)'}</h3>
-        <p className="text-[11px] text-fg-muted">데스크톱 앱에서 쓸 수 있습니다.</p>
+      <section className="dr-sec">
+        <h3>AI (Claude API)</h3>
+        <p className="text-note text-fg-muted">데스크톱 앱에서 쓸 수 있습니다.</p>
       </section>
     );
   }
@@ -93,17 +93,17 @@ export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
   const listed = list ? new Date(list.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
 
   return (
-    <section className="mb-3 rounded-card border border-rule bg-bg p-3">
+    <section className="dr-sec">
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h3 className="text-xs font-semibold text-fg">{mono ? '$ ai' : 'AI (Claude API)'}</h3>
-        <span className="text-[11px] text-fg-muted">{keyState}</span>
+        <h3>AI (Claude API)</h3>
+        <span className="text-note text-fg-muted">{keyState}</span>
       </div>
-      <p className="mb-2 text-[11px] leading-relaxed text-fg-muted">
-        이메일의 [서술 → 문의](Ctrl+Shift+B)는 편하게 적은 글을 고른 서식의 칸에 맞는 글로 바꾸고, 작업일지의 [대화 → 블록](Ctrl+Shift+B)은 대화를 일지 블록으로 정리합니다 — 둘 다 결과를 고친 뒤 넣습니다. 주간보고의 [AI 정돈](Ctrl+Shift+A)은 문장만 다듬고, 바뀔 곳을 확인한 뒤 고른 것만 적용합니다. 보내기 전에 IP·URL·메일 주소·전화번호·키 문자열을 가리고, 날짜·라이선스 키 칸·주간보고의 담당자 이름은 보내지 않습니다. 이메일의 서술과 작업일지는 대화 참여자·직함이 붙은 이름도 가립니다.
+      <p className="mb-2 text-note leading-relaxed text-fg-muted">
+        이메일의 [서술 → 문의], 작업일지의 [대화 → 블록], 주간보고의 [AI 정돈]에 씁니다. 보내기 전에 IP·URL·메일 주소·전화번호·키 문자열을 가리고, 라이선스 키 칸과 주간보고의 담당자 이름은 보내지 않습니다. 이메일의 서술과 작업일지에서는 대화 참여자와 직함이 붙은 이름도 가립니다.
       </p>
       <div className="space-y-1.5">
         <label className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-[11px] text-fg-soft">API 키</span>
+          <span className="w-14 shrink-0 text-note text-fg-soft">API 키</span>
           <input
             type="password"
             value={key}
@@ -112,11 +112,11 @@ export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
             placeholder={status?.stored ? '새 키로 바꾸려면 입력' : 'sk-ant-…'}
             onChange={(e) => setKey(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && key.trim() && void save()}
-            className="min-w-0 flex-1 rounded-sharp border border-rule bg-bg-deep px-2 py-1 text-xs text-fg outline-none focus:border-fg"
+            className="min-w-0 flex-1 rounded-sharp border border-rule-input bg-bg px-2 py-1 text-note leading-4 text-fg outline-none focus:border-fg"
           />
         </label>
         <label className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-[11px] text-fg-soft">모델</span>
+          <span className="w-14 shrink-0 text-note text-fg-soft">모델</span>
           <select
             value={model}
             onChange={(e) => {
@@ -125,7 +125,7 @@ export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
               saveAiModel(m);
               setMsg(null);
             }}
-            className="min-w-0 flex-1 rounded-sharp border border-rule bg-bg-deep px-1.5 py-1 text-xs text-fg outline-none focus:border-fg"
+            className="min-w-0 flex-1 rounded-sharp border border-rule bg-bg-deep px-1.5 py-1 text-note leading-4 text-fg outline-none focus:border-fg"
           >
             <optgroup label="지금 모델">
               {choices.current.map((c) => (
@@ -145,19 +145,19 @@ export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
             )}
           </select>
         </label>
-        <p className="pl-16 text-[11px] leading-relaxed text-fg-muted">
+        <p className="pl-16 text-note leading-relaxed text-fg-muted">
           {note}
           {listed ? ` 모델 목록 조회: ${listed}.` : ' [연결 확인]을 누르면 이 키에서 쓸 수 있는 모델을 조회합니다.'}
         </p>
       </div>
       {msg && (
-        <p className="mt-2 text-[11px]" style={{ color: msg.ok ? 'var(--fg-soft)' : 'var(--stamp-red)' }} role="status">
+        <p className="mt-2 text-note" style={{ color: msg.ok ? 'var(--fg-soft)' : 'var(--stamp-red)' }} role="status">
           {msg.text}
         </p>
       )}
       <div className="mt-2 flex justify-end gap-1.5">
         {status?.stored && (
-          <button type="button" onClick={() => void clear()} className="rounded-sharp border border-rule px-2 py-1 text-[11px] text-fg-soft hover:bg-bg-sunken">
+          <button type="button" onClick={() => void clear()} className="rounded-sharp border border-rule px-2 py-1 text-note text-fg-soft hover:bg-bg-sunken">
             키 지우기
           </button>
         )}
@@ -165,7 +165,7 @@ export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
           type="button"
           onClick={() => void check()}
           disabled={checking || !(status?.stored || status?.env)}
-          className="rounded-sharp border border-rule px-2 py-1 text-[11px] text-fg-soft hover:bg-bg-sunken disabled:opacity-40"
+          className="rounded-sharp border border-rule px-2 py-1 text-note text-fg-soft hover:bg-bg-sunken disabled:opacity-40"
         >
           {checking ? '확인 중…' : '연결 확인'}
         </button>
@@ -173,7 +173,7 @@ export function AiSettings({ mono, open }: { mono: boolean; open: boolean }) {
           type="button"
           onClick={() => void save()}
           disabled={!key.trim()}
-          className="rounded-sharp px-2.5 py-1 text-[11px] font-medium disabled:opacity-50"
+          className="rounded-sharp px-2.5 py-1 text-note font-medium disabled:opacity-50"
           style={{ background: 'var(--accent)', color: 'var(--bg)' }}
         >
           키 저장

@@ -25,14 +25,16 @@ interface SummaryProps {
   onJump(target: 'late' | 'today' | 'week' | 'agenda' | 'waiting'): void;
 }
 
-/** 3초 안에 읽는 줄 — 오늘·다음 일정·숫자 다섯 */
+/**
+ * 3초 안에 읽는 줄 — 오늘, 다음 일정, 그리고 할 일 묶음으로 가는 찾아보기.
+ * 찾아보기는 한 줄이다(v0.35.0). 전에는 큰 숫자 다섯 칸이라 높이를 82px 썼는데, 같은 수가 묶음 제목과 상태 줄에도 있었다.
+ */
 export function SummaryBar({ today, summary, calendar, onJump }: SummaryProps) {
   const d = toDate(today);
   const next = summary.next;
-  const tile = (n: number, label: string, target: Parameters<SummaryProps['onJump']>[0], alert = false) => (
-    <button type="button" className={cx('hm-tile', n === 0 ? 'is-zero' : alert && 'is-alert')} onClick={() => onJump(target)} title={`${label} ${n}건 — 눌러서 이동`}>
-      <b className="hm-num">{n}</b>
-      <span>{label}</span>
+  const item = (n: number, label: string, target: Parameters<SummaryProps['onJump']>[0], alert = false) => (
+    <button type="button" className={cx(n === 0 ? 'is-zero' : alert && 'is-alert')} onClick={() => onJump(target)} title={`${label} ${n}건으로 갑니다`}>
+      {label} <b className="hm-num">{n}</b>
     </button>
   );
   return (
@@ -48,23 +50,22 @@ export function SummaryBar({ today, summary, calendar, onJump }: SummaryProps) {
           '달력이 연결되지 않아 정해진 일정을 볼 수 없습니다'
         ) : next ? (
           <>
-            {summary.todayEvents > 0 ? `오늘 일정 ${summary.todayEvents}건 · ` : '오늘 정해진 일정 없음 · '}다음 일정{' '}
+            {summary.todayEvents > 0 ? `오늘 일정 ${summary.todayEvents}건. ` : '오늘은 정해진 일정이 없습니다. '}다음은{' '}
             <b>
-              {next.date <= today ? '오늘' : `${relDay(today, next.date)} ${dowOf(next.date)}요일`}
-              {next.startTime ? ` ${next.startTime}` : ''}
-            </b>{' '}
-            {next.title}
+              {next.date <= today ? (next.startTime ? '' : '오늘') : `${relDay(today, next.date)} ${dowOf(next.date)}요일`}
+              {next.startTime ? ` ${next.startTime}` : ''} {next.title}
+            </b>
           </>
         ) : (
           '오늘과 앞으로 2주 동안 정해진 일정이 없습니다'
         )}
       </div>
-      <div className="hm-tiles" role="group" aria-label="요약" data-testid="home-tiles">
-        {tile(summary.late, '기한 지남', 'late', true)}
-        {tile(summary.today, '오늘 할 일', 'today')}
-        {tile(summary.week, '이번 주 할 일', 'week')}
-        {tile(summary.weekEvents, '이번 주 일정', 'agenda')}
-        {tile(summary.waiting, '기다리는 중', 'waiting')}
+      <div className="hm-idx" role="group" aria-label="할 일 묶음과 일정으로 가기" data-testid="home-tiles">
+        {item(summary.late, '기한 지남', 'late', true)}
+        {item(summary.today, '오늘', 'today')}
+        {item(summary.week, '이번 주', 'week')}
+        {item(summary.waiting, '기다리는 중', 'waiting')}
+        {item(summary.weekEvents, '이번 주 일정', 'agenda')}
       </div>
     </div>
   );
@@ -119,7 +120,7 @@ export function WeekStrip({ weeks, focus, onFocus, noted, notion }: StripProps) 
   return (
     <section className="hm-strip" aria-label={thisWeek > 0 ? '지난 주부터 다음 주까지' : '이번 주와 다음 주'}>
       {weeks.map((week, wi) => (
-        <div className="hm-wk" key={week[0].date}>
+        <div className={cx('hm-wk', wi < thisWeek && 'is-past')} key={week[0].date}>
           <div className="hm-wk-l">{wi < thisWeek ? '지난 주' : wi === thisWeek ? '이번 주' : '다음 주'}</div>
           {week.map((day) => {
             const wrote = notion?.get(day.date) ?? [];
@@ -137,7 +138,8 @@ export function WeekStrip({ weeks, focus, onFocus, noted, notion }: StripProps) 
               <span className="hm-day-h hm-num">
                 <b>{toDate(day.date).getDate()}</b>
                 <span>{dowOf(day.date)}</span>
-                {day.place ? <em title="근무 위치">{day.place}</em> : day.today ? <em>오늘</em> : null}
+                {day.place ? <em title="근무 위치">{day.place}</em> : null}
+                {day.today && <strong>오늘</strong>}
               </span>
               {day.off && (
                 <span className="hm-off" title={day.off}>

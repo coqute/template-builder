@@ -279,21 +279,21 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
       <AiError error={error} />
       {result ? (
         <div className="space-y-3">
-          <AiNotes warnings={result.warnings} notes={result.questions} className="text-[12.5px]" />
+          <AiNotes warnings={result.warnings} notes={result.questions} className="text-body" />
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-fg">넣을 블록 — 여기서 고친 뒤 넣으세요</span>
+            <span className="mb-1 block text-note leading-4 font-semibold text-fg">넣을 블록 — 여기서 고친 뒤 넣으세요</span>
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               rows={Math.min(24, Math.max(8, draft.split('\n').length + 1))}
-              className={`${INPUT} font-mono text-[12.5px] leading-relaxed`}
+              className={`${INPUT} font-mono text-body leading-relaxed`}
               spellCheck={false}
             />
           </label>
         </div>
       ) : (
-        <div className="space-y-3 text-[12.5px]">
-          <p className="truncate font-mono text-[12px] text-fg-soft" title={head}>
+        <div className="space-y-3 text-body">
+          <p className="truncate font-mono text-note text-fg-soft" title={head}>
             {head}
           </p>
           <label className="block">
@@ -314,17 +314,17 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
           <section aria-label="이전 기록">
             <h3 className="mb-1 font-semibold text-fg">이전 기록</h3>
             {!anchor ? (
-              <p className="text-[11.5px] text-fg-muted">직접 만든 할 일이라 이어진 일지 사안이 없습니다 — 메모와 메일만으로 만듭니다. 일지에 넣으면 그 블록이 이 할 일과 이어집니다.</p>
+              <p className="text-note text-fg-muted">직접 만든 할 일이라 이어진 일지 사안이 없습니다 — 메모와 메일만으로 만듭니다. 일지에 넣으면 그 블록이 이 할 일과 이어집니다.</p>
             ) : cases === null ? (
-              <p className="text-[11.5px] text-fg-muted">일지에서 이 사안을 찾는 중…</p>
+              <p className="text-note text-fg-muted">일지에서 이 사안을 찾는 중…</p>
             ) : cases.length === 0 ? (
-              <p className="text-[11.5px] text-fg-muted">일지에서 이 사안의 블록을 찾지 못했습니다(제목이 바뀌었을 수 있습니다).</p>
+              <p className="text-note text-fg-muted">일지에서 이 사안의 블록을 찾지 못했습니다(제목이 바뀌었을 수 있습니다).</p>
             ) : (
               <details className="rounded-sharp border border-rule px-2.5 py-1.5">
                 <summary className="cursor-pointer text-fg-soft">
                   이 사안이 일지에 {cases.length}번 적혀 있습니다 ({cases.map((c) => md(c.date)).join(', ')}) — 이미 적힌 일은 되풀이하지 않습니다
                 </summary>
-                <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-fg-soft">
+                <pre className="mt-1.5 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-note leading-relaxed text-fg-soft">
                   {cases.map((c) => `[${c.date}]\n${c.text}`).join('\n\n')}
                 </pre>
               </details>
@@ -334,36 +334,36 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
           <section aria-label="메일">
             <h3 className="mb-1 font-semibold text-fg">메일 — 제목만 먼저 찾고, 고른 스레드만 읽습니다</h3>
             {status === null ? (
-              <p className="text-[11.5px] text-fg-muted">메일을 읽을 수 있는지 확인하는 중…</p>
+              <p className="text-note text-fg-muted">메일을 읽을 수 있는지 확인하는 중…</p>
             ) : !status.canRead ? (
-              <p className="text-[11.5px] text-fg-muted">메일은 쓰지 않고 메모와 이전 기록만으로 만듭니다{status.message ? ` — ${status.message}` : '.'}</p>
+              <p className="text-note text-fg-muted">메일은 쓰지 않고 메모와 이전 기록만으로 만듭니다{status.message ? ` — ${status.message}` : '.'}</p>
             ) : (
               <>
                 <div className="flex items-end gap-2">
                   <label className="block w-44">
-                    <span className="mb-0.5 block text-[11px] text-fg-muted">찾을 사람 (요청자 · 쉼표로 셋까지)</span>
+                    <span className="mb-0.5 block text-note text-fg-muted">찾을 사람 (요청자 · 쉼표로 셋까지)</span>
                     <input value={who} onChange={(e) => setWho(e.target.value)} className={INPUT} placeholder="이름이나 주소" title="쉼표로 여럿을 적으면 그중 누구와든 주고받은 메일을 찾습니다 — 예: 요청자, 제조사 담당자" onKeyDown={(e) => e.key === 'Enter' && void search(true)} />
                   </label>
                   <label className="block min-w-0 flex-1">
-                    <span className="mb-0.5 block text-[11px] text-fg-muted">함께 찾을 낱말 (선택)</span>
+                    <span className="mb-0.5 block text-note text-fg-muted">함께 찾을 낱말 (선택)</span>
                     <input value={words} onChange={(e) => setWords(e.target.value)} className={INPUT} placeholder="제목·본문의 낱말" onKeyDown={(e) => e.key === 'Enter' && void search(true)} />
                   </label>
                   <button type="button" className={BTN_GHOST} disabled={searching || !who.trim()} onClick={() => void search(true)}>
                     {searching ? '찾는 중…' : '찾기'}
                   </button>
                 </div>
-                <p className="mt-1 text-[11px] text-fg-muted">
+                <p className="mt-1 text-note text-fg-muted">
                   {md(since)} 이후에 그 사람과 주고받은 메일을 찾아, 제목·사안이 적힌 날·고객사로 가까운 것을 추립니다. 제목 목록은 이 화면에만 보이고, 고른 스레드만 거르는 도구를 거쳐 Claude로 갑니다.
                 </p>
                 {mailNote && (
-                  <p className="mt-1 text-[11.5px]" style={{ color: 'var(--stamp-red)' }}>
+                  <p className="mt-1 text-note" style={{ color: 'var(--stamp-red)' }}>
                     {mailNote}
                   </p>
                 )}
                 {ranked && (
                   <>
                     {ranked.length > 0 && (
-                      <p className="mt-1.5 text-[11.5px] text-fg-soft" data-testid="mail-narrow" data-auto-picked={autoPicked && picked === autoPicked ? '' : undefined}>
+                      <p className="mt-1.5 text-note text-fg-soft" data-testid="mail-narrow" data-auto-picked={autoPicked && picked === autoPicked ? '' : undefined}>
                         {narrowNote}
                         {autoPicked && picked === autoPicked ? ' 가장 가까운 메일을 골라 두었습니다 — 다르면 바꾸세요.' : ''}
                       </p>
@@ -373,7 +373,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
                         <input type="radio" name="hm-tasklog-mail" checked={picked === ''} onChange={() => pick('')} />
                         <span className="text-fg-soft">메일 없이 — 메모와 이전 기록만으로</span>
                       </label>
-                      {ranked.length === 0 && <p className="px-2.5 py-2 text-[11.5px] text-fg-muted">찾은 메일이 없습니다 — 이름을 바꾸거나 낱말을 빼고 다시 찾아 보세요.</p>}
+                      {ranked.length === 0 && <p className="px-2.5 py-2 text-note text-fg-muted">찾은 메일이 없습니다 — 이름을 바꾸거나 낱말을 빼고 다시 찾아 보세요.</p>}
                       {shown.map((t) => (
                         <label key={t.threadId} className="flex cursor-pointer items-start gap-2 border-b border-rule px-2.5 py-1.5 last:border-b-0">
                           <input type="radio" name="hm-tasklog-mail" className="mt-1" checked={picked === t.threadId} onChange={() => pick(t.threadId)} />
@@ -381,22 +381,22 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
                             <span className="block truncate text-fg" title={t.subject}>
                               {t.subject}
                             </span>
-                            <span className="block text-[11px] text-fg-muted">
+                            <span className="block text-note text-fg-muted">
                               {t.from} · {t.date ? md(t.date) : '날짜 없음'} · {t.count}통{t.mine ? ' · 내 회신 있음' : ''}
                             </span>
-                            {t.why.length > 0 && <span className="block text-[11px] text-fg-soft">{t.why.join(' · ')}</span>}
+                            {t.why.length > 0 && <span className="block text-note text-fg-soft">{t.why.join(' · ')}</span>}
                           </span>
                         </label>
                       ))}
                     </div>
                     {likely.length > 0 && rest.length > 0 && (
-                      <button type="button" className="mt-1 text-[11px] text-fg-muted underline" onClick={() => setShowRest((v) => !v)}>
+                      <button type="button" className="mt-1 text-note text-fg-muted underline" onClick={() => setShowRest((v) => !v)}>
                         {showRest ? '가까운 메일만 보기' : `그 밖의 메일 ${rest.length}건 보기`}
                       </button>
                     )}
                   </>
                 )}
-                {threads && more && <p className="mt-1 text-[11px] text-fg-muted">최근 것부터 일부만 가져왔습니다 — 낱말을 더해 좁혀 보세요.</p>}
+                {threads && more && <p className="mt-1 text-note text-fg-muted">최근 것부터 일부만 가져왔습니다 — 낱말을 더해 좁혀 보세요.</p>}
               </>
             )}
           </section>
