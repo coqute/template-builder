@@ -252,6 +252,8 @@ export function useWeeklyState(author: string): WeeklyState {
       // 파일을 여는 것이면 지금 문서가 그 파일에 이미 저장돼 있을 때는 되돌릴 것이 없다 — 다시 열면 된다
       const kept = !!to && !!prev.filePath && prev.md === prev.savedSnapshot;
       const undoable = !kept && prev.md.trim() !== '' && prev.md !== next;
+      // 사이드바에서 연 것은 잃을 것이 있을 때만 알린다 — 열린 파일은 화면과 켜진 줄이 이미 보여 준다(작업일지를 누를 때와 같게)
+      if (to && !undoable) return;
       const opts = undoable
         ? {
             duration: UNDO_MS,
@@ -311,7 +313,7 @@ export function useWeeklyState(author: string): WeeklyState {
       const cur = await api.readPath(linked);
       was = cur.ok ? cur.content : null;
     }
-    replaceDocRef.current(r.content, `불러옴: ${baseName(path)}`, 'success', { filePath: path, was });
+    replaceDocRef.current(r.content, '저장하지 않은 주간보고를 닫고 이 파일을 열었습니다.', 'success', { filePath: path, was });
   }, []);
 
   const loadSample = useCallback(async () => {
