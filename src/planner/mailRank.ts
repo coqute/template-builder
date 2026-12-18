@@ -66,6 +66,12 @@ export function hintWords(texts: readonly string[]): string[] {
 
 const squash = (s: string) => s.toLowerCase().replace(/\s+/g, '');
 
+/** 메일 제목에 들어 있는 사안 제목의 낱말 수 */
+export function titleHits(subject: string, titles: readonly string[]): number {
+  const s = squash(subject);
+  return hintWords(titles).filter((w) => s.includes(w)).length;
+}
+
 /** 스레드 하나의 점수와 까닭 */
 export function scoreThread(t: MailThreadInfo, hint: MailHint): RankedThread {
   const subject = squash(t.subject);

@@ -137,7 +137,7 @@ const api = {
       { ok: true; files: WorklogFileText[] } | { ok: false; error: string }
     >,
   worklogWeeklyHistory: (dirs: string[]) =>
-    ipcRenderer.invoke('worklog:weekly-history', dirs) as Promise<Array<{ name: string; text: string }>>,
+    ipcRenderer.invoke('worklog:weekly-history', dirs) as Promise<Array<{ name: string; text: string; path: string }>>,
   worklogReveal: (ref?: WorklogFileRef) =>
     ipcRenderer.invoke('worklog:reveal', ref) as Promise<{ ok: boolean; error?: string }>,
   // 사이드바의 폴더 — 붙인 폴더의 한 층을 읽고, 파일을 기본 프로그램·탐색기로 연다 (폴더는 옮기지 않는다)

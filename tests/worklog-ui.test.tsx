@@ -149,6 +149,49 @@ describe('작업일지 저장·병합', () => {
     expect(fs.api.worklogSave).toHaveBeenCalledTimes(saves);
   });
 
+  it('직접 적은 사안의 요약은 편집을 벗어날 때 첫 줄 제목과 파일 이름에 채운다 — 지운 것은 다시 넣지 않는다 (v0.37.0)', async () => {
+    const fs = fakeFs(BASE);
+    const { result } = await mount(fs);
+    const typed = `${BASE}\n\n■ (김철수/메일) 보고서 화면 오류 문의\n▶ 원인 확인`;
+    act(() => result.current.setText(typed));
+    await tick(1600);
+    expect(fs.disk()).toBe(typed); // 쓰는 중의 자동 저장은 제목을 건드리지 않는다
+    await act(async () => {
+      const left = result.current.settleTitle(9).then(() => result.current.save());
+      await vi.advanceTimersByTimeAsync(50);
+      await left;
+    });
+    const titled = typed.replace('오늘 작업', '오늘 작업, 보고서 화면 오류 문의');
+    expect(result.current.current?.name).toBe(`[${TODAY}] 오늘 작업, 보고서 화면 오류 문의.txt`);
+    expect(result.current.text).toBe(titled);
+    expect(fs.disk()).toBe(titled);
+    act(() => result.current.setText(typed));
+    await act(async () => {
+      await result.current.settleTitle(1);
+    });
+    expect(result.current.text).toBe(typed);
+  });
+
+  it('다른 곳에서 적은 오늘 사안은 열 때 채우고, 지난 일지는 열었다고 고치지 않는다 (v0.37.0)', async () => {
+    const two = `${BASE}\n\n■ 보고서 화면 오류 문의\n`;
+    const fs = fakeFs(two);
+    (window as unknown as { reportApi: unknown }).reportApi = fs.api;
+    const { result } = renderHook(() => useWorklog());
+    await tick(50);
+    expect(fs.disk().split('\n')[0]).toBe(`[${TODAY}] 오늘 작업, 보고서 화면 오류 문의`);
+    expect(result.current.current?.name).toBe(`[${TODAY}] 오늘 작업, 보고서 화면 오류 문의.txt`);
+
+    localStorage.clear();
+    const past = fakeFs(two);
+    const list = past.api.worklogList;
+    past.api.worklogList = vi.fn(async () => ({ ok: true as const, files: (await list()).files.map((f) => ({ ...f, date: '2026-01-05' })) }));
+    (window as unknown as { reportApi: unknown }).reportApi = past.api;
+    renderHook(() => useWorklog());
+    await tick(50);
+    expect(past.disk()).toBe(two);
+    expect(past.api.worklogRename).not.toHaveBeenCalled();
+  });
+
   it('편집하지 않을 때 바깥 변경은 3초 안에 그대로 불러온다', async () => {
     const fs = fakeFs(BASE);
     const { result } = await mount(fs);

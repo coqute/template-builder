@@ -503,6 +503,8 @@ function WorklogGuide() {
           <li><span className="kbd">Ctrl+1~5</span> 줄 기호 ■ ▶ - &gt; ※ · <span className="kbd">Enter</span> 같은 기호로 이어 쓰기 · <span className="kbd">Tab</span> - ↔ &gt;</li>
           <li><span className="kbd">■ (</span> 뒤 요청자, <span className="kbd">/</span> 뒤 채널 자동완성 (지난 일지에서) · <span className="kbd">■ [</span> 뒤 고객사</li>
           <li><span className="kbd">Ctrl+F</span> 일지 고르기(월별 목록 · 전체 검색 — 머리 줄의 일지 이름을 눌러도 됩니다, <b>‹ ›</b>는 앞뒤 일지) · <span className="kbd">Ctrl+Shift+B</span> 대화 → 블록 · <span className="kbd">Ctrl+Shift+D</span> 일정·할 일 달기 (커서가 있는 ■ 사안)</li>
+          <li><span className="kbd">Ctrl+Shift+M</span> 이 사안 모아 보기 — 그 사안의 일지 기록 · 할 일 · 주간보고와 주고받은 메일을 한 창에 (■ 줄 끝의 <b>메일</b> 표지를 눌러도 됩니다. 뚜렷한 메일만 스스로 잇고, 애매한 것은 창에서 [잇기]로 고릅니다)</li>
+          <li>직접 적은 ■ 사안의 요약은 편집을 벗어날 때 첫 줄 제목과 파일 이름 끝에 더해집니다 — 손으로 지운 요약은 다시 넣지 않습니다.</li>
         </ul>
       </section>
       <section className="dr-sec">

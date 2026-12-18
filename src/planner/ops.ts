@@ -5,6 +5,7 @@
  */
 import { isRealIsoDate } from '../core/types';
 import type {
+  CaseMailLink,
   EventLink,
   EventRef,
   NotionSettings,
@@ -36,7 +37,7 @@ export interface OpContext {
 }
 
 export function emptyState(): PlannerState {
-  return { version: 1, rev: 0, tasks: [], links: [], hiddenCandidates: [], hiddenEvents: [], hiddenTitles: [], settings: { ...DEFAULT_SETTINGS } };
+  return { version: 1, rev: 0, tasks: [], links: [], mails: [], hiddenCandidates: [], hiddenEvents: [], hiddenTitles: [], settings: { ...DEFAULT_SETTINGS } };
 }
 
 export function newTaskId(): string {
@@ -52,6 +53,19 @@ const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.rep
 const strList = (v: unknown, max: number, each: number): string[] =>
   Array.isArray(v) ? [...new Set(v.map((x) => str(x, each)).filter(Boolean))].slice(0, max) : [];
 const dateOrNull = (v: unknown): string | null => (typeof v === 'string' && isRealIsoDate(v) ? v : null);
+
+const THREAD_RE = /^[0-9a-zA-Z_-]{6,40}$/;
+
+function cleanMail(v: unknown): CaseMailLink | null {
+  const m = v as Partial<CaseMailLink> | null;
+  if (!m || typeof m !== 'object' || typeof m.threadId !== 'string' || !THREAD_RE.test(m.threadId)) return null;
+  const caseKey = typeof m.caseKey === 'string' ? m.caseKey.slice(0, MAX.id) : '';
+  if (!caseKey || (m.kind !== 'issue' && m.kind !== 'maker')) return null;
+  const client = str(m.client, MAX.short);
+  return { folder: typeof m.folder === 'string' ? m.folder : '', caseKey, title: str(m.title, MAX.title), threadId: m.threadId, kind: m.kind, ...(client ? { client } : {}), ...(m.off ? { off: true } : {}) };
+}
+
+const mailKey = (m: CaseMailLink): string => `${m.folder}\u0000${m.caseKey}\u0000${m.client ?? ''}\u0000${m.threadId}`;
 
 function cleanAnchor(v: unknown): WorklogAnchor | null {
   const a = v as Partial<WorklogAnchor> | null;
@@ -176,11 +190,17 @@ export function normalizeState(raw: unknown): PlannerState {
     const anchor = cleanAnchor((x as { anchor?: unknown } | null)?.anchor);
     if (ref && anchor && !links.some((l) => eventKey(l) === eventKey(ref))) links.push({ ...ref, anchor });
   }
+  const mails: CaseMailLink[] = [];
+  for (const x of Array.isArray(r.mails) ? r.mails.slice(-MAX.list) : []) {
+    const m = cleanMail(x);
+    if (m && !mails.some((o) => mailKey(o) === mailKey(m))) mails.push(m);
+  }
   return {
     version: 1,
     rev: Number.isInteger(r.rev) && (r.rev as number) >= 0 ? (r.rev as number) : 0,
     tasks,
     links,
+    mails,
     hiddenCandidates: strList(r.hiddenCandidates, MAX.list, 600),
     hiddenEvents: strList(r.hiddenEvents, MAX.list, 600),
     hiddenTitles: strList(r.hiddenTitles, MAX.list, MAX.title),
@@ -320,6 +340,15 @@ export function applyOp(state: PlannerState, op: PlannerOp, ctx: OpContext): { s
       const before = state.links.find((l) => eventKey(l) === eventKey(ref));
       return { state: { ...state, rev, links: state.links.filter((l) => eventKey(l) !== eventKey(ref)) }, log: log({ before }) };
     }
+    case 'mail.link': {
+      const mail = cleanMail(op.mail);
+      if (!mail || !['on', 'off', 'auto'].includes(op.to)) throw new PlannerError('사안과 메일을 잇는 값이 모자랍니다.');
+      const was = state.mails.find((m) => mailKey(m) === mailKey(mail));
+      const rest = state.mails.filter((m) => m !== was);
+      const { off: _off, ...plain } = mail;
+      const mails = op.to === 'auto' ? rest : [...rest, op.to === 'off' ? { ...plain, off: true } : plain];
+      return { state: { ...state, rev, mails }, log: log({ before: { ...plain, to: was ? (was.off ? 'off' : 'on') : 'auto' }, after: { ...plain, to: op.to } }) };
+    }
     case 'worklog.folder': {
       const from = typeof op.from === 'string' ? op.from : null;
       const to = typeof op.to === 'string' ? op.to.trim() : '';
@@ -327,10 +356,11 @@ export function applyOp(state: PlannerState, op: PlannerOp, ctx: OpContext): { s
       const move = (a: WorklogAnchor): WorklogAnchor => (a.folder === from ? { ...a, folder: to } : a);
       const tasks = state.tasks.map((t) => (t.origin.kind === 'worklog' && t.origin.anchor.folder === from ? { ...t, origin: { kind: 'worklog' as const, anchor: move(t.origin.anchor) } } : t));
       const links = state.links.map((l) => (l.anchor.folder === from ? { ...l, anchor: move(l.anchor) } : l));
+      const mails = state.mails.map((m) => (m.folder === from ? { ...m, folder: to } : m));
       // 무시한 후보의 키는 `폴더\u0000사안 키…@날짜` — 폴더 부분만 바꾼다
       const head = `${from}\u0000`;
       const hiddenCandidates = state.hiddenCandidates.map((k) => (k.startsWith(head) ? `${to}\u0000${k.slice(head.length)}` : k));
-      return { state: { ...state, rev, tasks, links, hiddenCandidates }, log: log({ after: { from, to } }) };
+      return { state: { ...state, rev, tasks, links, mails, hiddenCandidates }, log: log({ after: { from, to } }) };
     }
     case 'worklog.file': {
       const folder = typeof op.folder === 'string' ? op.folder : null;
@@ -372,6 +402,10 @@ export function undoOps(entry: PlannerLogEntry): PlannerOp[] | null {
       return after?.calendarId && after.eventId ? [{ type: 'link.remove', ref: { calendarId: after.calendarId, eventId: after.eventId } }] : null;
     case 'link.remove':
       return before ? [{ type: 'link.set', link: before as EventLink }] : null;
+    case 'mail.link': {
+      const b = entry.before as (CaseMailLink & { to: 'on' | 'off' | 'auto' }) | undefined;
+      return b?.threadId ? [{ type: 'mail.link', mail: b, to: b.to }] : null;
+    }
     case 'candidate.hide':
       return after?.key ? [{ type: 'candidate.hide', key: after.key, hidden: !after.hidden }] : null;
     case 'event.hide':

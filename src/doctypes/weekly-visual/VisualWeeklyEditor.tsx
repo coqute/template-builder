@@ -23,6 +23,7 @@ import {
   isBlankItem,
   parseTolerant,
   serialize,
+  type ClientItem,
   type DialogTurn,
   type WeekReport,
 } from '@core/index';
@@ -69,6 +70,8 @@ interface Props {
   /** 단일 소스 md — 편집 시 즉시 serialize해 반영 (저장/미리보기/상태바 경로 무변경) */
   md: string;
   onMd: (next: string) => void;
+  /** 항목 하나의 일지와 메일을 한 창에서 본다 */
+  onOverview?: (item: ClientItem, date: string, at: DOMRect) => void;
 }
 
 /** 워크스페이스가 비주얼 편집기 안의 위치를 열 때 쓰는 핸들 (진단 이동·모드 전환) */
@@ -115,7 +118,7 @@ interface FocusRequest {
  * 고스트 넘버럴(항목) → 입력 필드·대화 이력.
  * AST를 로컬 상태로 소유하고 매 편집을 serialize→onMd로 동기화한다. 되돌리기 기록도 여기서 관리한다.
  */
-export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function VisualWeeklyEditor({ md, onMd }, ref) {
+export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function VisualWeeklyEditor({ md, onMd, onOverview }, ref) {
   const [report, setReport] = useState<WeekReport>(() => parseTolerant(md).report);
   const reportRef = useRef(report);
   reportRef.current = report;
@@ -685,6 +688,7 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
                                   ? act(removeItem(report, di, bi, ii))
                                   : removeWithUndo(removeItem(report, di, bi, ii), '항목을')
                               }
+                              onOverview={onOverview && !isBlankItem(item) ? (at) => onOverview(item, day.date, at) : undefined}
                               onContinue={(date) => {
                                 const { report: next, at } = continueItem(report, di, bi, ii, date);
                                 if (next === report) return;

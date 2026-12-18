@@ -9,6 +9,8 @@
  * - 열어 둔 일지의 파일 이름이 밖에서 바뀌면(루틴·도구가 제목에 요약을 더한다) 같은 폴더의 같은 날짜 파일로 따라간다.
  * - 저장 전 내용은 쓰기를 멈춘 0.4초 뒤 앱 저장소에도 남긴다(파일별). 충돌로 자동 저장이 멈춘 사이나
  *   자동 저장을 기다리는 사이에 창을 닫아도, 그 파일을 다시 열면 되살릴 수 있다.
+ * - 손으로 적은 사안의 요약은 편집을 벗어날 때(다른 곳을 누름·다른 일지를 엶·화면을 옮김) 첫 줄 제목과 파일 이름에 채운다 —
+ *   쓰는 중에는 건드리지 않고, 사안마다 한 번만 살핀다(사용자가 제목에서 지운 것은 다시 넣지 않는다).
  * - 토스트의 [되돌리기] 같은 늦게 눌리는 동작은 그 파일이 열려 있을 때만 본문을 바꾼다
  *   (다른 파일을 연 뒤 누르면 옛 파일 내용이 지금 파일에 들어가 그대로 자동 저장된다).
  */
@@ -22,10 +24,13 @@ import { countCases, reconcile, type ExternalChange } from './merge';
 import { mergeCaseBlocks, setTitleLine, type WlFix } from './lint';
 import { collectVocabulary } from './search';
 import { safeRemoveItem, safeSetItem } from '../lib/storage';
-import { titleInName, withSummary } from './titleSummary';
+import { fillTitle, titleInName, withSummary, type TitledCase } from './titleSummary';
 
 const LAST_KEY = 'tb:worklog:last:v1';
 const DRAFT_KEY = 'tb:worklog:unsaved:v1';
+/** 제목에 요약이 있는지 이미 살핀 사안 — 일지마다 */
+const TITLED_KEY = 'tb:worklog:titled:v1';
+const TITLED_KEEP = 20;
 /** 주간보고 가져오기의 폴더별 설정 — 폴더 이름이 열쇠라 폴더 이름을 바꾸면 함께 옮긴다 (WeeklyImportDialog·usePlanner가 읽는다) */
 export const WEEKLY_MAP_KEY = 'tb:worklog:weekly-map:v1';
 const AUTOSAVE_MS = 1500;
@@ -78,6 +83,22 @@ function writeDrafts(list: Draft[]): boolean {
   return safeSetItem(DRAFT_KEY, JSON.stringify(list));
 }
 
+interface TitledLog {
+  folder: string;
+  date: string;
+  cases: TitledCase[];
+}
+
+function readTitled(): TitledLog[] {
+  const v = readJson<TitledLog[]>(TITLED_KEY);
+  return Array.isArray(v) ? v.filter((t) => !!t && typeof t.folder === 'string' && typeof t.date === 'string' && Array.isArray(t.cases)) : [];
+}
+
+function keepTitled(ref: { folder: string; date: string }, cases: TitledCase[]): void {
+  const rest = readTitled().filter((t) => !(t.folder === ref.folder && t.date === ref.date));
+  safeSetItem(TITLED_KEY, JSON.stringify([{ folder: ref.folder, date: ref.date, cases }, ...rest].slice(0, TITLED_KEEP)));
+}
+
 /** 작업일지 설정을 받았을 때 — 고객사 설정을 앱 전체(일지 읽기·고객사 표기 규칙)에 넣는다 */
 export function adoptWorklogConfig(c: WorklogConfig | null | undefined): void {
   if (c?.customers) applyCustomerSettings(c.customers);
@@ -97,6 +118,8 @@ export function moveFolderInStorage(from: string, to: string): void {
   if (drafts.some((d) => d.folder === from)) writeDrafts(drafts.map((d) => (d.folder === from ? { ...d, folder: to } : d)));
   const last = readJson<WorklogFileRef>(LAST_KEY);
   if (last?.folder === from) safeSetItem(LAST_KEY, JSON.stringify({ ...last, folder: to }));
+  const titled = readTitled();
+  if (titled.some((t) => t.folder === from)) safeSetItem(TITLED_KEY, JSON.stringify(titled.map((t) => (t.folder === from ? { ...t, folder: to } : t))));
   const maps = readJson<Record<string, unknown>>(WEEKLY_MAP_KEY);
   if (maps && Object.prototype.hasOwnProperty.call(maps, from)) {
     // 자리(순서)는 그대로 두고 이름만 바꾼다
@@ -135,6 +158,10 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
   conflictRef.current = !!conflict;
   /** 아래에서 만드는 save — 그보다 위에 있는 동작(폴더 바꾸기)이 호출 시점에 쓴다 */
   const saveRef = useRef<((force?: boolean) => Promise<boolean>) | null>(null);
+  /** 아래에서 만드는 settleTitle — open·화면을 떠날 때가 호출 시점에 쓴다 */
+  const settleRef = useRef<((skipLine?: number) => Promise<void>) | null>(null);
+  /** 제목을 채우는 중인 일 — 하나가 끝난 뒤 다음을 한다 */
+  const settlingRef = useRef<Promise<void>>(Promise.resolve());
   /** 아래에서 만드는 followRename — save가 호출 시점에 쓴다 */
   const followRenameRef = useRef<((cur: WorklogEntry) => Promise<boolean>) | null>(null);
 
@@ -357,7 +384,8 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     if (!dirty || conflict || status === 'saving') return;
     const id = window.setTimeout(() => void save(), AUTOSAVE_MS);
     return () => window.clearTimeout(id);
-  }, [text, dirty, conflict, status, save]);
+    // 이름을 바꾸는 사이에는 저장을 건너뛴다 — 새 이름이 되면(current) 다시 잡는다
+  }, [text, dirty, conflict, status, save, current]);
 
   // 저장하지 못한 채 끄는 일이 없게 — 창 닫기 전 확인
   useEffect(() => {
@@ -424,10 +452,12 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
   const open = useCallback(
     async (entry: WorklogEntry, opts: { quiet?: boolean } = {}) => {
       if (!api?.worklogRead) return false;
-      const prev = currentRef.current;
       // 이미 열려 있는 파일 — 다시 읽지 않는다. 다시 읽으면 아직 저장되지 않은 편집이 디스크 내용으로 덮인다
       // (Ctrl+N 오늘 일지, 목록·검색 결과에서 같은 파일 누르기). 바깥 변경은 3초마다의 디스크 확인이 가져온다
-      if (prev && sameRef(prev, entry)) return true;
+      if (sameRef(currentRef.current, entry)) return true;
+      // 떠나는 일지의 제목을 먼저 채운다 — 파일 이름이 바뀔 수 있어 그 뒤에 지금 일지를 읽는다
+      await settleRef.current?.();
+      const prev = currentRef.current;
       if (prev && textRef.current !== baseRef.current) {
         const ok = await save();
         if (!ok) {
@@ -474,6 +504,10 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
         if (draft) clearDraft(entry);
       }
       if (r.legacyEncoding) toast.info('이 파일은 EUC-KR이라 저장하면 UTF-8로 바뀝니다.');
+      // 다른 곳에서 적은 오늘 사안(메모장 등)도 제목에 채운다. 지난 일지는 열었다고 고치지 않는다 — 지금 있는 사안은 살핀 것으로 둔다
+      if (!readTitled().some((t) => t.folder === entry.folder && t.date === entry.date) && entry.date !== isoToday()) {
+        keepTitled(entry, fillTitle(textRef.current, entry.name, entry.folder, []).seen.map((s) => ({ ...s, added: '' })));
+      } else void settleRef.current?.();
       return true;
     },
     [api, adoptBase, save, setText, setTextFor, storeDraft, clearDraft],
@@ -508,8 +542,18 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     async (title: string, opts: { quiet?: boolean } = {}) => {
       const cur = currentRef.current;
       if (!cur || !api?.worklogRename) return;
+      // 저장과 이름 바꾸기가 겹치면 옛 이름의 파일이 다시 생긴다 — 하던 저장이 끝난 뒤에 바꾸고, 바꾸는 동안 저장을 막는다
+      const idle = async () => {
+        for (let i = 0; savingRef.current && i < 100; i++) await new Promise((done) => setTimeout(done, 20));
+      };
+      await idle();
       if (textRef.current !== baseRef.current) await save();
-      const r = await api.worklogRename({ folder: cur.folder, name: cur.name, title });
+      await idle();
+      if (!sameRef(currentRef.current, cur)) return;
+      savingRef.current = true;
+      const r = await api.worklogRename({ folder: cur.folder, name: cur.name, title }).finally(() => {
+        savingRef.current = false;
+      });
       if (!r.ok) {
         toast.error(`파일명을 바꾸지 못했습니다: ${r.error}`);
         return;
@@ -535,6 +579,29 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     },
     [renameTo, setText],
   );
+
+  /**
+   * 직접 적은 사안의 요약을 첫 줄 제목과 파일 이름에 채운다 — 편집을 벗어날 때만 부른다(쓰는 중에 본문을 바꾸면 한글 조합이 끊긴다).
+   * `skipLine`은 커서가 있는 줄 — 아직 쓰는 중인 ■ 줄이면 그 사안은 다음에 살핀다.
+   */
+  const settleTitle = useCallback(
+    (skipLine = 0): Promise<void> => {
+      const run = async () => {
+        const cur = currentRef.current;
+        if (!cur || conflictRef.current || fmtRef.current.legacyEncoding) return;
+        const seen = readTitled().find((t) => t.folder === cur.folder && t.date === cur.date)?.cases ?? [];
+        const was = textRef.current;
+        const next = fillTitle(was, cur.name, cur.folder, seen, skipLine);
+        if (JSON.stringify(next.seen) !== JSON.stringify(seen)) keepTitled(cur, next.seen);
+        if (next.text !== was) setText(next.text);
+        if (next.name !== cur.name) await renameTo(titleInName(next.name), { quiet: true });
+      };
+      settlingRef.current = settlingRef.current.then(run, run);
+      return settlingRef.current;
+    },
+    [renameTo, setText],
+  );
+  settleRef.current = settleTitle;
 
   const applyFix = useCallback(
     (fix: WlFix) => {
@@ -678,9 +745,12 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
   useEffect(
     () => () => {
       const cur = currentRef.current;
-      if (cur && textRef.current !== baseRef.current) {
-        storeDraft(cur, textRef.current, baseRef.current);
-        void save();
+      if (cur) {
+        if (textRef.current !== baseRef.current) storeDraft(cur, textRef.current, baseRef.current);
+        // 제목을 채우고 저장한다 — 이름이 바뀌지 않았으면 여기서 처음 저장된다
+        void settleRef.current?.().then(() => {
+          if (textRef.current !== baseRef.current) void saveRef.current?.();
+        });
       }
       window.reportApi?.setDirty?.(false);
     },
@@ -716,6 +786,7 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     todayFiles,
     renameTo,
     addSummaries,
+    settleTitle,
     applyFix,
     takeDisk,
     keepMine,

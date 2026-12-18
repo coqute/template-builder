@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { UNDO_MS } from '../lib/undo';
 import { createPortal } from 'react-dom';
 import { Allotment } from 'allotment';
@@ -17,12 +17,13 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { parseTolerant, serialize } from '@core/index';
+import { parseTolerant, renderCombined, serialize } from '@core/index';
 import { useAiTidy } from '../ai/useAiTidy';
 import { applyWeekly, planWeeklyTidy, reviewWeekly } from '../ai/weeklyTidy';
 import { loadAiModel } from '../ai/settings';
 import { lineOfKey, locateLine } from '../lib/locate';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../components/MarkdownEditor';
+import { useWeeklyMails } from './weekly-mails';
 import { HtmlPreview, ZoomToggle } from '../components/HtmlPreview';
 import { StatusBar } from '../components/StatusBar';
 import { Segmented } from '../components/Segmented';
@@ -266,7 +267,11 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
   };
   const subject = w.output?.subject ?? w.state.subject;
   const [percent, setPercent] = useState(0);
-  const previewHtml = w.output?.html ?? '';
+  /** 미리보기에 보이는 보고 — 합본이면 이전 주까지 */
+  const shown = useMemo(() => (w.state.report && !w.state.stale ? [w.state.report, ...w.extras.map((e) => e.report)] : []), [w.state.report, w.state.stale, w.extras]);
+  // 미리보기에만 항목 표식을 단다 — 복사하고 보내는 HTML(w.output)에는 들어가지 않는다
+  const previewHtml = useMemo(() => (shown.length ? renderCombined(shown, { marks: true }).html : (w.output?.html ?? '')), [shown, w.output]);
+  const mail = useWeeklyMails(shown);
 
   const copySubject = useCallback(async () => {
     if (!subject) return;
@@ -392,6 +397,7 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
           toolbarSlot,
         )}
       {ai.view}
+      {mail.view}
       {worklogImport && (
         <WeeklyImportDialog
           currentMd={w.md}
@@ -417,7 +423,7 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
               />
               <div className="min-h-0 flex-1">
                 {editorMode === 'visual' ? (
-                  <VisualWeeklyEditor ref={visualRef} md={w.md} onMd={w.setMd} />
+                  <VisualWeeklyEditor ref={visualRef} md={w.md} onMd={w.setMd} onOverview={mail.open} />
                 ) : (
                   <MarkdownEditor ref={editorRef} value={w.md} onChange={w.setMd} />
                 )}
@@ -442,7 +448,7 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
                 }
               />
               <div className="min-h-0 flex-1">
-                <HtmlPreview html={previewHtml} zoom={zoom} onScale={setPercent} />
+                <HtmlPreview html={previewHtml} zoom={zoom} onScale={setPercent} marks={mail.marks} onItem={mail.openMark} />
               </div>
               </div>
             </Allotment.Pane>

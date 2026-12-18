@@ -71,6 +71,8 @@ export interface RenderOptions {
   width?: number;
   /** □ 일정 예정 표 포함 여부 (기본 true). 합본에서는 최근 주에만 */
   includePlan?: boolean;
+  /** 항목 머리에 `data-item="보고 주:줄 번호"`를 단다 — 앱의 미리보기가 누른 항목을 알아보는 데만 쓴다. 복사·발송하는 HTML에는 넣지 않는다 */
+  marks?: boolean;
 }
 
 export function render(report: WeekReport, options: RenderOptions = {}): RenderResult {
@@ -108,7 +110,7 @@ export function renderHtml(report: WeekReport, options: RenderOptions = {}): str
   const rows: string[] = [];
   // 쓰지 않은 골격(빈 항목·빈 행·빈 턴)은 출력하지 않는다
   for (const day of pruneBlank(report).days) {
-    rows.push(...renderDayRows(day));
+    rows.push(...renderDayRows(day, options.marks ? report.prevWeekRange.start : undefined));
   }
 
   const table = `${tableOpen}${colgroup}${thead}<tbody>${rows.join('')}</tbody></table>`;
@@ -116,7 +118,7 @@ export function renderHtml(report: WeekReport, options: RenderOptions = {}): str
   return `${head}\n${table}${plan}`;
 }
 
-function renderDayRows(day: DayEntry): string[] {
+function renderDayRows(day: DayEntry, marks?: string): string[] {
   if (day.holiday) {
     const tdHolidayCenter = `${TD_CENTER}background:${HOLIDAY_BG};`;
     const tdHolidayBase = `${TD_BASE}background:${HOLIDAY_BG};`;
@@ -177,7 +179,7 @@ function renderDayRows(day: DayEntry): string[] {
     }
     // inheritLocation=true인 block은 장소 셀 출력 생략 (상위 block의 rowspan에 흡수)
     cells.push(`<td style="${TD_CENTER}">${renderCustomerCell(block.customer)}</td>`);
-    cells.push(`<td style="${TD_BASE}">${renderContentCell(block.items)}</td>`);
+    cells.push(`<td style="${TD_BASE}">${renderContentCell(block.items, marks)}</td>`);
     cells.push(`<td style="${TD_BASE}">${FILL}</td>`);
     out.push(`<tr>${cells.join('')}</tr>`);
   });
@@ -210,13 +212,13 @@ function renderCustomerCell(customer: string): string {
 }
 
 /** 내용 셀 — 항목 머리(굵게) + 본문. 항목 사이 간격 */
-function renderContentCell(items: ClientItem[]): string {
+function renderContentCell(items: ClientItem[], marks?: string): string {
   const html = items
     .map((item, idx) => {
       const sep = idx > 0 ? `<div style="height:10px;"></div>` : '';
       const summaryLine = formatItemHeader(item);
       const summaryHeader = summaryLine
-        ? `<div style="font-weight:700;margin-bottom:4px;">${escapeHtml(summaryLine)}</div>`
+        ? `<div${marks && item.srcLine ? ` data-item="${marks}:${item.srcLine}"` : ''} style="font-weight:700;margin-bottom:4px;">${escapeHtml(summaryLine)}</div>`
         : '';
       const blocks = item.content.map(renderContentBlock).filter(Boolean).join('');
       return `${sep}${summaryHeader}${blocks}`;
@@ -388,7 +390,7 @@ export interface CombinedResult extends RenderResult {
  * 다주 합본 — 최근 주가 맨 위, 일정 예정은 최근 주에만 (docs §1). 같은 보고 주는 앞의 것만 남긴다.
  * 제목 범위는 가장 오래된 주 시작 ~ 가장 최근 주 끝.
  */
-export function renderCombined(reports: readonly WeekReport[]): CombinedResult {
+export function renderCombined(reports: readonly WeekReport[], options: Pick<RenderOptions, 'marks'> = {}): CombinedResult {
   const seen = new Set<string>();
   const unique = reports.filter((r) => {
     const key = r.prevWeekRange.start;
@@ -398,7 +400,7 @@ export function renderCombined(reports: readonly WeekReport[]): CombinedResult {
   });
   const sorted = [...unique].sort((a, b) => b.prevWeekRange.start.localeCompare(a.prevWeekRange.start));
   const spacer = `\n<p style="margin:0;">&nbsp;</p><p style="margin:0;">&nbsp;</p>\n`;
-  const html = sorted.map((r, i) => renderHtml(r, { includePlan: i === 0 })).join(spacer);
+  const html = sorted.map((r, i) => renderHtml(r, { ...options, includePlan: i === 0 })).join(spacer);
   const plain = sorted.map((r, i) => renderPlain(r, { includePlan: i === 0 })).join('\n\n\n');
   const subject =
     sorted.length === 1 ? buildSubject(sorted[0].prevWeekRange) : buildCombinedSubject(sorted.map((r) => r.prevWeekRange));

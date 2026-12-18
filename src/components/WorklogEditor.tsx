@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { EditorState, Prec } from '@codemirror/state';
+import { EditorState, Prec, Transaction } from '@codemirror/state';
 import { EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { forceLinting, lintGutter } from '@codemirror/lint';
@@ -29,10 +29,11 @@ interface Props {
   file: WlFileContext | null;
   vocab: Vocabulary;
   onFix: (fix: WlFix) => void;
-  onBlur?: () => void;
+  /** 편집을 벗어날 때 — 커서가 있던 줄(1부터) */
+  onBlur?: (line: number) => void;
   /** ■ 줄 끝에 붙일 표지 — 그 사안에 달린 할 일·일정 (파일에는 들어가지 않는다) */
   pins?: LinePin[];
-  onPin?: (id: string) => void;
+  onPin?: (id: string, at: DOMRect) => void;
   /** 커서가 있는 줄(1부터)이 바뀔 때 — 그 사안의 고객사를 머리 줄에 보이는 데 쓴다 */
   onCursor?: (line: number) => void;
 }
@@ -161,7 +162,7 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
           (fix) => onFixRef.current(fix),
         ),
         autocompletion({ override: [worklogCompletions(() => vocabRef.current)] }),
-        worklogPins((id) => onPinRef.current?.(id)),
+        worklogPins((id, at) => onPinRef.current?.(id, at)),
         Prec.highest(
           keymap.of([{ key: 'Tab', run: (v) => (completionStatus(v.state) === 'active' ? acceptCompletion(v) : false) }]),
         ),
@@ -169,7 +170,7 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
         keymap.of([indentWithTab]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) onChangeRef.current(u.state.doc.toString());
-          if (u.focusChanged && !u.view.hasFocus) onBlurRef.current?.();
+          if (u.focusChanged && !u.view.hasFocus) onBlurRef.current?.(u.state.doc.lineAt(u.state.selection.main.head).number);
           if (u.selectionSet || u.docChanged) {
             const no = u.state.doc.lineAt(u.state.selection.main.head).number;
             if (no !== cursorAt.current) {
@@ -209,6 +210,14 @@ export const WorklogEditor = forwardRef<WorklogEditorHandle, Props>(function Wor
     if (!view) return;
     const cur = view.state.doc.toString();
     if (cur === value) return;
+    // 첫 줄 제목만 바뀌었다(요약을 채움) — 그 줄만 고쳐 커서와 화면 자리를 그대로 두고, 끝에 더해진 것은 되돌리기(Ctrl+Z)에도 넣지 않는다
+    const line = view.state.doc.line(1);
+    const eol = value.indexOf('\n');
+    const first = eol < 0 ? value : value.slice(0, eol);
+    if (first !== line.text && cur.slice(line.to) === value.slice(first.length)) {
+      view.dispatch({ changes: { from: 0, to: line.to, insert: first }, annotations: first.startsWith(line.text) ? Transaction.addToHistory.of(false) : undefined });
+      return;
+    }
     // 바깥에서 바뀐 본문(파일 열기·루틴 덧붙이기 합침·AI 적용) — 커서는 가능한 한 그 자리에
     const head = Math.min(view.state.selection.main.head, value.length);
     view.dispatch({ changes: { from: 0, to: cur.length, insert: value }, selection: { anchor: head } });

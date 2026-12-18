@@ -540,10 +540,10 @@ export function registerWorklogIpc(getWindow: () => BrowserWindow | null): void 
     }
     const uniq = [...new Map(found.map((f) => [f.file.toLowerCase(), f])).values()];
     const latest = uniq.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 20);
-    const out: Array<{ name: string; text: string }> = [];
+    const out: Array<{ name: string; text: string; path: string }> = [];
     for (const f of latest) {
       try {
-        out.push({ name: path.basename(f.file), text: await fs.readFile(f.file, 'utf8') });
+        out.push({ name: path.basename(f.file), text: await fs.readFile(f.file, 'utf8'), path: f.file });
       } catch {
         // 읽지 못한 파일
       }

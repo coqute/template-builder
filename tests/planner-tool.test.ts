@@ -284,6 +284,33 @@ describe('작업일지에 적기', () => {
     expect(long.notices.join()).toContain('worklog.file-title');
   });
 
+  it('직접 적은 사안처럼 제목에 요약이 없는 것을 알려 주고, planner_worklog_title로 채운다 — 본문은 그대로 (v0.37.0)', async () => {
+    const body = '■ 수집 서버 점검\n\n▶ 점검 완료\n\n■ (홍길동/메신저) 보고서 화면 오류 문의\n\n▶ 원인 확인';
+    await log(FOLDER, TODAY, '수집 서버 점검', body);
+    const add = await run('planner_worklog_add', { title: '알림 설정 변경', acts: [{ text: '알림 설정 변경 완료' }], summary: '알림 설정 변경' });
+    expect(add.untitled).toEqual(['보고서 화면 오류 문의']);
+
+    const look = await run('planner_worklog_title');
+    expect(look).toMatchObject({ file: add.file, untitled: ['보고서 화면 오류 문의'] });
+    const before = await readFile(path.join(root, FOLDER, add.file), 'utf8');
+
+    const item = { title: '보고서 화면 오류 문의', summary: '운영팀 보고서 화면 오류 확인' };
+    const dry = await run('planner_worklog_title', { items: [item], dry_run: true });
+    expect(await readdir(path.join(root, FOLDER))).toContain(add.file);
+    const r = await run('planner_worklog_title', { items: [item] });
+    expect(r).toMatchObject({ file: dry.file, renamed_from: add.file, title_line: dry.title_line });
+    expect(r.file).toBe(`[${TODAY}] 수집 서버 점검, 알림 설정 변경, 운영팀 보고서 화면 오류 확인.txt`);
+    expect(r.untitled).toBeUndefined();
+    const after = await readFile(path.join(root, FOLDER, r.file), 'utf8');
+    expect(after.split('\n').slice(1)).toEqual(before.split('\n').slice(1));
+    expect((await readdir(path.join(root, FOLDER))).filter((n) => n.startsWith(`[${TODAY}]`))).toEqual([r.file]);
+    expect(await readFile(r.backup, 'utf8')).toBe(before);
+
+    expect(await fail('planner_worklog_title', { items: [{ title: '없는 사안', summary: '요약' }] })).toContain('없는 사안');
+    expect(await fail('planner_worklog_title', { items: [{ title: '알림 설정 변경' }] })).toContain('summary');
+    expect(await fail('planner_worklog_title', { date: day(-1) })).toContain('없습니다');
+  });
+
   it('새로 만든 일지의 이름이 바뀌어도 "도구가 만든 일지" 기록이 따라간다 — 지우면 되살리지 않는다', async () => {
     await run('planner_worklog_add', { title: '첫 사안', summary: '첫 작업' });
     const r = await run('planner_worklog_add', { title: '둘째 사안', summary: '둘째 작업' });
@@ -457,6 +484,23 @@ describe('MCP 서버', () => {
     expect(out.map((m) => m.id)).toEqual([1, null, 2, 3]);
     expect(out[1].error.code).toBe(-32700);
     expect(JSON.parse(out[3].result.content[0].text).tasks.map((t: any) => t.title)).toEqual(['첫째']);
+  });
+
+  it('세션이 열려 있는 동안 소스가 바뀌면 다음 요청부터 새것으로 돌고, 도구 목록이 바뀌었다고 알린다 (v0.37.0)', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: Buffer[] = [];
+    output.on('data', (c: Buffer) => chunks.push(c));
+    let left = 0;
+    const newer = { handle: async (e: ToolEnv, m: unknown) => ({ jsonrpc: '2.0', id: (m as { id: number }).id, result: { newer: true, notice: e.notice } }), notice: '새 묶음' };
+    const served = serveStdio(env, input, output, async () => (++left === 2 ? newer : null));
+    for (const id of [1, 2, 3]) input.write(`${JSON.stringify(rpc(id, 'tools/call', { name: 'planner_task_list', arguments: {} }))}\n`);
+    input.end();
+    await served;
+    const out = Buffer.concat(chunks).toString('utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(out.map((m) => m.id ?? m.method)).toEqual([1, 'notifications/tools/list_changed', 2, 3]);
+    expect(out[0].result.newer).toBeUndefined();
+    expect(out.slice(2).map((m) => m.result)).toEqual([{ newer: true, notice: '새 묶음' }, { newer: true, notice: '새 묶음' }]);
   });
 });
 

@@ -71,6 +71,25 @@ export interface EventLink extends EventRef {
   anchor: WorklogAnchor;
 }
 
+/** 일지의 사안 하나 — 같은 사안이 여러 날에 적혀도 하나다(폴더 + 사안 키 + 고객사 표지). 일지에 없는 주간보고 항목은 폴더가 '' */
+export interface CaseRef {
+  folder: string;
+  caseKey: string;
+  client?: string;
+  title: string;
+}
+
+/** 발생 메일(이슈가 시작된 것) · 제조사에 보낸 문의 */
+export type MailKind = 'issue' | 'maker';
+
+/** 사안에 이은 메일 — 사람이 고르거나 뗀 것만 남긴다(앱이 스스로 찾은 것은 다시 찾으면 되므로 남기지 않는다). 메일의 제목·이름은 적지 않는다 */
+export interface CaseMailLink extends CaseRef {
+  threadId: string;
+  kind: MailKind;
+  /** 이 사안의 메일이 아니라고 뗀 것 — 앱이 다시 찾아도 잇지 않는다 */
+  off?: boolean;
+}
+
 export interface PlannerSettings {
   /** 작업일지에서 후보를 찾는 기간(일) */
   lookbackDays: number;
@@ -104,6 +123,8 @@ export interface PlannerState {
   rev: number;
   tasks: Task[];
   links: EventLink[];
+  /** 사안에 이은 메일 — 사람이 정한 것 */
+  mails: CaseMailLink[];
   /** 무시한 후보의 키 */
   hiddenCandidates: string[];
   /** 숨긴 일정 `달력ID/일정ID` */
@@ -132,6 +153,8 @@ export type PlannerOp =
   | { type: 'title.hide'; title: string; hidden: boolean }
   | { type: 'link.set'; link: EventLink }
   | { type: 'link.remove'; ref: EventRef }
+  /** 사안에 메일을 잇거나(on) 뗀다(off). auto는 정한 것을 거두어 앱이 찾은 대로 둔다 */
+  | { type: 'mail.link'; mail: CaseRef & { threadId: string; kind: MailKind }; to: 'on' | 'off' | 'auto' }
   /** 작업일지 폴더의 이름이 바뀌었다 — 그 폴더의 사안을 가리키는 것(할 일·일정 이음·무시한 후보)을 새 이름으로 옮긴다 */
   | { type: 'worklog.folder'; from: string; to: string }
   /** 일지 파일의 이름이 바뀌었다 — 그 파일의 사안을 가리키는 것(할 일·일정 이음)을 새 이름으로 옮긴다. 날짜는 그대로다 */
@@ -375,6 +398,10 @@ export interface MailSearchRequest {
   words?: string;
   /** 이 날 이후의 메일 YYYY-MM-DD */
   since: string;
+  /** 이 날까지 YYYY-MM-DD (그날 포함) — 없으면 지금까지 */
+  until?: string;
+  /** 가져올 스레드 수 (없으면 20, 많아도 50) */
+  max?: number;
   /** 5분 기억을 건너뛰고 다시 찾는다 */
   force?: boolean;
 }
