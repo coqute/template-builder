@@ -17,6 +17,8 @@ export interface ListItem {
   label?: string;
   text: string;
   children: ListItem[];
+  /** 번호 목록의 항목 (`1.` · `2)`) */
+  ordered?: true;
 }
 
 export type MdBlock =
@@ -133,6 +135,7 @@ export function parseBlocks(lines: readonly string[]): MdBlock[] {
         }
         const d = depthOf(m[1]);
         const item = toItem(m[3]);
+        if (/\d/.test(m[2])) item.ordered = true;
         while (stack.length && stack[stack.length - 1][0] >= d) stack.pop();
         if (stack.length) stack[stack.length - 1][1].children.push(item);
         else items.push(item);

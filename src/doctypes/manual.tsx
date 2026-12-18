@@ -191,7 +191,7 @@ function ManualWorkspace() {
             />
           ) : (
             <div ref={scrollRef} className="mn-scroll scrollbar-thin">
-              {doc && <ManualView doc={doc} activeCase={activeCase} />}
+              {doc && <ManualView key={doc.file} doc={doc} activeCase={activeCase} onPickCase={(id) => pick(doc.file, id)} />}
             </div>
           )}
         </main>
