@@ -1,71 +1,140 @@
 /*
- * 확인 절차 — 읽는 화면. 문의 유형은 흐름도(상자 + 화살표 + 묶음 상자), 나머지는 선으로만 가른 글.
- * 채움은 쓰지 않는다(결과를 내는 단추가 없는 화면). 종류는 상자 위의 작은 글과 아이콘 모양으로 가른다.
+ * 확인 절차 — 한눈에 보는 것이 먼저(v0.39.0).
+ * 맨 위 한눈에 표 → 유형 카드(네 칸 흐름 · 첫 회신 문장) → 칸의 머리를 누르면 그 칸의 상세만.
+ * 채움은 쓰지 않는다(결과를 내는 단추가 없는 화면). 가라앉은 바탕은 '붙여 넣을 글'(첫 회신 문장)과 코드에만.
  */
 .mn-scroll { height: 100%; overflow-y: auto; }
-.mn-doc { max-width: 1120px; margin: 0 auto; padding: 22px 28px 64px; font-size: var(--type-body); line-height: 1.65; color: var(--fg-soft); }
-.mn-head { max-width: 760px; padding-bottom: 14px; }
-.mn-sec-h { margin: 28px 0 8px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: var(--type-head); font-weight: 700; line-height: 20px; color: var(--fg); }
-.mn-p { max-width: 760px; margin: 6px 0; }
-.mn-case { margin: 0; padding: 16px 0 18px; scroll-margin-top: 12px; }
-.mn-case + .mn-case { border-top: 1px dashed var(--rule); }
-.mn-case-h { margin: 0 0 6px; font-size: var(--type-body); font-weight: 700; line-height: 18px; color: var(--fg); }
-.mn-case-h > span { margin-right: 4px; font-size: var(--type-fine); }
+.mn-doc { container-type: inline-size; max-width: 1120px; margin: 0 auto; padding: 22px 28px 72px; font-size: var(--type-body); line-height: 1.6; color: var(--fg-soft); }
+.mn-head { padding-bottom: 6px; }
+.mn-sec-h { margin: 30px 0 10px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: var(--type-head); font-weight: 700; line-height: 20px; color: var(--fg); }
+.mn-p { max-width: 720px; margin: 6px 0; }
+/* 제목·절 아래 설명(빈도 근거 같은 메모) — 본문보다 물러나게 */
+.mn-lead { max-width: 820px; margin-top: 4px; font-size: var(--type-note); color: var(--fg-muted); }
+.mn-lead .mn-d-main, .mn-lead .mn-d-sub { color: var(--fg-muted); }
 
-/* ── 흐름도 ── 상자 · 선 · 묶음. 넘치면 가로로 밀어 본다 */
-.mn-flow { display: flex; align-items: center; gap: 0; padding: 4px 2px 6px; overflow-x: auto; }
-.mn-node {
-  display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; column-gap: 10px;
-  flex: 0 0 auto; width: 152px; min-height: 64px; box-sizing: border-box; padding: 9px 12px 9px 10px;
-  border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); background: var(--bg);
-  text-align: left; color: var(--fg); transition: border-color var(--motion-tap, 120ms) ease, box-shadow var(--motion-tap, 120ms) ease;
+/* 표 칸 안의 근거 괄호 */
+.mn-ref { font-size: var(--type-fine); color: var(--fg-muted); }
+.mn-ref .mn-code { font-size: var(--type-fine); }
+
+/* 접고 펴는 화살표 */
+.mn-fold-i { flex: 0 0 auto; transition: transform var(--motion-tap, 120ms) ease; }
+[aria-expanded='true'] .mn-fold-i { transform: rotate(180deg); }
+
+/* ── 한눈에 표 ── 유형 한 줄씩. 유형 이름을 누르면 그 유형으로 */
+.mn-glance .mn-sec-h { margin-top: 18px; }
+.mn-glance-t { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.mn-glance-t th, .mn-glance-t td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; line-height: 1.5; }
+.mn-glance-t thead th { padding-top: 0; border-bottom-color: var(--rule-strong); font-size: var(--type-fine); font-weight: 600; color: var(--fg-muted); }
+.mn-glance-t thead th:first-child { width: 25%; }
+.mn-glance-t tbody td { color: var(--fg-soft); }
+.mn-glance-t tbody tr:hover > * { background: var(--bg-sunken); }
+.mn-glance-go { display: block; width: 100%; padding: 0; text-align: left; font-weight: 600; color: var(--fg); }
+.mn-glance-go:hover { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.mn-glance-go:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+/* 핵심 글을 ` · `로 이은 것은 줄로 나눈다 */
+.mn-lines { margin: 0; padding: 0; list-style: none; }
+.mn-lines > li { position: relative; padding-left: 10px; }
+.mn-lines > li::before { content: '-'; position: absolute; left: 0; color: var(--fg-muted); }
+
+/* ── 유형 카드 ── */
+.mn-case { padding: 18px 0 20px; scroll-margin-top: 12px; }
+.mn-case + .mn-case { border-top: 1px dashed var(--rule-strong); }
+.mn-case[data-active] .mn-case-h { text-decoration: underline; text-decoration-color: var(--fg-muted); text-underline-offset: 4px; }
+.mn-case-h { margin: 0 0 10px; font-size: var(--type-head); font-weight: 700; line-height: 20px; color: var(--fg); }
+.mn-case-h > span { margin-right: 4px; font-size: var(--type-fine); vertical-align: 2px; }
+
+/* 네 칸 흐름 — ① → ② → ③ ┄ 원인. 칸 높이를 맞춰 나란히 읽게 */
+.mn-steps { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr) 20px minmax(0, 1.3fr) 20px minmax(0, 1fr); align-items: stretch; }
+.mn-stepbox { display: flex; flex-direction: column; min-width: 0; padding: 10px 12px 12px; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); background: var(--bg); color: var(--fg); }
+.mn-stepbox[data-step='cause'] { border-style: dashed; }
+/* 연 칸 — 채우지 않고 테를 굵게 */
+.mn-stepbox[data-open] { border-style: solid; border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+.mn-stepbox-h { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: var(--type-fine); font-weight: 600; line-height: 16px; color: var(--fg-muted); text-align: left; }
+/* 머리가 단추일 때 — 칸의 윗부분 전체가 누르는 자리 */
+button.mn-stepbox-h { width: calc(100% + 24px); margin: -10px -12px 0; padding: 10px 12px 6px; }
+button.mn-stepbox-h:hover, .mn-stepbox[data-open] > .mn-stepbox-h { color: var(--fg); }
+button.mn-stepbox-h:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.mn-stepbox-more { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; font-weight: 400; }
+.mn-num { display: inline-grid; flex: 0 0 auto; place-items: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%; font-size: var(--type-fine); font-weight: 600; line-height: 1; }
+.mn-stepbox-b { font-size: var(--type-body); line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
+.mn-arrow { position: relative; align-self: center; height: 1px; margin: 0 3px; background: var(--fg-muted); }
+.mn-arrow::after { content: ''; position: absolute; top: -4px; right: -1px; border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; border-left: 6px solid var(--fg-muted); }
+.mn-arrow-loose { background: repeating-linear-gradient(to right, var(--fg-muted) 0 3px, transparent 3px 6px); }
+.mn-arrow-loose::after { display: none; }
+.mn-branches { margin: 0; padding: 0; list-style: none; }
+.mn-branches > li { padding: 3px 0; }
+.mn-branches > li + li { border-top: 1px dashed var(--rule); }
+.mn-when { font-weight: 600; color: var(--fg); }
+.mn-to { margin: 0 4px; color: var(--fg-muted); }
+
+/* 첫 회신 문장 — 그대로 붙여 넣는 글 */
+.mn-say { display: flex; align-items: flex-start; gap: 12px; margin-top: 10px; padding: 9px 10px 9px 12px; border-left: 2px solid var(--fg); background: var(--bg-sunken); color: var(--fg); }
+.mn-say-k { flex: 0 0 auto; padding-top: 1px; font-size: var(--type-fine); font-weight: 600; line-height: 20px; color: var(--fg-muted); }
+.mn-say > p { margin: 0; line-height: 1.6; }
+.mn-copy { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 1px solid var(--rule-input); border-radius: var(--radius-sharp); background: var(--bg-elevated); font-size: var(--type-note); color: var(--fg); }
+.mn-copy:hover { border-color: var(--fg); }
+.mn-copy:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+/* ── 자세히 ── 누른 칸의 상세만. 사실 하나에 한 줄, 줄 폭은 좁게, 근거는 항목 아래 작은 줄 */
+.mn-detail { margin-top: 12px; padding: 2px 0 4px 16px; border-left: 2px solid var(--fg); }
+.mn-detail-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 720px; margin-bottom: 4px; }
+.mn-detail-t { display: inline-flex; align-items: center; gap: 6px; font-size: var(--type-body); font-weight: 700; color: var(--fg); }
+.mn-detail-x { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-sharp); color: var(--fg-muted); }
+.mn-detail-x:hover { background: var(--bg-sunken); color: var(--fg); }
+.mn-detail-x:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.mn-d-h { margin: 16px 0 6px; font-size: var(--type-note); font-weight: 700; line-height: 18px; color: var(--fg); }
+
+.mn-d-list { max-width: 720px; margin: 0; padding: 0; list-style: none; }
+.mn-d-item { padding: 7px 0; }
+.mn-d-list:not(.mn-d-nested) > .mn-d-item + .mn-d-item { border-top: 1px solid var(--rule); }
+.mn-d-label { font-size: var(--type-note); font-weight: 600; color: var(--fg); }
+.mn-d-main { margin: 0; line-height: 1.6; color: var(--fg); }
+.mn-d-sub { position: relative; margin: 2px 0 0; padding-left: 12px; line-height: 1.6; color: var(--fg-soft); }
+.mn-d-sub::before { content: '-'; position: absolute; left: 0; color: var(--fg-muted); }
+.mn-d-refs { margin: 3px 0 0; font-size: var(--type-fine); line-height: 1.55; color: var(--fg-muted); overflow-wrap: anywhere; }
+.mn-d-refs > span { margin-right: 6px; padding: 0 4px; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); }
+.mn-d-refs .mn-code { font-size: var(--type-fine); color: var(--fg-muted); }
+.mn-d-nested { margin: 4px 0 0 2px; padding-left: 12px; border-left: 1px solid var(--rule); }
+.mn-d-nested > .mn-d-item { padding: 4px 0; }
+.mn-d-ol { counter-reset: mn-n; }
+.mn-d-ol > .mn-d-item { position: relative; padding-left: 22px; counter-increment: mn-n; }
+.mn-d-ol > .mn-d-item::before { content: counter(mn-n) '.'; position: absolute; top: 7px; left: 0; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.mn-d-ol.mn-d-nested > .mn-d-item::before { top: 4px; }
+
+/* 갈래 — 조건 | 조치 */
+.mn-br { max-width: 880px; }
+.mn-br-row { display: grid; grid-template-columns: minmax(140px, 28%) minmax(0, 1fr); column-gap: 18px; padding: 8px 0; }
+.mn-br-row + .mn-br-row { border-top: 1px solid var(--rule); }
+.mn-br-row[data-plain] { grid-template-columns: minmax(0, 1fr); }
+.mn-br-when { font-weight: 600; line-height: 1.6; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
+.mn-br-then { min-width: 0; }
+
+/* 실제로 보낸 회신 — 인용 블록과 그 아래 덧말(날짜 · 제목) */
+.mn-qs { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+.mn-q { margin: 0; padding: 2px 0 2px 12px; border-left: 2px solid var(--rule-strong); }
+.mn-q > blockquote { margin: 0; line-height: 1.6; color: var(--fg); }
+.mn-q > figcaption { margin-top: 2px; font-size: var(--type-fine); color: var(--fg-muted); }
+
+/* ── 유형이 없는 절 ── 접어 두고 찾아볼 때만 편다 */
+.mn-fold { border-top: 1px solid var(--rule); }
+:not(.mn-fold) + .mn-fold { margin-top: 26px; }
+.mn-fold-h { margin: 0; }
+.mn-fold-h > button { display: flex; width: 100%; align-items: center; gap: 6px; padding: 11px 0; text-align: left; font-size: var(--type-head); font-weight: 700; line-height: 20px; color: var(--fg); }
+.mn-fold-h > button:hover { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 4px; }
+.mn-fold-h > button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.mn-fold-b { padding: 0 0 18px 21px; }
+
+@container (max-width: 760px) {
+  .mn-steps { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .mn-arrow { justify-self: center; width: 1px; height: 14px; margin: 2px 0; }
+  .mn-arrow::after { top: auto; right: -4px; bottom: -1px; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; border-top: 6px solid var(--fg-muted); border-bottom: 0; }
+  .mn-arrow-loose { background: repeating-linear-gradient(to bottom, var(--fg-muted) 0 3px, transparent 3px 6px); }
+  .mn-glance-t thead th:first-child { width: 34%; }
+  .mn-br-row { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
 }
-.mn-node:hover { border-color: var(--fg-muted); }
-.mn-node:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-/* 고른 상자 — 채우지 않고 테를 굵게 */
-.mn-node[aria-pressed='true'] { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
-.mn-node-ic { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--rule-strong); border-radius: 50%; color: var(--fg-soft); }
-.mn-node[aria-pressed='true'] .mn-node-ic { border-color: var(--fg); color: var(--fg); }
-.mn-node-t { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
-.mn-node-t > small { font-size: var(--type-fine); line-height: 14px; color: var(--fg-muted); }
-.mn-node-t > b {
-  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  font-size: var(--type-body); font-weight: 600; line-height: 17px; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere;
-}
+@media (prefers-reduced-motion: reduce) { .mn-fold-i { transition: none; } }
 
-/* 선 — 오른쪽 끝에 화살촉. 점선은 꼭 이어지지는 않는 관계(흔한 원인) */
-.mn-link { position: relative; flex: 0 0 32px; height: 1px; background: var(--fg-muted); transform-origin: left center; }
-.mn-link::after { content: ''; position: absolute; top: -4px; right: -1px; border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; border-left: 7px solid var(--fg-muted); }
-.mn-link[data-loose] { background: repeating-linear-gradient(to right, var(--fg-muted) 0 4px, transparent 4px 8px); }
-.mn-link[data-loose]::after { display: none; }
-.mn-link-dot { position: absolute; top: -3.5px; left: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--fg); }
-
-/* 묶음 상자 — 답에 따른 갈래를 세로로 쌓는다 */
-.mn-group { position: relative; display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 26px 12px 12px; border-radius: var(--radius-sharp); background: var(--bg-sunken); }
-.mn-group-name { position: absolute; top: 6px; left: 14px; font-size: var(--type-fine); line-height: 14px; color: var(--fg-muted); }
-
-/* 고른 상자의 전체 글 */
-.mn-detail { display: grid; grid-template-columns: 96px minmax(0, 760px); column-gap: 14px; margin-top: 12px; padding: 10px 0 0 2px; }
-.mn-detail-kind { font-size: var(--type-note); font-weight: 600; line-height: 21px; color: var(--fg); }
-.mn-detail-body > p { margin: 0 0 4px; }
-.mn-source { max-width: 856px; margin: 8px 0 0 112px; font-size: var(--type-note); line-height: 1.6; color: var(--fg-muted); }
-.mn-source > span { color: var(--fg-soft); font-weight: 600; }
-.mn-source .mn-ul { margin: 2px 0; }
-
-/* 고르기 창에서 이 유형을 골랐을 때 — 선이 왼쪽부터 차례로 한 번 그어진다 */
-.mn-flowcase[data-active] .mn-link { animation: mn-draw 260ms ease-out both; animation-delay: calc(var(--i, 0) * 110ms); }
-@keyframes mn-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) { .mn-flowcase[data-active] .mn-link { animation: none; } }
-
-.mn-say { display: flex; align-items: flex-start; gap: 8px; margin-top: 6px; padding: 8px 10px; border-left: 2px solid var(--fg); background: var(--bg-sunken); color: var(--fg); }
-.mn-say > p { margin: 0; }
-.mn-origin { margin-top: 10px; font-size: var(--type-note); color: var(--fg-muted); }
-.mn-origin-h { margin-bottom: 2px; font-weight: 600; color: var(--fg-soft); }
-.mn-origin > p { margin: 0 0 4px; }
-.mn-ul, .mn-ol { margin: 4px 0; padding-left: 18px; }
-.mn-ul { list-style: '- '; }
-.mn-ol { list-style: decimal; }
-.mn-ul .mn-ul { margin: 2px 0; }
 .mn-code { padding: 0 4px; border-radius: var(--radius-sharp); background: var(--bg-sunken); font-family: var(--font-code); font-size: var(--type-note); color: var(--fg); overflow-wrap: anywhere; }
 .mn-pre { margin: 8px 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--radius-sharp); background: var(--bg-sunken); font-family: var(--font-code); font-size: var(--type-note); line-height: 1.55; color: var(--fg); }
 .mn-table-wrap { margin: 8px 0; overflow-x: auto; }
