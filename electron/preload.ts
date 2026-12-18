@@ -19,6 +19,7 @@ import type {
   WorklogStatResult,
 } from './worklog-types';
 import type { FolderActionResult, FolderListResult, FolderRef, FolderRootsResult } from './folders-types';
+import type { ManualActionResult, ManualReadResult } from './manual-types';
 import type {
   CalendarDeleteResult,
   CalendarEventsRequest,
@@ -147,6 +148,11 @@ const api = {
   foldersList: (ref: FolderRef) => ipcRenderer.invoke('folders:list', ref) as Promise<FolderListResult>,
   foldersOpen: (ref: FolderRef) => ipcRenderer.invoke('folders:open', ref) as Promise<FolderActionResult>,
   foldersReveal: (ref: FolderRef) => ipcRenderer.invoke('folders:reveal', ref) as Promise<FolderActionResult>,
+  // 확인 절차 — 매뉴얼 폴더의 .md를 읽는다. 고치는 일은 기본 프로그램으로 연 파일에서
+  manualRead: () => ipcRenderer.invoke('manual:read') as Promise<ManualReadResult>,
+  manualPick: () => ipcRenderer.invoke('manual:pick') as Promise<ManualActionResult>,
+  manualOpen: (name: string) => ipcRenderer.invoke('manual:open', name) as Promise<ManualActionResult>,
+  manualReveal: () => ipcRenderer.invoke('manual:reveal') as Promise<ManualActionResult>,
   // 플래너 — 홈 화면의 할 일 저장소. 고치는 길은 plannerApply(동작 하나)뿐이다
   plannerGet: () => ipcRenderer.invoke('planner:get') as Promise<PlannerResult>,
   plannerApply: (op: PlannerOp) => ipcRenderer.invoke('planner:apply', op) as Promise<PlannerResult>,
