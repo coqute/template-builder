@@ -32,7 +32,7 @@ import { checkDraft, EXAMPLE_DRAFTS, exampleWeek, FILE_TITLE_MAX, renderCase, re
 import { checkWeekly } from '../src/rules/weeklyCheck';
 import { applyCustomerSettings, caseClient, caseTag, customerNames, folderDefaultClient, isCustomerFolder } from '../src/worklog/customers';
 import { appendBlockText, caseKey, newWorklogText, parseWorklog, type WlBlock } from '../src/worklog/format';
-import { newTitle, withClient, withSummary } from '../src/worklog/titleSummary';
+import { newTitle, untitledCases, withClient, withSummary } from '../src/worklog/titleSummary';
 
 export const SERVER_NAME = 'tb-planner';
 /** 알고 있는 MCP 규격 날짜 — 최신 것부터. 모르는 날짜를 요청받으면 맨 앞 것으로 답한다 */
@@ -686,6 +686,12 @@ async function renameLog(env: ToolEnv, dir: string, folder: string, from: string
   return to;
 }
 
+/** 제목에 요약이 없는 사안 — 손으로 적었거나 다른 길로 들어온 것. 있을 때만 결과에 싣는다 */
+function untitledNote(text: string): { untitled?: string[]; untitled_hint?: string } {
+  const left = untitledCases(text).map((b) => b.title);
+  return left.length ? { untitled: left, untitled_hint: '이 사안들은 일지의 제목에 요약이 없습니다 — planner_worklog_title의 items로 요약을 더하세요.' } : {};
+}
+
 async function topFolders(root: string): Promise<string[]> {
   return (await fs.readdir(root, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
 }
@@ -778,6 +784,7 @@ async function worklogAdd(env: ToolEnv, args: Args): Promise<unknown> {
     ...(fixed.length ? { fixed } : {}),
     ...(notices.length ? { notices } : {}),
     ...(file.backup ? { backup: file.backup } : {}),
+    ...untitledNote(file.text),
     rules: rulesVersion(),
   });
 
@@ -947,6 +954,61 @@ const CASE_SCHEMA: Schema = {
 
 const obj = (properties: Schema, required: string[] = []): Schema => ({ type: 'object', properties, required, additionalProperties: false });
 
+/**
+ * 이미 적힌 사안의 요약을 그날 일지의 첫 줄 제목과 파일 이름에 더한다 — 본문은 건드리지 않는다.
+ * items 없이 부르면 제목에 없는 사안만 알려 준다(쓰지 않는다).
+ */
+async function worklogTitle(env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['date', 'folder', 'items', 'dry_run']);
+  const day = writeDate(env, args);
+  const root = await worklogRoot(env);
+  const folder = await writeFolder(root, args, undefined);
+  const dir = path.join(root, folder);
+  const sameDay = (await datedFiles(dir)).filter((f) => f.date === day);
+  if (sameDay.length !== 1) throw new ToolError(sameDay.length ? `${day} 일지가 ${sameDay.length}개라 고를 수 없습니다 — 하나로 합친 뒤 다시 하세요.` : `${day} 일지가 없습니다(${folder}).`);
+  const name = sameDay[0].name;
+  const file = worklogFile(root, folder, name);
+  if (args.items !== undefined && !Array.isArray(args.items)) throw new ToolError('items는 [{title, summary}] 배열입니다.');
+  const items = ((args.items as unknown[] | undefined) ?? []).map((v) => {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+    const title = oneLine(o.title ?? '', 'items.title');
+    const summary = oneLine(o.summary ?? '', 'items.summary');
+    if (!title || !summary) throw new ToolError('items의 칸마다 title(일지에 적힌 사안 제목)과 summary(더할 요약)가 필요합니다.');
+    return { title, summary };
+  });
+  const notices: string[] = [];
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const buf = await fs.readFile(file);
+    const d = decodeWorklog(buf);
+    if (d.legacyEncoding) throw new ToolError(`${day} 일지가 UTF-8이 아닙니다 — 앱에서 열어 저장한 뒤 다시 하세요.`);
+    const blocks = parseWorklog(d.text).blocks.filter((b) => b.kind === 'case');
+    const result = (text: string, now: string, more: object = {}) => ({ date: day, folder, file: now, title_line: text.split('\n', 1)[0], ...more, ...untitledNote(text), ...(notices.length ? { notices } : {}), rules: rulesVersion() });
+    if (!items.length) return result(d.text, name);
+
+    let next = { text: d.text, name };
+    for (const it of items) {
+      const b = blocks.find((x) => caseKey(x) === caseKey({ title: it.title }));
+      if (!b) throw new ToolError(`그 일지에 없는 사안입니다: ${it.title} (있는 사안: ${blocks.map((x) => x.title).join(' / ')})`);
+      const { draft, findings } = checkDraft({ title: b.title, summary: it.summary, notes: [], acts: [], deliverables: [] });
+      const bad = findings.filter((f) => f.rule === 'worklog.summary' && f.action !== 'fixed');
+      if (attempt === 0) notices.push(...bad.map(ruleLine));
+      const r = withSummary(next.text, next.name, withClient(draft.summary ?? it.summary, caseTag(folder, b.client)));
+      if (r.skipped.includes('title')) throw new ToolError('일지의 첫 줄에 "[날짜] 제목"이 없어 요약을 더할 수 없습니다.');
+      if (r.skipped.includes('name') && attempt === 0) notices.push(`[worklog.file-title] 파일 이름의 제목이 ${FILE_TITLE_MAX}자를 넘게 되어 요약을 첫 줄 제목에만 더했습니다.`);
+      next = { text: r.text, name: r.name };
+    }
+    if (next.text === d.text && next.name === name) return result(d.text, name, { unchanged: true });
+    if (bool(args, 'dry_run') ?? false) return result(next.text, next.name, { dry_run: true });
+    const backup = await backupWorklog(env, folder, name, day, buf);
+    if (!(await fs.readFile(file)).equals(buf)) continue;
+    await writeFileAtomic(file, encodeWorklog(next.text, d.bom, d.crlf), { prefix: '.tb-worklog-', fallbackDirect: true });
+    const now = await renameLog(env, dir, folder, name, next.name, notices);
+    return result(next.text, now, { ...(now !== name ? { renamed_from: name } : {}), backup });
+  }
+  throw new ToolError('일지가 계속 바뀌고 있어 쓰지 못했습니다 — 잠시 뒤 다시 하세요.');
+}
+
 export const TOOLS: readonly ToolDef[] = [
   {
     name: 'planner_overview',
@@ -1084,6 +1146,23 @@ export const TOOLS: readonly ToolDef[] = [
     run: worklogAdd,
   },
   {
+    name: 'planner_worklog_title',
+    description:
+      '그날 일지에 이미 적힌 사안의 요약을 첫 줄 제목과 파일 이름 끝에 더한다(본문은 그대로). 사용자가 직접 적은 사안처럼 제목에 요약이 없는 것을 채울 때 쓴다. items 없이 부르면 쓰지 않고 제목에 없는 사안(untitled)만 알려 준다.',
+    inputSchema: obj({
+      items: {
+        type: 'array',
+        description: '더할 요약들 — title은 untitled나 일지에 적힌 사안 제목 그대로, summary는 planner_worklog_add와 같은 모양(30자 안팎)',
+        items: obj({ title: { type: 'string' }, summary: { type: 'string' } }, ['title', 'summary']),
+      },
+      date: { type: 'string', description: `YYYY-MM-DD — 기본은 오늘, ${WRITE_BACK_DAYS}일 전까지` },
+      folder: { type: 'string', description: '일지 폴더 이름 — 주지 않으면 고객사 폴더' },
+      dry_run: { type: 'boolean' },
+    }),
+    readOnly: false,
+    run: worklogTitle,
+  },
+  {
     name: 'planner_rules',
     description:
       '작업일지(worklog)·주간보고(weekly)·할 일(task)의 지금 규칙과 본보기. 일지나 주간보고를 쓰기 전에 읽는다 — 앱·채팅·루틴이 모두 이 규칙을 쓰고, 규칙은 여기 말고 다른 곳에 적혀 있지 않다. version은 규칙 판 번호로, 쓰기 도구의 결과에도 실린다.',
@@ -1139,6 +1218,7 @@ const INSTRUCTIONS = [
   '- 일지 사안은 planner_worklog_find_case로 찾고, 돌려받은 case를 다른 도구에 그대로 넘긴다.',
   '- 달력 일정의 시각·제목을 바꾸거나 새로 잡는 일은 달력 도구로 한다. 여기서는 일정 ID를 할 일·사안에 잇기만 한다(planner_event_link).',
   '- 일지에 적으라고 하면: planner_rules {scope: "worklog"}로 규칙을 읽는다 → planner_worklog_find_case로 이어지는 사안인지 본다 → planner_worklog_add로 적는다. 일지 파일을 직접 고치지 않는다.',
+  '- 결과에 untitled가 있으면(제목에 요약이 없는 사안) planner_worklog_title로 그 사안의 요약을 더한다. 첫 줄 제목이나 파일 이름을 직접 고치지 않는다.',
   '- planner_worklog_add가 줄을 돌려보내면 그 까닭대로 고쳐 다시 낸다. 검사를 피하려고 파일에 직접 쓰지 않는다.',
   '- 주간보고를 쓸 때는 planner_rules {scope: "weekly"}로 규칙을 읽고, 쓴 뒤 planner_weekly_check로 검사한다.',
   '- 고친 것은 앱에 "바뀜"으로 표시되고, planner_undo나 앱의 바뀐 기록에서 되돌릴 수 있다.',
@@ -1180,7 +1260,7 @@ export async function handleRpc(env: ToolEnv, msg: unknown): Promise<unknown> {
       const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
       return ok({
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: {} },
+        capabilities: { tools: { listChanged: true } },
         serverInfo: { name: SERVER_NAME, version: APP_VERSION },
         instructions: INSTRUCTIONS,
       });
@@ -1207,8 +1287,22 @@ export async function handleRpc(env: ToolEnv, msg: unknown): Promise<unknown> {
   }
 }
 
-/** 표준 입력으로 받은 메시지를 차례로 처리해 표준 출력에 답한다 — 입력이 닫히면 끝난다 */
-export async function serveStdio(env: ToolEnv, input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stdout): Promise<void> {
+/** 실행기가 넘기는 "소스가 바뀌었으면 새로 묶은 것" — 그대로면 null */
+export type Reload = () => Promise<{ handle: typeof handleRpc; notice: string } | null>;
+
+/**
+ * 표준 입력으로 받은 메시지를 차례로 처리해 표준 출력에 답한다 — 입력이 닫히면 끝난다.
+ * 서버는 세션이 열려 있는 동안 계속 돈다. 그 사이 규칙이나 도구가 바뀌면 다음 요청부터 새것으로 돌고 도구 목록이 바뀌었다고 알린다 —
+ * 전에는 먼저 열어 둔 세션이 옛 규칙으로 일지를 썼다(2026-12-17, 요약 없이 들어간 사안).
+ */
+export async function serveStdio(
+  env: ToolEnv,
+  input: NodeJS.ReadableStream = process.stdin,
+  output: NodeJS.WritableStream = process.stdout,
+  reload?: Reload,
+): Promise<void> {
+  let handle: typeof handleRpc = handleRpc;
+  let now = env;
   const rl = createInterface({ input, crlfDelay: Infinity });
   let chain: Promise<void> = Promise.resolve();
   const send = (msg: unknown) => {
@@ -1225,7 +1319,14 @@ export async function serveStdio(env: ToolEnv, input: NodeJS.ReadableStream = pr
         return;
       }
       try {
-        const res = await handleRpc(env, msg);
+        const method = (msg as RpcRequest | null)?.method;
+        const fresh = method === 'tools/call' || method === 'tools/list' ? await reload?.().catch(() => null) : null;
+        if (fresh) {
+          handle = fresh.handle;
+          now = { ...env, notice: fresh.notice || undefined };
+          send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+        }
+        const res = await handle(now, msg);
         if (res !== null) send(res);
       } catch (err) {
         send(rpcError((msg as RpcRequest | null)?.id, -32603, err instanceof Error ? err.message : String(err)));
@@ -1257,12 +1358,12 @@ async function readAll(input: NodeJS.ReadableStream): Promise<string> {
 }
 
 /** 명령줄 진입점 — 종료 코드를 돌려준다. `notice`는 실행기(scripts/planner-tool.mjs)가 전하는 말 */
-export async function main(argv: readonly string[], notice = ''): Promise<number> {
+export async function main(argv: readonly string[], notice = '', reload?: Reload): Promise<number> {
   const rest = argv.filter((a) => !a.startsWith('--'));
   const env: ToolEnv = { ...defaultEnv(argv.includes('--by=app') ? 'app' : 'claude'), ...(notice ? { notice } : {}) };
   const [cmd, name, raw] = rest;
   if (cmd === 'mcp') {
-    await serveStdio(env);
+    await serveStdio(env, process.stdin, process.stdout, reload);
     return 0;
   }
   if (cmd === 'tools') {

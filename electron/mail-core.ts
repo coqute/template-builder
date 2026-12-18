@@ -12,7 +12,7 @@
  * - 쓰지 않는다(읽기만). 메일 내용은 파일로 남기지 않는다.
  * - 토큰을 어디서 받는지는 모른다(deps.getToken) — 달력 호출과 같은 세션 도우미를 쓴다.
  */
-import { isoOf } from '../src/lib/dates';
+import { addDays, isoOf } from '../src/lib/dates';
 import type { MailFailure, MailMessage, MailSearchRequest, MailThreadInfo } from '../src/planner/types';
 import { FetchNetworkError, session, type CalendarDeps, type Send } from './calendar-core';
 
@@ -28,6 +28,8 @@ const READ_SCOPES = new Set(['gmail.readonly', 'gmail.modify', 'https://mail.goo
 
 /** 한 번에 제목을 가져오는 스레드 수 — 최근 것부터. 화면이 이 가운데 사안과 가까운 것을 추려 보인다 */
 export const SEARCH_MAX = 20;
+/** 부르는 쪽이 늘려 달라고 해도 이만큼까지 — 묶음 요청 하나에 실을 만한 수 */
+export const SEARCH_LIMIT = 50;
 /** 한 번에 찾는 사람 수 */
 const WHO_MAX = 3;
 /** 스레드에서 읽는 메일 수 — 넘으면 첫 메일과 최근 것들만 */
@@ -59,7 +61,7 @@ function plain(s: string): string {
  * Gmail 검색식 — 그 사람이 보냈거나 받은(참조 포함) 메일, 그날 이후, 채팅·임시보관 제외.
  * 사람은 이름이나 주소 — Gmail은 `from:"이름"`으로 머리글의 표시 이름도 찾는다. 쉼표로 여럿이면 그중 누구든(셋까지).
  */
-export function mailQuery(req: Pick<MailSearchRequest, 'who' | 'words' | 'since'>): string | null {
+export function mailQuery(req: Pick<MailSearchRequest, 'who' | 'words' | 'since' | 'until'>): string | null {
   const names = [...new Set((req.who ?? '').split(/\s*[,·;]\s*/).map(plain).filter(Boolean))].slice(0, WHO_MAX);
   if (names.length === 0) return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(req.since ?? '');
@@ -67,6 +69,9 @@ export function mailQuery(req: Pick<MailSearchRequest, 'who' | 'words' | 'since'
   const words = plain(req.words ?? '');
   if (words) parts.push(words);
   if (m) parts.push(`after:${m[1]}/${m[2]}/${m[3]}`);
+  // Gmail의 before는 그날을 넣지 않는다 — 그날까지 찾으려면 다음 날을 적는다
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(req.until ?? '') ? addDays(req.until as string, 1).split('-') : null;
+  if (until) parts.push(`before:${until.join('/')}`);
   parts.push('-in:chats', '-in:drafts');
   return parts.join(' ');
 }
@@ -172,7 +177,7 @@ export async function searchThreads(deps: MailDeps, req: MailSearchRequest): Pro
   if (!query) return { ok: false, code: 'unknown', message: '찾을 사람을 적어 주세요.' };
   return guard(async () => {
     const send = session(deps);
-    const list = await send('GET', `${API}/threads?q=${encodeURIComponent(query)}&maxResults=${SEARCH_MAX}`);
+    const list = await send('GET', `${API}/threads?q=${encodeURIComponent(query)}&maxResults=${Math.min(SEARCH_LIMIT, Math.max(1, req.max ?? SEARCH_MAX))}`);
     if (!list.ok) return failure(list);
     const json = await readJson(list);
     const ids = (Array.isArray(json.threads) ? (json.threads as Array<{ id?: unknown }>) : []).map((t) => t.id).filter((id): id is string => typeof id === 'string' && !!id);

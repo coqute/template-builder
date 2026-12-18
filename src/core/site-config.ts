@@ -28,6 +28,8 @@ export interface SiteConfig {
   /** 예전 기본값 — 사용자가 바꾸지 않고 저장된 값이면 새 기본값으로 옮긴다 */
   legacyCompany: string;
   customers: readonly CustomerAlias[];
+  /** 제조사에 보내는 문의를 부르는 이름 — 사안에 이은 메일의 표지에 쓴다(받는 주소는 문의 서식 파일에 있다) */
+  makerLabel: string;
   /** 머리 괄호에 담당자 대신 팀명을 쓴 것으로 보는 낱말 — 주간보고 검증 스크립트 */
   teamHint: RegExp;
   /** Gmail OAuth 자격증명 폴더 — 홈 폴더 기준 경로(oauth-client.json·token.json을 읽기만 한다) */
@@ -52,6 +54,7 @@ export const EXAMPLE_SITE: SiteConfig = {
       oldTokens: ['ABZ+', '제트플러스', 'AB제트플러스', 'AB 제트플러스', 'Z+'],
     },
   ],
+  makerLabel: '제조사 문의',
   teamHint: /SRE|NMS|IDC|개발팀$|^현장$/,
   gmailCredDir: '.template-builder/gmail-credentials',
   mailSanitizer: { root: '.template-builder/mail-sanitizer', entry: 'engine.ts' },

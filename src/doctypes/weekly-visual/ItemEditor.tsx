@@ -7,6 +7,7 @@ import {
   CornerDownRight,
   IndentDecrease,
   IndentIncrease,
+  Mails,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -50,6 +51,8 @@ interface ItemEditorProps {
   onClientCommit: () => void;
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
+  /** 이 건의 일지와 메일을 한 창에서 본다 — 누른 단추의 자리와 함께 */
+  onOverview?: (at: DOMRect) => void;
   onContinue: (date: string) => void;
   onAddBlock: (kind: ContentBlock['kind']) => void;
   onUpdateBlock: (ci: number, block: ContentBlock) => void;
@@ -196,6 +199,7 @@ export function ItemEditor({
   onClientCommit,
   onMove,
   onRemove,
+  onOverview,
   onContinue,
   onAddBlock,
   onUpdateBlock,
@@ -336,6 +340,11 @@ export function ItemEditor({
           onChange={(v) => onField({ channel: v })}
         />
         <span className={`vx-tools ${addOpen || continueOpen ? 'vx-tools--open' : ''}`}>
+          {onOverview && (
+            <IconBtn title="모아 보기 — 이 건의 일지 기록과 메일·문의를 한 창에서 봅니다" onClick={() => rootRef.current && onOverview(rootRef.current.getBoundingClientRect())}>
+              <Mails size={13} />
+            </IconBtn>
+          )}
           {continueDates.length > 0 && (
             <span className="relative" data-continue-menu={continueOpen ? '' : undefined}>
               <IconBtn

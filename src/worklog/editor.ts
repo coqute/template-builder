@@ -144,6 +144,8 @@ export interface LinePin {
   id: string;
   /** 끝낸 할 일만 달린 줄 — 옅게 그린다 */
   done?: boolean;
+  /** 이어진 메일 — 홈으로 가지 않고 이 자리에서 모아 보는 창을 연다 */
+  mail?: boolean;
 }
 
 export const setPins = StateEffect.define<LinePin[]>();
@@ -151,23 +153,23 @@ export const setPins = StateEffect.define<LinePin[]>();
 class PinWidget extends WidgetType {
   constructor(
     readonly pin: LinePin,
-    readonly onClick: (id: string) => void,
+    readonly onClick: (id: string, at: DOMRect) => void,
   ) {
     super();
   }
   eq(other: PinWidget): boolean {
-    return other.pin.id === this.pin.id && other.pin.label === this.pin.label && !!other.pin.done === !!this.pin.done;
+    return other.pin.id === this.pin.id && other.pin.label === this.pin.label && !!other.pin.done === !!this.pin.done && !!other.pin.mail === !!this.pin.mail;
   }
   toDOM(): HTMLElement {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = this.pin.done ? 'wl-pin is-done' : 'wl-pin';
-    b.textContent = `${this.pin.label} ↗`;
-    b.title = '홈의 그 항목으로 갑니다 — 이 표지는 화면에만 있고 파일에는 들어가지 않습니다';
+    b.className = `wl-pin${this.pin.done ? ' is-done' : ''}${this.pin.mail ? ' is-mail' : ''}`;
+    b.textContent = this.pin.mail ? this.pin.label : `${this.pin.label} ↗`;
+    b.title = `${this.pin.mail ? '이 사안의 일지와 메일을 한 창에서 봅니다 (Ctrl+Shift+M)' : '홈의 그 항목으로 갑니다'} — 이 표지는 화면에만 있고 파일에는 들어가지 않습니다`;
     // mousedown에서 막아야 편집기 커서가 움직이지 않는다
     b.onmousedown = (e) => {
       e.preventDefault();
-      this.onClick(this.pin.id);
+      this.onClick(this.pin.id, b.getBoundingClientRect());
     };
     return b;
   }
@@ -176,7 +178,7 @@ class PinWidget extends WidgetType {
   }
 }
 
-export function worklogPins(onClick: (id: string) => void): Extension {
+export function worklogPins(onClick: (id: string, at: DOMRect) => void): Extension {
   return StateField.define<DecorationSet>({
     create: () => Decoration.none,
     update(deco, tr) {

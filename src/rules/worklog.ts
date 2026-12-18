@@ -328,7 +328,7 @@ export const WORKLOG_RULES: readonly Rule[] = [
     scope: 'worklog',
     part: PLACE,
     only: 'tool',
-    say: `새 일지의 제목은 첫 사안의 summary고, 그 뒤 사안의 summary가 ", "로 이어진다. 파일 이름의 제목이 ${FILE_TITLE_MAX}자를 넘게 되면 첫 줄 제목에만 더하고 파일 이름은 그대로 둔다.`,
+    say: `새 일지의 제목은 첫 사안의 summary고, 그 뒤 사안의 summary가 ", "로 이어진다. 파일 이름의 제목이 ${FILE_TITLE_MAX}자를 넘게 되면 첫 줄 제목에만 더하고 파일 이름은 그대로 둔다. 그날 일지에 있는 사안은 누가 적었든 모두 제목에 요약이 있어야 한다 — 결과의 untitled에 사안이 나오면 planner_worklog_title로 그 사안의 summary를 더한다.`,
     onTool: 'tell',
     since: '2026-12-17',
   },

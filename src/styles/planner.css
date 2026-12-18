@@ -303,3 +303,34 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
   .hm-ag-acts, .hm-edit, .hm-pk-d, .hm-chk, .hm-chk::after, .hm-mini, .hm-memo, .hm-tgl, [data-live] .hm-item { transition: none; }
   .hm-chk:active { transform: none; }
 }
+
+/* 한 건 모아 보기 — 왼쪽은 내가 적은 것, 오른쪽은 오간 메일. 창의 틀은 날 미리보기(.hm-pk)와 같다 */
+.cp-scrim { padding-top: 6vh; }
+.cp { max-width: 1120px; max-height: 88vh; }
+.cp .hm-pk-top h2 { margin-left: 2px; overflow-wrap: anywhere; }
+.cp-g { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 0 32px; align-items: start; }
+.cp-nil { margin: 8px 0 0; font-size: var(--type-note); color: var(--fg-muted); }
+.cp-day { padding: 8px 0 10px; border-bottom: 1px solid var(--rule); }
+.cp-log { margin-top: 5px; font-size: var(--type-body); line-height: 1.6; color: var(--fg-soft); overflow-wrap: anywhere; }
+.cp-log p { margin: 0; }
+.cp-log p[data-mark='act'] { margin-top: 4px; font-weight: 600; color: var(--fg); }
+.cp-log p[data-mark='fact'] { padding-left: 14px; }
+.cp-log p[data-mark='detail'] { padding-left: 28px; color: var(--fg-muted); }
+.cp-th { padding: 8px 0 12px; border-bottom: 1px solid var(--rule); }
+.cp-th-h { display: flex; align-items: baseline; gap: 10px; font-size: var(--type-head); line-height: 1.4; }
+.cp-th-h b { min-width: 0; flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+.cp-msg { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--rule); }
+.cp-msg.is-mine { border-left-color: var(--fg); }
+.cp-msg-h { display: flex; width: 100%; min-width: 0; align-items: baseline; gap: 8px; padding: 2px 0; border: 0; background: none; font-size: var(--type-note); text-align: left; color: var(--fg-muted); cursor: pointer; }
+.cp-msg-h:hover { color: var(--fg); }
+.cp-msg-h b { flex: none; font-weight: 600; color: var(--fg); }
+.cp-msg-1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cp-msg-b { max-height: 260px; margin-top: 2px; overflow-y: auto; font-size: var(--type-body); line-height: 1.6; color: var(--fg-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cp-near { margin-top: 8px; font-size: var(--type-note); color: var(--fg-muted); }
+.cp-near summary { cursor: pointer; }
+.cp-near-r { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: var(--type-body); color: var(--fg); }
+.cp-near-r b { font-weight: 500; }
+@media (max-width: 860px) { .cp-g { grid-template-columns: minmax(0, 1fr); } }
+/* ■ 줄의 메일 표지 — 홈으로 가는 표지(테두리)와 달리 이 자리에서 창을 연다 */
+.wl-pin.is-mail { border-color: var(--rule-strong); border-style: dashed; font-weight: 500; }
+.wl-pin.is-mail:hover { border-color: var(--fg); border-style: solid; }

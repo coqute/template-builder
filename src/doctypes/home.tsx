@@ -44,6 +44,7 @@ const OP_LABEL: Record<PlannerLogEntry['op'], string> = {
   'candidate.hide': '후보 무시',
   'event.hide': '일정 숨김',
   'title.hide': '제목 숨김',
+  'mail.link': '메일 이음',
   'link.set': '일정 ↔ 일지 이음',
   'link.remove': '이음 끊음',
   'worklog.folder': '일지 폴더 이름 바꿈',
@@ -53,13 +54,14 @@ const OP_LABEL: Record<PlannerLogEntry['op'], string> = {
 
 /** 기록 한 줄 → 화면에 보일 말 */
 function logLine(e: PlannerLogEntry): { when: string; what: string; title: string } {
-  const after = (e.after ?? {}) as { title?: string; doneAt?: string | null; hidden?: boolean; key?: string };
+  const after = (e.after ?? {}) as { title?: string; doneAt?: string | null; hidden?: boolean; key?: string; to?: string };
   const before = (e.before ?? {}) as { title?: string };
   const d = new Date(e.at);
   const p2 = (n: number) => String(n).padStart(2, '0');
   const when = Number.isNaN(d.getTime()) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
   let what = OP_LABEL[e.op] ?? e.op;
   if (e.op === 'task.done' && !after.doneAt) what = '끝냄 취소';
+  if (e.op === 'mail.link' && after.to !== 'on') what = after.to === 'off' ? '메일 뗌' : '메일 이음 거둠';
   if ((e.op === 'candidate.hide' || e.op === 'event.hide' || e.op === 'title.hide') && after.hidden === false) what = '되살림';
   return { when, what, title: after.title ?? before.title ?? '' };
 }

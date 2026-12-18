@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Building2, CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, FileDown, FolderCog, FolderSearch, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
+import { Building2, CalendarCheck, CalendarPlus, ChevronLeft, ChevronRight, FileDown, FolderCog, FolderSearch, Mails, MessagesSquare, NotebookPen, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Chooser, type ChooserHandle } from '../components/Chooser';
 import { Btn, IconBar } from '../components/ToolbarButton';
@@ -19,11 +19,14 @@ import { useCustomersVersion } from '../worklog/useCustomers';
 import { MARKERS, type LinePin, type MarkerKind } from '../worklog/editor';
 import { anchorFile, anchorOf, caseAtLine, findAnchor, hasAnchorCase, insertScheduleLine } from '../planner/anchor';
 import { plannerApi } from '../planner/api';
+import { caseQuery, entriesIn, indexCases, mailLabel, type CaseQuery } from '../planner/caseMail';
+import { useCaseMails } from '../planner/caseLook';
+import { CaseWindow, makerMail } from '../planner/components/CaseWindow';
 import { LinkDialog, type LinkRequest } from '../planner/components/LinkDialog';
 import { md } from '../planner/dates';
 import { eventKey } from '../planner/ops';
 import { casePins } from '../planner/pins';
-import type { PlannerState, WorklogAnchor } from '../planner/types';
+import type { CaseMailLink, PlannerState, WorklogAnchor } from '../planner/types';
 import type { WorklogEntry } from '../../electron/worklog-types';
 import { folderClient } from '../planner/usePlanner';
 import '../styles/planner.css';
@@ -38,6 +41,8 @@ const MARKER_BUTTONS: Array<{ kind: MarkerKind; name: string; hint: string; is: 
   { kind: 'detail', name: '부연', hint: '사실을 이해하는 데 필요한 한 줄. Shift+Tab을 누르면 사실이 됩니다 (Ctrl+4)', is: ['detail'] },
   { kind: 'note', name: '참고', hint: '■ 아래에는 배경과 상태, ▶ 뒤에는 보낸 쿼리나 스크립트를 원문 그대로 (Ctrl+5)', is: ['note', 'deliverable'] },
 ];
+
+const NO_MAILS: CaseMailLink[] = [];
 
 function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   const { toolbarSlot, navigate, intent, clearIntent, reportLog } = useDocTypeHost();
@@ -165,13 +170,44 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     return casePins(plan, wl.current, doc, wl.files);
   }, [plan, wl.current, doc, wl.files]);
 
+  // ── 사안에 이어진 메일 — ■ 줄 표지와 한 건 모아 보기 (v0.37.0) ──────────────
+  const caseIndex = useMemo(() => indexCases(wl.corpus), [wl.corpus, customers]);
+  const cases = useMemo(
+    () => (wl.current ? entriesIn(wl.current, wl.text, doc).map((e) => ({ line: e.block.startLine, q: caseQuery(caseIndex, e) })) : []),
+    [wl.current, wl.text, doc, caseIndex],
+  );
+  const queries = useMemo(() => cases.map((c) => c.q), [cases]);
+  const maker = useMemo(makerMail, []);
+  const { mailsOf, refresh: refreshMails } = useCaseMails(planner, queries, plan?.mails ?? NO_MAILS, maker.address, wl.current ? `${wl.current.folder}/${wl.current.name}` : '');
+  const allPins = useMemo(
+    (): LinePin[] => [
+      ...pins,
+      ...cases.flatMap(({ line, q }) => {
+        const label = mailLabel(mailsOf(q.ref), maker.label);
+        return label ? [{ line, label, id: `mail:${line}`, mail: true }] : [];
+      }),
+    ],
+    [pins, cases, mailsOf, maker.label],
+  );
+  const [caseView, setCaseView] = useState<{ q: CaseQuery; from: DOMRect | null } | null>(null);
+  const casesRef = useRef(cases);
+  casesRef.current = cases;
+  /** 그 줄의 사안을 모아 본다 — 커서가 사안 밖이면 마지막 사안 */
+  const openCase = useCallback((line: number, from: DOMRect | null = null) => {
+    const list = casesRef.current;
+    if (list.length === 0) return void toast.info('이 일지에는 아직 ■ 사안이 없습니다.');
+    const hit = [...list].reverse().find((c) => c.line <= line) ?? list[list.length - 1];
+    setCaseView({ q: hit.q, from });
+  }, []);
+
   const onPin = useCallback(
-    (id: string) => {
+    (id: string, at?: DOMRect) => {
       const [kind, ...rest] = id.split(':');
       const key = rest.join(':');
+      if (kind === 'mail') return openCase(Number(key), at ?? null);
       navigate('home', kind === 'task' ? { kind: 'home-focus', taskId: key } : { kind: 'home-focus', eventKey: key });
     },
-    [navigate],
+    [navigate, openCase],
   );
 
   const openLink = () => {
@@ -295,6 +331,9 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
         case 'shift+d':
           openLink();
           return true;
+        case 'shift+m':
+          openCase(editorRef.current?.cursorLine() ?? 0);
+          return true;
         default:
           return false;
       }
@@ -330,6 +369,15 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
             <IconBar
               label="일지 · 폴더"
               items={[
+                {
+                  label: '이 사안 모아 보기',
+                  shortcut: 'Ctrl+Shift+M',
+                  icon: <Mails size={15} />,
+                  testId: 'case-open',
+                  hint: '커서가 있는 사안의 일지 기록·할 일과 발생 메일·문의를 한 창에서 봅니다',
+                  disabled: cases.length === 0,
+                  onClick: () => openCase(editorRef.current?.cursorLine() ?? 0),
+                },
                 { label: '새 일지 (날짜 고르기)', icon: <NotebookPen size={15} />, hint: '오늘이 아닌 날의 일지를 만듭니다', onClick: () => setCreateOpen(true) },
                 { label: '목록 새로 고침', icon: <RefreshCw size={15} />, hint: '폴더의 일지 목록을 다시 읽습니다', onClick: () => void wl.refreshList().then(() => wl.refreshCorpus()) },
                 { label: '고객사 등록 · 폴더 이름', icon: <Building2 size={15} />, hint: '사안 줄의 표지 ■ [고객사]로 가릅니다', gap: true, onClick: () => setCustomersOpen(true) },
@@ -347,6 +395,22 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
         )}
       {linkTarget && (
         <LinkDialog cases={linkTarget.cases} at={linkTarget.at} today={isoToday()} canEvent={canEvent} busy={linking} onSubmit={(req) => void submitLink(req)} onClose={() => setLinkTarget(null)} />
+      )}
+      {caseView && (
+        <CaseWindow
+          api={planner}
+          q={caseView.q}
+          from={caseView.from}
+          plan={plan}
+          onPlan={(s) => {
+            setPlan(s);
+            refreshMails();
+          }}
+          onClose={() => {
+            setCaseView(null);
+            refreshMails();
+          }}
+        />
       )}
       {createOpen && wl.config && (
         <WorklogCreateDialog
@@ -497,8 +561,8 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
                       file={fileCtx}
                       vocab={wl.vocab}
                       onFix={wl.applyFix}
-                      onBlur={() => void wl.save()}
-                      pins={pins}
+                      onBlur={(line) => void wl.settleTitle(line).then(() => wl.save())}
+                      pins={allPins}
                       onPin={onPin}
                       onCursor={setCursorLine}
                     />

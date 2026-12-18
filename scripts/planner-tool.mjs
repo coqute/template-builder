@@ -7,6 +7,7 @@
  *   node scripts/planner-tool.mjs call <도구> [JSON|@파일|-]  도구 하나 실행
  *
  * 묶은 파일은 node_modules/.cache/tb-planner/ 에 두고, 원본이 바뀌었을 때만 다시 묶는다(esbuild).
+ * MCP 서버로 도는 동안에도 요청마다 원본이 바뀌었는지 보고, 바뀌었으면 새로 묶은 것으로 이어 돈다 — 먼저 열어 둔 세션이 옛 규칙으로 쓰지 않게.
  * 소스를 고치는 중이라 묶이지 않으면 마지막으로 묶인 것으로 돈다 — 일지 루틴이 그 때문에 멈추지 않게. 그 사실은 표준 오류와 도구의 결과에 싣는다.
  * 표준 출력은 MCP 메시지 전용이다 — 여기서는 아무것도 찍지 않는다(알림은 표준 오류로).
  */
@@ -77,8 +78,20 @@ async function ensure() {
 
 try {
   const note = await ensure();
-  const { main } = await import(`${pathToFileURL(OUT).href}?t=${Date.now()}`);
-  process.exitCode = await main(process.argv.slice(2), note);
+  const load = () => import(`${pathToFileURL(OUT).href}?t=${Date.now()}`);
+  const builtAt = async () => (await fs.stat(OUT)).mtimeMs;
+  const { main } = await load();
+  let loaded = await builtAt();
+  /** 원본이 바뀌었으면 다시 묶고(다른 프로세스가 묶어 두었으면 그것을) 새 처리기를 돌려준다. 그대로면 null */
+  const reload = async () => {
+    const said = await ensure();
+    const at = await builtAt();
+    if (at === loaded) return null;
+    const next = await load();
+    loaded = at;
+    return { handle: next.handleRpc, notice: said };
+  };
+  process.exitCode = await main(process.argv.slice(2), note, reload);
 } catch (err) {
   process.stderr.write(`플래너 도구를 시작하지 못했습니다: ${messageOf(err)}\n`);
   process.exitCode = 1;
