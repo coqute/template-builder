@@ -40,6 +40,8 @@ export interface SiteConfig {
    * 앱은 그 도구가 도는 방식 그대로(node + tsx) 불러 쓴다 — 규칙을 옮겨 적지 않으므로 도구의 규칙이 바뀌면 바로 따라간다.
    */
   mailSanitizer: { root: string; entry: string };
+  /** 확인 절차(매뉴얼) 기본 폴더 — 홈 폴더 기준 경로. 사용자가 화면에서 다른 폴더를 고르면 그쪽을 읽는다 */
+  manualDir: string;
 }
 
 /** 예시 값 — 테스트·문서·공개 사본용. 실제 값과 같은 모양을 유지한다 */
@@ -58,6 +60,7 @@ export const EXAMPLE_SITE: SiteConfig = {
   teamHint: /SRE|NMS|IDC|개발팀$|^현장$/,
   gmailCredDir: '.template-builder/gmail-credentials',
   mailSanitizer: { root: '.template-builder/mail-sanitizer', entry: 'engine.ts' },
+  manualDir: '.template-builder/manual',
 };
 
 const REAL_SITE: SiteConfig = EXAMPLE_SITE;

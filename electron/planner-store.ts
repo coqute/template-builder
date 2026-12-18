@@ -334,6 +334,8 @@ export interface PlannerAppInfo {
   customerFolder?: string;
   /** 사이드바에 붙인 폴더 — 전체 경로 (작업일지 폴더는 넣지 않는다) */
   attachedFolders?: string[];
+  /** 확인 절차 화면에서 고른 매뉴얼 폴더 — 전체 경로 (없으면 사이트 설정의 기본 폴더) */
+  manualFolder?: string;
 }
 
 export async function readAppInfo(dir: string): Promise<PlannerAppInfo> {
@@ -346,6 +348,7 @@ export async function readAppInfo(dir: string): Promise<PlannerAppInfo> {
       ...(typeof raw.defaultCustomer === 'string' ? { defaultCustomer: raw.defaultCustomer } : {}),
       ...(typeof raw.customerFolder === 'string' ? { customerFolder: raw.customerFolder } : {}),
       ...(Array.isArray(raw.attachedFolders) ? { attachedFolders: raw.attachedFolders.filter((x): x is string => typeof x === 'string') } : {}),
+      ...(typeof raw.manualFolder === 'string' && raw.manualFolder ? { manualFolder: raw.manualFolder } : {}),
     };
   } catch {
     return {};

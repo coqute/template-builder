@@ -11,6 +11,7 @@ import type { DraftPayload, GmailDraftResult } from './gmail/types';
 import { registerAiIpc } from './ai';
 import { getRoot as worklogRoot, registerWorklogIpc } from './worklog';
 import { registerFoldersIpc } from './folders';
+import { registerManualIpc } from './manual';
 import { registerPlannerIpc } from './planner';
 import { registerCalendarIpc } from './calendar';
 import { registerNotionIpc } from './notion';
@@ -411,6 +412,9 @@ registerWorklogIpc(() => mainWindow);
 
 // 사이드바의 폴더 — 붙인 폴더를 보이고 그 안의 파일을 연다 (읽기만, 폴더는 옮기지 않는다)
 registerFoldersIpc(() => mainWindow, worklogRoot);
+
+// 확인 절차 — 매뉴얼 폴더의 .md를 읽기만 한다 (고치는 일은 파일에서)
+registerManualIpc(() => mainWindow);
 
 // 플래너 — 홈 화면의 할 일 저장소(사용자 폴더 아래 planner.json) 읽기·동작 적용
 registerPlannerIpc();
