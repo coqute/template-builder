@@ -37,7 +37,7 @@ import {
 import { decodeWorklog, encodeWorklog, type DiskText } from './worklog-codec';
 import { applyToStore, plannerDir, readAppInfo, readStore, writeAppInfo, type PlannerAppInfo } from './planner-store';
 import { healFileAnchors, storeAnchors } from './worklog-anchors';
-import { findMovedFolder, renameFolder, WEEKLY_DIR_NAME } from './worklog-folders';
+import { findMovedFolder, listWeeklyFiles, renameFolder, WEEKLY_DIR_NAME } from './worklog-folders';
 import { customerKey, knownCustomer } from '../src/core/customer';
 import type { PlannerState } from '../src/planner/types';
 import { applyCustomerSettings, cleanCustomerName, MAX_CUSTOMERS, resolveCustomerFolder, type CustomerSettings } from '../src/worklog/customers';
@@ -520,36 +520,30 @@ export function registerWorklogIpc(getWindow: () => BrowserWindow | null): void 
   });
 
   /** 지난 주간보고 .md (최근 20개) — 담당자별 고객사|작업구분·지원장소를 배우는 데 쓴다 */
-  ipcMain.handle('worklog:weekly-history', async (_evt, dirs?: unknown) => {
+  /** 주간보고를 두는 폴더들 — 작업일지 폴더 아래의 주간보고 폴더 + 화면이 알려 준 폴더(최근에 연 주간보고가 있던 곳) */
+  const weeklyDirs = async (dirs?: unknown): Promise<string[]> => {
     const root = await getRoot();
     const candidates = new Set<string>();
     if (root) candidates.add(path.join(root, WEEKLY_DIR_NAME));
     if (Array.isArray(dirs)) for (const d of dirs) if (typeof d === 'string' && path.isAbsolute(d)) candidates.add(path.normalize(d));
-    const found: Array<{ file: string; mtimeMs: number }> = [];
-    for (const dir of candidates) {
-      try {
-        for (const n of await fs.readdir(dir)) {
-          if (!n.toLowerCase().endsWith('.md')) continue;
-          const file = path.join(dir, n);
-          const st = await fs.stat(file);
-          if (st.isFile() && st.size < 512 * 1024) found.push({ file, mtimeMs: st.mtimeMs });
-        }
-      } catch {
-        // 없는 폴더
-      }
-    }
-    const uniq = [...new Map(found.map((f) => [f.file.toLowerCase(), f])).values()];
-    const latest = uniq.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, 20);
+    return [...candidates];
+  };
+
+  ipcMain.handle('worklog:weekly-history', async (_evt, dirs?: unknown) => {
+    const latest = (await listWeeklyFiles(await weeklyDirs(dirs))).slice(0, 20);
     const out: Array<{ name: string; text: string; path: string }> = [];
     for (const f of latest) {
       try {
-        out.push({ name: path.basename(f.file), text: await fs.readFile(f.file, 'utf8'), path: f.file });
+        out.push({ name: f.name, text: await fs.readFile(f.path, 'utf8'), path: f.path });
       } catch {
         // 읽지 못한 파일
       }
     }
     return out;
   });
+
+  /** 주간보고 .md의 이름과 자리 — 글은 읽지 않는다. 주간보고 화면이 지난주 것을 찾는 데 쓴다 (가장 최근에 고친 것이 앞) */
+  ipcMain.handle('worklog:weekly-files', async (_evt, dirs?: unknown) => listWeeklyFiles(await weeklyDirs(dirs)));
 
   ipcMain.handle('worklog:reveal', async (_evt, ref?: WorklogFileRef) => {
     try {

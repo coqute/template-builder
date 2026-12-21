@@ -369,7 +369,7 @@ export function HelpDrawer({
                   <section className="dr-sec">
                     <h3>작성 흐름</h3>
                     <ol className="space-y-1 text-note leading-relaxed text-fg-soft">
-                      <li>1. <b>새 주간보고</b>(Ctrl+N) — 지난 주 월~일 빈 골격 (토·일은 휴일)</li>
+                      <li>1. 화면에 들어오면 <b>지난주 주간보고</b>가 바로 열립니다 — 아직 없으면 <b>지난주 주간보고</b>(Ctrl+N)가 지난 주 월~일 빈 골격을 만듭니다 (토·일은 휴일)</li>
                       <li>2. 날짜마다 행(지원장소·고객사)과 항목을 채우고 경과는 <b>대화 이력</b>으로 — 쓰지 않은 골격은 메일에 나가지 않습니다</li>
                       <li>3. <b>임시보관함에 넣기</b>(Ctrl+Enter) 또는 <b>HTML 복사</b>(Ctrl+Shift+C) — 건너뛴 주는 미리보기 <b>합본</b></li>
                     </ol>
@@ -426,7 +426,7 @@ export function HelpDrawer({
                   <section className="dr-sec">
                     <h3>단축키</h3>
                     <ul className="space-y-1 text-note text-fg-soft">
-                      <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">N</kbd> &nbsp;새 주간보고 (지난 주 골격 · 되돌리기 가능)</li>
+                      <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">N</kbd> &nbsp;지난주 주간보고 (있으면 열고, 없으면 지난 주 골격 · 되돌리기 가능)</li>
                       <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">O</kbd> / <kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">S</kbd> &nbsp;열기 / 저장</li>
                       <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Shift</kbd>+<kbd className="kbd">C</kbd> &nbsp;HTML 복사 (합본 포함)</li>
                       <li><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">Enter</kbd> &nbsp;임시보관함에 넣기 (받는 사람 · 참조는 설정에)</li>

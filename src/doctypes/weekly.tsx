@@ -5,6 +5,7 @@ import { Allotment } from 'allotment';
 import 'allotment/dist/style.css';
 import {
   BookOpen,
+  CalendarCheck,
   CalendarPlus,
   ClipboardCopy,
   FileDown,
@@ -107,6 +108,18 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
     clearIntent();
     void openPath(intent.path);
   }, [intent, clearIntent, openPath]);
+  // 화면에 들어올 때 지난주(보고 대상 주)의 주간보고를 연다 — 작업일지 화면이 오늘 일지를 여는 것과 같게.
+  // 짚어서 연 파일(사이드바 · 한 건 모아 보기)이 있으면 그것이 먼저다. 들어올 때 한 번만 본다
+  const entered = useRef(false);
+  const { openLastWeekOnEnter } = w;
+  useEffect(() => {
+    if (entered.current) return;
+    entered.current = true;
+    if (intent?.kind === 'weekly-file') return;
+    void openLastWeekOnEnter();
+    // 들어올 때 한 번
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     reportWeekly(w.filePath);
     return () => reportWeekly(null);
@@ -208,8 +221,8 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
 
   useRegisterDocTypeHandlers({
     menu: {
-      // 빈 문서는 쓸모가 없어 '새로 만들기'는 곧 새 주간보고(지난 주 골격)
-      'menu:new': () => void w.loadTemplate(),
+      // 빈 문서는 쓸모가 없어 '새로 만들기'는 곧 지난주 주간보고 — 있으면 열고, 없으면 지난 주 골격으로 새로 쓴다(작업일지의 오늘 일지와 같게)
+      'menu:new': () => void w.openLastWeek(),
       'menu:draft': () => whenSendable(() => void w.createDraft()),
       'menu:load-sample': () => void w.loadSample(),
       'menu:open': () => void w.openFile(),
@@ -326,10 +339,11 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
         createPortal(
           <>
             <Btn
-              label="새 주간보고"
-              shortcut="Ctrl+N · 지난 주 월~일 골격, 되돌리기 가능"
-              icon={<CalendarPlus size={14} />}
-              onClick={() => void w.loadTemplate()}
+              label="지난주 주간보고"
+              shortcut="Ctrl+N · 있으면 열고, 없으면 지난 주 골격으로 새로 만듦"
+              icon={<CalendarCheck size={14} />}
+              testId="weekly-last-week"
+              onClick={() => void w.openLastWeek()}
             />
             <OpenSplitButton
               onOpen={() => void w.openFile()}
@@ -370,6 +384,13 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
             <IconBar
               label="가져오기 · 예시"
               items={[
+                {
+                  label: '새 주간보고 (빈 골격)',
+                  icon: <CalendarPlus size={15} />,
+                  testId: 'weekly-new-blank',
+                  hint: '지난 주 월~일의 빈 골격으로 새로 씁니다 — 지난주 주간보고가 이미 있어도 · 되돌리기 가능',
+                  onClick: () => void w.loadTemplate(),
+                },
                 {
                   label: 'Gmail 본문 가져오기',
                   shortcut: 'Ctrl+Shift+I',

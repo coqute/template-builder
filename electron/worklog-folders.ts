@@ -10,6 +10,34 @@ import { FORBIDDEN_NAME_CHARS } from './worklog-types';
 /** 지난 주간보고 .md를 두는 폴더 — 일지 폴더로 쓰지 않는다 */
 export const WEEKLY_DIR_NAME = '주간보고서';
 export const MAX_FOLDER_CHARS = 60;
+
+/** 주간보고 .md 하나 — 이름과 자리, 고친 때 */
+export interface WeeklyFileEntry {
+  name: string;
+  path: string;
+  mtimeMs: number;
+}
+
+/**
+ * 주간보고를 두는 폴더들의 .md 파일 — 이름과 고친 때만 본다(글은 읽지 않는다). 가장 최근에 고친 것이 앞이다.
+ * 없는 폴더는 건너뛴다. 너무 큰 파일(주간보고가 아닌 것)은 뺀다. 같은 파일이 두 폴더 이름으로 잡히면 하나로 친다.
+ */
+export async function listWeeklyFiles(dirs: readonly string[], maxBytes = 512 * 1024): Promise<WeeklyFileEntry[]> {
+  const found = new Map<string, WeeklyFileEntry>();
+  for (const dir of dirs) {
+    try {
+      for (const name of await fs.readdir(dir)) {
+        if (!name.toLowerCase().endsWith('.md')) continue;
+        const file = path.join(dir, name);
+        const st = await fs.stat(file);
+        if (st.isFile() && st.size < maxBytes) found.set(file.toLowerCase(), { name, path: file, mtimeMs: st.mtimeMs });
+      }
+    } catch {
+      // 없는 폴더
+    }
+  }
+  return [...found.values()].sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 /** 폴더 이름 다듬기 — 작업일지 폴더 바로 아래에 둘 수 있는 이름 하나만 받는다. 안 되는 이름은 까닭을 던진다 */

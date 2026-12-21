@@ -800,7 +800,7 @@ export const VisualWeeklyEditor = forwardRef<VisualEditorHandle, Props>(function
             </button>
           )}
           <span className="mb-1.5 text-note text-fg-muted">
-            빈 주(월~일) 한 번에 만들기는 툴바의 [새 주간보고] (Ctrl+N)
+            빈 주(월~일) 한 번에 만들기는 머리 줄 아이콘의 [새 주간보고 (빈 골격)]
           </span>
         </div>
       </footer>

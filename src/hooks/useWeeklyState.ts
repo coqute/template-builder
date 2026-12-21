@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import {
   importFromInput,
   parseTolerant,
+  pruneBlank,
   renderCombined,
   serialize,
   type WeekReport,
@@ -24,6 +25,7 @@ import {
   removeRecentFile,
 } from '../lib/recentFiles';
 import { samePath } from '../folders/tree';
+import { dirOfPath, filesOfWeek, lastWeek, weekLabel, type Week } from '../lib/weeklyFiles';
 import { loadUserProfile } from '../email/profile';
 
 const STORAGE_KEY_MD = 'tb:md-draft:v1';
@@ -67,6 +69,24 @@ export function buildFallbackMd(authorName: string): string {
 `;
 }
 
+/** 파일을 열려 한 결과 — opened 그 파일로 바꿈 · same 이미 열려 있어 그대로 · reloaded 밖에서 바뀐 글을 받음 · failed 열지 못함 */
+export type WeeklyOpened = 'opened' | 'same' | 'reloaded' | 'failed';
+
+/**
+ * 쓴 것이 없는 글인가 — 비었거나, 손대지 않은 예시이거나, 빈 골격(새 주간보고)만 있는 글.
+ * 이런 글은 다른 파일로 바꿔도 잃을 것이 없다. 읽지 못하는 줄이 하나라도 있으면 쓴 글로 본다(지키는 쪽으로).
+ */
+export function nothingWritten(md: string, author: string): boolean {
+  if (md.trim() === '' || md === buildFallbackMd(author)) return true;
+  const { report, diagnostics } = parseTolerant(md);
+  if (diagnostics.length > 0) return false;
+  if ((report.plans ?? []).some((p) => p.text.trim() !== '')) return false;
+  return pruneBlank(report).days.every((d) => d.blocks.length === 0 && !d.partial);
+}
+
+/** 들어올 때 "저장하지 않은 글이 있어 열지 않았다"고 알린 것(지난주 파일 + 그때 두고 있던 글의 자리) — 화면을 오갈 때마다 같은 말을 되풀이하지 않는다(앱을 켠 동안 한 번) */
+const toldKept = new Set<string>();
+
 /** 합본에 추가한 이전 주 보고서 */
 export interface CombineEntry {
   filePath: string;
@@ -99,7 +119,11 @@ export interface WeeklyState {
   openFile: () => Promise<void>;
   openRecentFile: (path: string) => Promise<void>;
   /** 사이드바의 붙인 폴더에서 누른 주간보고 — 저장하지 않은 문서가 있었으면 [되돌리기]를 준다 */
-  openPath: (path: string) => Promise<void>;
+  openPath: (path: string) => Promise<WeeklyOpened>;
+  /** [지난주 주간보고] — 지난주(보고 대상 주)의 주간보고가 있으면 열고, 없으면 지난 주의 빈 골격으로 새로 쓴다 (작업일지의 [오늘 일지]와 같게) */
+  openLastWeek: () => Promise<void>;
+  /** 화면에 들어올 때 — 지난주 주간보고가 있으면 그것을 연다. 저장하지 않은 글이 있으면 그대로 두고 알린다 */
+  openLastWeekOnEnter: () => Promise<void>;
   saveFile: () => Promise<void>;
   copyHtml: () => Promise<void>;
   /** 합본 — 이전 주 .md들 (현재 문서가 최근 주) */
@@ -239,7 +263,7 @@ export function useWeeklyState(author: string): WeeklyState {
    * 토스트의 [되돌리기]로 직전 내용·파일 연결·합본을 복원할 수 있게 한다.
    */
   const replaceDoc = useCallback(
-    (next: string, message: string, level: 'success' | 'warning' = 'success', to?: { filePath: string; was: string | null }) => {
+    (next: string, message: string, level: 'success' | 'warning' = 'success', to?: { filePath: string; was: string | null; quiet?: boolean }) => {
       const prev = { md: mdRef.current, filePath, savedSnapshot: to ? to.was : savedSnapshot, extras };
       detachFile();
       setMd(next);
@@ -253,7 +277,8 @@ export function useWeeklyState(author: string): WeeklyState {
       const kept = !!to && !!prev.filePath && prev.md === prev.savedSnapshot;
       const undoable = !kept && prev.md.trim() !== '' && prev.md !== next;
       // 사이드바에서 연 것은 잃을 것이 있을 때만 알린다 — 열린 파일은 화면과 켜진 줄이 이미 보여 준다(작업일지를 누를 때와 같게)
-      if (to && !undoable) return;
+      // 들어올 때 스스로 연 것(quiet)은 잃을 것이 없음을 부르는 쪽이 이미 확인했다
+      if (to && (!undoable || to.quiet)) return;
       const opts = undoable
         ? {
             duration: UNDO_MS,
@@ -284,28 +309,28 @@ export function useWeeklyState(author: string): WeeklyState {
   const savedRef = useRef(savedSnapshot);
   savedRef.current = savedSnapshot;
 
-  const openPath = useCallback(async (path: string) => {
+  const openPath = useCallback(async (path: string, opts: { quiet?: boolean } = {}): Promise<WeeklyOpened> => {
     const api = window.reportApi;
     if (!api?.readPath) {
       toast.error('파일 열기는 데스크톱 앱에서만 됩니다.');
-      return;
+      return 'failed';
     }
     const linked = filePathRef.current;
     // 이미 열려 있는 파일 — 고치던 내용을 디스크의 글로 덮지 않는다. 고친 것이 없으면 밖에서 바뀐 내용만 받는다
     const same = !!linked && samePath(linked, path);
-    if (same && mdRef.current !== savedRef.current) return;
+    if (same && mdRef.current !== savedRef.current) return 'same';
     const r = await api.readPath(path);
     if (!r.ok) {
       setRecentFiles(removeRecentFile(path));
       toast.error(`주간보고를 열지 못했습니다: ${r.error}`);
-      return;
+      return 'failed';
     }
     if (same) {
-      if (r.content === mdRef.current) return;
+      if (r.content === mdRef.current) return 'same';
       setMd(r.content);
       setSavedSnapshot(r.content);
       toast.info('다른 곳에서 바뀐 주간보고 내용을 불러왔습니다.');
-      return;
+      return 'reloaded';
     }
     // 화면이 막 뜬 때는 지금 문서를 그 파일과 아직 맞춰 보지 않았다 — 저장된 글인지 여기서 읽어 본다
     let was = savedRef.current;
@@ -313,7 +338,8 @@ export function useWeeklyState(author: string): WeeklyState {
       const cur = await api.readPath(linked);
       was = cur.ok ? cur.content : null;
     }
-    replaceDocRef.current(r.content, '저장하지 않은 주간보고를 닫고 이 파일을 열었습니다.', 'success', { filePath: path, was });
+    replaceDocRef.current(r.content, '저장하지 않은 주간보고를 닫고 이 파일을 열었습니다.', 'success', { filePath: path, was, quiet: opts.quiet });
+    return 'opened';
   }, []);
 
   const loadSample = useCallback(async () => {
@@ -325,6 +351,71 @@ export function useWeeklyState(author: string): WeeklyState {
     const { md: tpl, prevStart, prevEnd } = buildWeeklyTemplate({ authorName: author });
     replaceDoc(tpl, `새 주간보고 — 지난 주 ${prevStart} ~ ${prevEnd} (토·일 휴일)`);
   }, [author, replaceDoc]);
+
+  /**
+   * 지난주(보고 대상 주)의 주간보고 파일 — 작업일지 폴더 아래의 주간보고 폴더와, 최근에 연 주간보고가 있던 폴더에서 찾는다.
+   * 통로는 이름과 자리만 준다(글은 읽지 않는다). 가장 최근에 고친 것이 앞이라, 같은 주의 파일이 여럿이면 그것을 연다.
+   */
+  const findLastWeek = useCallback(async (): Promise<{ week: Week; paths: string[] }> => {
+    const week = lastWeek();
+    const api = window.reportApi;
+    if (!api?.worklogWeeklyFiles) return { week, paths: [] };
+    try {
+      const files = await api.worklogWeeklyFiles([...new Set(loadRecentFiles().map(dirOfPath))]);
+      return { week, paths: filesOfWeek(files, week).map((f) => f.path) };
+    } catch {
+      return { week, paths: [] };
+    }
+  }, []);
+
+  const openLastWeek = useCallback(async () => {
+    const { week, paths } = await findLastWeek();
+    if (paths.length === 0) {
+      // 아직 없다 — 지난 주의 빈 골격으로 새로 쓴다(작업일지의 [오늘 일지]가 없으면 새로 만드는 것과 같게)
+      await loadTemplate();
+      return;
+    }
+    const got = await openPath(paths[0]);
+    // 누른 단추는 무언가를 보여 준다 — 이미 열려 있어 바뀌는 것이 없을 때도
+    if (got === 'same') toast.info(`지난주 주간보고(${weekLabel(week)})가 열려 있습니다.`);
+    if (got !== 'failed' && paths.length > 1) toast.info(`지난주 주간보고가 ${paths.length}개 있습니다 — 가장 최근에 고친 것을 열었습니다.`);
+  }, [findLastWeek, loadTemplate, openPath]);
+
+  const openLastWeekOnEnter = useCallback(async () => {
+    const api = window.reportApi;
+    if (!api?.readPath) return;
+    const gen = docGenRef.current;
+    const { week, paths } = await findLastWeek();
+    const path = paths[0];
+    if (!path) return;
+    const linked = filePathRef.current;
+    // 이미 그 파일이다 — 고치던 글은 그대로 둔다(밖에서 바뀐 것은 화면이 뜰 때의 확인이 알린다)
+    if (linked && samePath(linked, path)) return;
+    const cur = mdRef.current;
+    // 지금 글에 잃을 것이 있는가 — 초안은 한 벌뿐이라, 저장하지 않은 글을 묻지 않고 바꾸지 않는다
+    let safe: boolean;
+    if (linked) {
+      const disk = await api.readPath(linked);
+      safe = disk.ok && disk.content === cur;
+    } else {
+      // 파일에 잇지 않은 글 — 비었거나, 손대지 않은 예시 · 빈 골격이면 잃을 것이 없다
+      safe = nothingWritten(cur, author);
+    }
+    // 찾는 사이 다른 문서를 열었거나 글을 고쳤으면 그만둔다
+    if (docGenRef.current !== gen || mdRef.current !== cur || filePathRef.current !== linked) return;
+    if (safe) {
+      await openPath(path, { quiet: true });
+      return;
+    }
+    // 같은 글(파일에 이어진 글이면 그 파일)을 둔 채 화면을 오가는 동안에는 한 번만 알린다
+    const key = `${path}|${linked ?? ''}`.toLowerCase();
+    if (toldKept.has(key)) return;
+    toldKept.add(key);
+    toast.info(`저장하지 않은 주간보고가 있어 지난주 주간보고(${weekLabel(week)})를 바로 열지 않았습니다.`, {
+      duration: 12000,
+      action: { label: '지난주 것 열기', onClick: () => void openPath(path) },
+    });
+  }, [author, findLastWeek, openPath]);
 
   const importGmail = useCallback(async () => {
     try {
@@ -559,6 +650,8 @@ export function useWeeklyState(author: string): WeeklyState {
     openFile,
     openRecentFile,
     openPath,
+    openLastWeek,
+    openLastWeekOnEnter,
     saveFile,
     copyHtml,
     extras,
