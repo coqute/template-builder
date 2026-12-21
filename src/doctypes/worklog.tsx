@@ -19,7 +19,7 @@ import { useCustomersVersion } from '../worklog/useCustomers';
 import { MARKERS, type LinePin, type MarkerKind } from '../worklog/editor';
 import { anchorFile, anchorOf, caseAtLine, findAnchor, hasAnchorCase, insertScheduleLine } from '../planner/anchor';
 import { plannerApi } from '../planner/api';
-import { caseQuery, entriesIn, indexCases, mailLabel, type CaseQuery } from '../planner/caseMail';
+import { caseQuery, entriesIn, indexCases, mailLabel, procKeys, refKey, type CaseQuery } from '../planner/caseMail';
 import { useCaseMails } from '../planner/caseLook';
 import { CaseWindow, makerMail } from '../planner/components/CaseWindow';
 import { LinkDialog, type LinkRequest } from '../planner/components/LinkDialog';
@@ -179,15 +179,17 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
   const queries = useMemo(() => cases.map((c) => c.q), [cases]);
   const maker = useMemo(makerMail, []);
   const { mailsOf, refresh: refreshMails } = useCaseMails(planner, queries, plan?.mails ?? NO_MAILS, maker.address, wl.current ? `${wl.current.folder}/${wl.current.name}` : '');
+  // 확인 절차를 이은 사안 — 표지 끝에 `절차`
+  const withProc = useMemo(() => procKeys(plan?.procs), [plan?.procs]);
   const allPins = useMemo(
     (): LinePin[] => [
       ...pins,
       ...cases.flatMap(({ line, q }) => {
-        const label = mailLabel(mailsOf(q.ref), maker.label);
+        const label = mailLabel(mailsOf(q.ref), maker.label, withProc.has(refKey(q.ref)));
         return label ? [{ line, label, id: `mail:${line}`, mail: true }] : [];
       }),
     ],
-    [pins, cases, mailsOf, maker.label],
+    [pins, cases, mailsOf, maker.label, withProc],
   );
   const [caseView, setCaseView] = useState<{ q: CaseQuery; from: DOMRect | null } | null>(null);
   const casesRef = useRef(cases);
@@ -402,6 +404,7 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
           q={caseView.q}
           from={caseView.from}
           plan={plan}
+          myName={profile.name}
           onPlan={(s) => {
             setPlan(s);
             refreshMails();

@@ -23,6 +23,8 @@ interface Props {
   q: CaseQuery;
   from?: DOMRect | null;
   plan: PlannerState | null;
+  /** 내 이름 — AI에 보낼 글에서 가린다 */
+  myName: string;
   /** 저장소가 바뀌었다 */
   onPlan(state: PlannerState): void;
   onClose(): void;
@@ -31,7 +33,7 @@ interface Props {
 /** 최근에 연 주간보고의 폴더 — 주간보고 화면이 적어 둔 목록에서 */
 const weeklyDirs = (): string[] => [...new Set(loadRecentFiles().map((p) => p.replace(/[\\/][^\\/]*$/, '')))];
 
-export function CaseWindow({ api, q, from, plan, onPlan, onClose }: Props) {
+export function CaseWindow({ api, q, from, plan, myName, onPlan, onClose }: Props) {
   const { navigate } = useDocTypeHost();
   const maker = useMemo(makerMail, []);
   const [mentions, setMentions] = useState<WeeklyMention[]>([]);
@@ -61,12 +63,15 @@ export function CaseWindow({ api, q, from, plan, onPlan, onClose }: Props) {
       maker={maker}
       tasks={plan?.tasks ?? []}
       mails={plan?.mails ?? []}
+      procs={plan?.procs ?? []}
       mentions={mentions}
+      myName={myName}
       from={from}
       onApply={apply}
       onOpenLog={(anchor) => navigate('worklog', { kind: 'worklog-open', anchor })}
       onTask={(taskId) => navigate('home', { kind: 'home-focus', taskId })}
       onOpenWeekly={(path) => navigate('weekly', { kind: 'weekly-file', path })}
+      onOpenManual={(file, caseId) => navigate('manual', { kind: 'manual-open', file, caseId })}
       onClose={onClose}
     />
   );

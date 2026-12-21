@@ -17,7 +17,8 @@ import { candidatesFor, refKey, settleMails, type CaseQuery, type FoundMail, typ
 import { md, mdw } from '../dates';
 import type { RankedThread } from '../mailRank';
 import { anchorGroupKey } from '../anchor';
-import type { CaseMailLink, MailKind, MailMessage, MailThreadResult, PlannerOp, Task, WorklogAnchor } from '../types';
+import type { CaseMailLink, CaseProcLink, MailKind, MailMessage, MailThreadResult, PlannerOp, Task, WorklogAnchor } from '../types';
+import { CaseProc } from './CaseProc';
 import { cx } from './HomeParts';
 
 interface Props {
@@ -26,13 +27,19 @@ interface Props {
   maker: { label: string; address: string };
   tasks: readonly Task[];
   mails: readonly CaseMailLink[];
+  /** 사안 ↔ 확인 절차 이음 */
+  procs: readonly CaseProcLink[];
   mentions: readonly WeeklyMention[];
+  /** 내 이름 — AI에 보낼 글에서 가린다 */
+  myName: string;
   /** 창이 커져 나오는 자리 — 누른 표지 */
   from?: DOMRect | null;
   onApply(op: PlannerOp): Promise<unknown>;
   onOpenLog(anchor: WorklogAnchor): void;
   onTask(id: string): void;
   onOpenWeekly?(path: string): void;
+  /** 확인 절차 화면에서 그 유형을 연다 */
+  onOpenManual(file: string, caseId: string): void;
   onClose(): void;
 }
 
@@ -113,7 +120,7 @@ function LogText({ text }: { text: string }) {
   );
 }
 
-export function CasePreview({ api, q, maker, tasks, mails, mentions, from, onApply, onOpenLog, onTask, onOpenWeekly, onClose }: Props) {
+export function CasePreview({ api, q, maker, tasks, mails, procs, mentions, myName, from, onApply, onOpenLog, onTask, onOpenWeekly, onOpenManual, onClose }: Props) {
   const box = useRef<HTMLDivElement | null>(null);
   const scrim = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
@@ -171,6 +178,9 @@ export function CasePreview({ api, q, maker, tasks, mails, mentions, from, onApp
   const linked = useMemo(() => settleMails(look?.ok ? look.auto : [], mails, q.ref), [look, mails, q.ref]);
   const more = useMemo(() => (look?.ok ? candidatesFor(q, look.ranked, linked) : { issue: [], maker: [] }), [look, linked, q]);
   const known = useMemo(() => new Map(look?.ok ? [...look.ranked.issue, ...look.ranked.maker].map((t) => [t.threadId, t]) : []), [look]);
+  const issue = linked.find((m) => m.kind === 'issue');
+  // 이은 발생 메일의 제목 — 확인 절차의 후보를 추리는 데 쓴다
+  const subjects = useMemo(() => linked.flatMap((m) => (m.kind === 'issue' && known.get(m.threadId)?.subject ? [known.get(m.threadId)!.subject] : [])), [linked, known]);
   const set = (threadId: string, kind: MailKind, to: 'on' | 'off') => void onApply({ type: 'mail.link', mail: { ...q.ref, threadId, kind }, to });
 
   const mine = tasks.filter((t) => t.origin.kind === 'worklog' && anchorGroupKey(t.origin.anchor) === key);
@@ -234,6 +244,7 @@ export function CasePreview({ api, q, maker, tasks, mails, mentions, from, onApp
           )}
         </header>
         <div className="hm-pk-b cp-g">
+          <CaseProc api={api} q={q} procs={procs} issue={issue} subjects={subjects} myName={myName} onApply={onApply} onOpen={(file, caseId) => close(() => onOpenManual(file, caseId))} />
           <div className="hm-pk-col">
             <section data-group="logs">
               <div className="hm-cap">

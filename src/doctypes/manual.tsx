@@ -68,7 +68,7 @@ function ManualPicker({ docs, current, onPick }: { docs: ManualDoc[]; current: s
 }
 
 function ManualWorkspace() {
-  const { toolbarSlot } = useDocTypeHost();
+  const { toolbarSlot, intent, clearIntent } = useDocTypeHost();
   const api = useMemo(manualApi, []);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +105,15 @@ function ManualWorkspace() {
       else box.scrollTop = 0;
     });
   }, []);
+
+  // 한 건 모아 보기에서 "확인 절차 화면에서 열기"로 넘어왔으면 그 파일의 그 유형을 편다 — 매뉴얼을 읽은 뒤에
+  const openIntent = intent?.kind === 'manual-open' ? intent : null;
+  useEffect(() => {
+    if (!openIntent || (!data && !error)) return;
+    if (docs.some((d) => d.file === openIntent.file)) pick(openIntent.file, openIntent.caseId);
+    else toast.info('그 매뉴얼 파일을 찾지 못했습니다 — 이름이 바뀌었으면 고르기에서 찾으세요.');
+    clearIntent();
+  }, [openIntent, data, error, docs, pick, clearIntent]);
 
   const act = useCallback(
     async (p: Promise<{ ok: boolean; error?: string }>, after?: () => void) => {

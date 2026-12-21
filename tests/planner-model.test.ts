@@ -240,6 +240,19 @@ describe('일지에 덧붙이기 (worklogWrite.ts)', () => {
     expect(files[name].split('\n')[5]).toBe('■ 체크리스트 갱신');
   });
 
+  it('그날 일지에 같은 사안이 있으면 그 블록 안에 덧붙인다 — ■ 줄은 하나, 닻은 그 블록 (v0.40.1)', async () => {
+    const name = '[2026-11-23] 오늘 작업.txt';
+    const before = '[2026-11-23] 오늘 작업\n\n■ (홍길동/메신저) 체크리스트 갱신\n▶ 항목 정리\n\n■ (담당C/메일) 다른 사안\n▶ 안내\n';
+    const { api, files } = fakeApi({ [name]: before });
+    const req = { folder: 'AB Z+ 작업', date: TODAY, summary: '', block: '■ 체크리스트 갱신\n▶ 처리 완료' };
+    const r = await appendToWorklog(api, req);
+    expect(r).toMatchObject({ ok: true, name, created: false, merged: true, anchor: { caseKey: '체크리스트갱신', nth: 0, line: 3, source: '홍길동/메신저' } });
+    expect(files[name]).toBe('[2026-11-23] 오늘 작업\n\n■ (홍길동/메신저) 체크리스트 갱신\n▶ 항목 정리\n\n▶ 처리 완료\n\n■ (담당C/메일) 다른 사안\n▶ 안내\n');
+    // 같은 줄을 두 번 적지 않는다
+    expect(await appendToWorklog(api, req)).toMatchObject({ ok: false, duplicate: true });
+    expect(files[name].match(/처리 완료/g)).toHaveLength(1);
+  });
+
   it('요약은 첫 줄 제목과 파일 이름 끝에 더한다 — 닻은 바뀐 이름을 가리킨다. 이름을 바꾸지 못해도 적은 것은 남는다 (v0.36.0)', async () => {
     const name = '[2026-11-23] 오늘 작업.txt';
     const req = { folder: 'AB Z+ 작업', date: TODAY, summary: '체크리스트 갱신', block: '■ 체크리스트 갱신\n▶ 처리 완료' };

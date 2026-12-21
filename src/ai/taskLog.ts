@@ -97,7 +97,7 @@ function headerName(addr: string): string {
 }
 
 /** 머리글의 이름 가운데 사람 이름으로 보이는 것 — 한글 2~4자(호칭을 뗀 뒤) 또는 `First Last`. 팀·그룹 이름("제조사 지원")은 가리지 않는다 */
-function personNames(messages: readonly MailMessage[]): string[] {
+export function personNames(messages: readonly MailMessage[]): string[] {
   const out = new Set<string>();
   for (const m of messages) {
     for (const part of [m.from, ...m.to.split(/,(?![^<]*>)/)]) {
@@ -108,7 +108,7 @@ function personNames(messages: readonly MailMessage[]): string[] {
   return [...out];
 }
 
-function mailText(messages: readonly MailMessage[], hide: (s: string) => string): { text: string; cut: boolean } {
+export function mailText(messages: readonly MailMessage[], hide: (s: string) => string, max = MAIL_MAX_CHARS): { text: string; cut: boolean } {
   const label = (addr: string) => hide(headerName(addr)) || '(이름 없음)';
   const blocks = messages.map((m) => {
     const to = m.to
@@ -122,14 +122,14 @@ function mailText(messages: readonly MailMessage[], hide: (s: string) => string)
     return `[${who}${to ? ` → ${to}` : ''}] ${m.date}\n${hide(m.body)}`.trim();
   });
   let total = blocks.reduce((n, b) => n + b.length, 0);
-  if (total <= MAIL_MAX_CHARS) return { text: blocks.join('\n\n'), cut: false };
+  if (total <= max) return { text: blocks.join('\n\n'), cut: false };
   // 길면 가운데(오래된 왕복)부터 뺀다 — 첫 메일(원 문의)과 최근 메일이 판단에 가장 쓸모 있다
   const keep = blocks.map(() => true);
-  for (let i = 1; i < blocks.length - 1 && total > MAIL_MAX_CHARS; i++) {
+  for (let i = 1; i < blocks.length - 1 && total > max; i++) {
     keep[i] = false;
     total -= blocks[i].length;
   }
-  const kept = blocks.filter((_b, i) => keep[i]).map((b) => (b.length > MAIL_MAX_CHARS / 2 ? `${b.slice(0, MAIL_MAX_CHARS / 2)}\n[뒤는 길어 생략]` : b));
+  const kept = blocks.filter((_b, i) => keep[i]).map((b) => (b.length > max / 2 ? `${b.slice(0, max / 2)}\n[뒤는 길어 생략]` : b));
   return { text: kept.join('\n\n[사이의 메일 생략]\n\n'), cut: true };
 }
 

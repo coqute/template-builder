@@ -19,7 +19,7 @@ import { likeness } from '../worklog/titleSummary';
 import { anchorOf, caseGroupKey, type AnchorFile } from './anchor';
 import { addDays, diffDays, mondayOf } from './dates';
 import { confidentPick, rankThreads, splitLikely, titleHits, type MailHint, type RankedThread } from './mailRank';
-import type { CaseMailLink, CaseRef, MailKind, MailSearchRequest, MailThreadInfo, WorklogAnchor } from './types';
+import type { CaseMailLink, CaseProcLink, CaseRef, MailKind, MailSearchRequest, MailThreadInfo, WorklogAnchor } from './types';
 
 /** 일지에 적힌 그 사안 하나 */
 export interface CaseEntry {
@@ -248,7 +248,12 @@ export function settleMails(auto: readonly FoundMail[], mails: readonly CaseMail
 }
 
 /** 줄 끝 표지에 적을 말 — 이어진 것이 없으면 '' */
-export function mailLabel(found: readonly FoundMail[], maker: string): string {
+export function mailLabel(found: readonly FoundMail[], maker: string, proc = false): string {
   const has = (k: MailKind) => found.some((m) => m.kind === k);
-  return [has('issue') && '메일', has('maker') && maker].filter(Boolean).join(' · ');
+  return [has('issue') && '메일', has('maker') && maker, proc && '절차'].filter(Boolean).join(' · ');
+}
+
+/** 확인 절차를 이은 사안들의 열쇠 — '맞는 절차 없음'으로 정한 것은 표지를 달지 않는다 */
+export function procKeys(procs: readonly CaseProcLink[] | undefined): ReadonlySet<string> {
+  return new Set((procs ?? []).filter((p) => p.file).map(refKey));
 }

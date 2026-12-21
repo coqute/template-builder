@@ -6,6 +6,7 @@
  * - 작업일지는 읽기와 "그날 일지 끝에 사안 덧붙이기"(없으면 새로 만들기)만 한다. 이미 적힌 줄과 파일 이름은 고치지 않는다.
  * - 일지·주간보고·할 일의 규칙은 src/rules에 있다. 여기서는 그 글을 내주고(planner_rules) 쓰기 전에 검사한다.
  * - 달력 일정 자체는 다루지 않는다(옮기고 새로 잡는 일은 달력 쪽 도구가 한다). 일정 ID를 할 일·사안에 잇는 것만 한다.
+ * - 확인 절차(매뉴얼 폴더의 .md)는 읽기만 한다. 문의에 가까운 유형을 찾아 주고(planner_manual_find), 고른 유형을 사안에 잇는다(planner_manual_link).
  * - Electron에 기대지 않는다. `scripts/planner-tool.mjs`가 한 파일로 묶어 돌린다.
  */
 import path from 'node:path';
@@ -15,23 +16,27 @@ import { promises as fs } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { version as APP_VERSION } from '../package.json';
 import { writeFileAtomic } from './atomic';
+import { manualFolder, readManualFolder } from './manual-core';
 import { applyToStore, plannerDir, readAppInfo, readLog, readStore } from './planner-store';
 import { renamedAnchorFiles, storeAnchors } from './worklog-anchors';
 import { decodeWorklog, encodeWorklog } from './worklog-codec';
 import { WORKLOG_NAME_RE, type WorklogFileText } from './worklog-types';
 import { knownCustomer } from '../src/core/customer';
 import { isRealIsoDate } from '../src/core/types';
-import { anchorGroupKey, anchorOf, appendedAnchor, caseGroupKey, findAnchor, hasCase } from '../src/planner/anchor';
+import { findProc, pickProc, procTypes, rankProcs, type ProcQuery, type ProcType } from '../src/manual/match';
+import { parseManual } from '../src/manual/parse';
+import { anchorGroupKey, anchorOf, appendedAnchor, blockTextAt, caseGroupKey, findAnchor, placeBlock, placedAnchor, type Placed } from '../src/planner/anchor';
 import { detectClient } from '../src/planner/classify';
 import { addDays, todayIso } from '../src/planner/dates';
 import { bucketOf, BUCKETS, closedInWorklog, groupTasks, visibleCandidates } from '../src/planner/model';
 import { undoOps } from '../src/planner/ops';
 import { blockStatus, scanWorklogs, type Candidate } from '../src/planner/sources/worklog';
-import type { EventRef, PlannerLogEntry, PlannerOp, PlannerState, Task, TaskPatch, WorklogAnchor } from '../src/planner/types';
+import type { CaseRef, EventRef, PlannerLogEntry, PlannerOp, PlannerState, Task, TaskPatch, WorklogAnchor } from '../src/planner/types';
 import { checkDraft, EXAMPLE_DRAFTS, exampleWeek, FILE_TITLE_MAX, renderCase, renderRules, RULES, rulesVersion, type CaseDraft, type Finding } from '../src/rules';
 import { checkWeekly } from '../src/rules/weeklyCheck';
+import { stripFollowTail } from '../src/rules/words';
 import { applyCustomerSettings, caseClient, caseTag, customerNames, folderDefaultClient, isCustomerFolder } from '../src/worklog/customers';
-import { appendBlockText, caseKey, newWorklogText, parseWorklog, type WlBlock } from '../src/worklog/format';
+import { caseKey, newWorklogText, parseWorklog, type WlBlock } from '../src/worklog/format';
 import { newTitle, untitledCases, withClient, withSummary } from '../src/worklog/titleSummary';
 
 export const SERVER_NAME = 'tb-planner';
@@ -60,6 +65,8 @@ export interface ToolEnv {
   dir: string;
   /** 작업일지 폴더 — 주지 않으면 환경 변수 TB_WORKLOG_ROOT, 앱이 적어 둔 app.json 순으로 찾는다 */
   worklogRoot?: string;
+  /** 확인 절차(매뉴얼) 폴더 — 주지 않으면 환경 변수 TB_MANUAL_DIR, 앱에서 고른 폴더, 기본 폴더 순으로 찾는다 */
+  manualDir?: string;
   /** 고친 쪽 — 기록에 남는다 */
   by: 'app' | 'claude';
   /** 실행기가 전하는 말(옛 묶음으로 돌고 있음 등) — 모든 결과에 싣는다 */
@@ -295,7 +302,7 @@ function worklogFile(root: string, folder: string, name: string): string {
 }
 
 /** 넘겨받은 case가 지금 일지에 실제로 있는 사안인지 확인하고, 줄 번호를 지금 것으로 맞춘 닻을 돌려준다 */
-async function locateCase(env: ToolEnv, given: WorklogAnchor): Promise<{ anchor: WorklogAnchor; block: WlBlock }> {
+async function locateCase(env: ToolEnv, given: WorklogAnchor): Promise<{ anchor: WorklogAnchor; block: WlBlock; text: string }> {
   const root = await worklogRoot(env);
   // 일지 파일의 이름이 바뀌었으면 같은 폴더의 같은 날짜 파일로 따라간다 — 앱의 이음 바로잡기와 같은 규칙 (v0.34.5)
   const [moved] = await renamedAnchorFiles(root, [{ ...given, folder: checkFolder(given.folder) }]);
@@ -313,7 +320,8 @@ async function locateCase(env: ToolEnv, given: WorklogAnchor): Promise<{ anchor:
   if (!block || caseKey(block) !== a.caseKey) {
     throw new ToolError('그 일지에서 사안을 찾지 못했습니다(제목이 바뀌었을 수 있습니다) — planner_worklog_find_case로 다시 찾으세요.');
   }
-  return { anchor: anchorOf({ folder: a.folder, name: a.name, date: a.date }, doc, block), block };
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  return { anchor: anchorOf({ folder: a.folder, name: a.name, date: a.date }, doc, block), block, text: lines.slice(block.startLine - 1, block.endLine).join('\n') };
 }
 
 const resolveCase = async (env: ToolEnv, given: WorklogAnchor): Promise<WorklogAnchor> => (await locateCase(env, given)).anchor;
@@ -720,7 +728,9 @@ function writeDate(env: ToolEnv, args: Args): string {
 
 /**
  * 일지에 사안 하나를 적는다 — 이어지는 사안(case)이든 새 사안(title)이든 같은 검사(src/rules)를 거쳐 같은 모양으로 쓴다.
- * 그날 일지가 있으면 끝에 덧붙이고(백업 → 다시 읽기 → 확인), 없으면 새로 만든다. 그 작업의 요약은 첫 줄 제목과 파일 이름에 더한다.
+ * 그날 일지가 있으면 덧붙이고(백업 → 다시 읽기 → 확인), 없으면 새로 만든다. 그 작업의 요약은 첫 줄 제목과 파일 이름에 더한다.
+ * 덧붙이는 자리는 placeBlock이 정한다 (v0.40.1) — 그날 일지에 같은 사안의 ■ 블록이 있으면 그 블록 안, 없으면 일지 끝.
+ * 전에는 늘 끝에 새 ■ 블록을 붙여 같은 날 같은 사안이 두 블록으로 나뉘었고, 쓰는 쪽이 파일을 직접 고쳐 합쳐야 했다.
  */
 async function worklogAdd(env: ToolEnv, args: Args): Promise<unknown> {
   only(args, ['case', 'title', 'who', 'channel', 'client', 'calendar', 'notes', 'acts', 'deliverables', 'summary', 'date', 'folder', 'dry_run', 'recreate']);
@@ -770,7 +780,7 @@ async function worklogAdd(env: ToolEnv, args: Args): Promise<unknown> {
   const all = await datedFiles(dir);
   const sameDay = all.filter((f) => f.date === day);
   if (sameDay.length > 1) throw new ToolError(`${day} 일지가 ${sameDay.length}개라 어디에 붙일지 고를 수 없습니다 — 하나로 합친 뒤 다시 하세요.`);
-  const done = (file: { name: string; created: boolean; text: string; backup?: string; from?: string }) => ({
+  const done = (file: { name: string; created: boolean; text: string; backup?: string; from?: string }, placed?: Placed) => ({
     ...(dry ? { dry_run: true } : {}),
     date: day,
     folder,
@@ -779,8 +789,10 @@ async function worklogAdd(env: ToolEnv, args: Args): Promise<unknown> {
     created: file.created,
     title_line: file.text.split('\n', 1)[0],
     ...(file.from && file.from !== file.name ? { renamed_from: file.from } : {}),
-    block,
-    ...(dry ? {} : { case: appendedAnchor({ folder, name: file.name, date: day }, file.text, block) }),
+    // 같은 날 그 사안의 블록에 덧붙였으면 block은 합쳐진 블록 전체, added는 이번에 넣은 줄이다
+    block: placed?.merged ? blockTextAt(file.text, placed.line) : block,
+    ...(placed?.merged ? { merged: true, merged_line: placed.line, added: placed.added } : {}),
+    ...(dry ? {} : { case: placed ? placedAnchor({ folder, name: file.name, date: day }, file.text, placed, block) : appendedAnchor({ folder, name: file.name, date: day }, file.text, block) }),
     ...(fixed.length ? { fixed } : {}),
     ...(notices.length ? { notices } : {}),
     ...(file.backup ? { backup: file.backup } : {}),
@@ -816,27 +828,28 @@ async function worklogAdd(env: ToolEnv, args: Args): Promise<unknown> {
     if (d.text.includes(block)) throw new ToolError(`${day} 일지에 같은 블록이 이미 있습니다 — 쓰지 않았습니다.`);
     const titled = withSummary(d.text, name, summary);
     const head = titled.text.replace(/\s+$/, '');
-    const text = appendBlockText(titled.text, block);
+    // 같은 날 그 사안의 블록이 이미 있으면 ■ 줄을 다시 쓰지 않고 그 블록 안에 덧붙인다(사안 하나는 ■ 하나). 넘겨받은 case가 이 파일의 것이면 그 블록에
+    const here = anchor && anchor.folder === folder && anchor.date === day ? { nth: anchor.nth } : undefined;
+    const placed = placeBlock(titled.text, block, folder, here);
+    if (placed.duplicate) throw new ToolError(`${day} 일지의 그 사안에 같은 줄이 이미 있습니다(■ 줄 ${placed.line}행) — 쓰지 않았습니다.`);
+    const text = placed.text;
     if (attempt === 0) {
-      const added = parseWorklog(block).blocks[0];
-      if (added && hasCase(parseWorklog(d.text), { folder, caseKey: caseKey(added), client: caseTag(folder, added.client) })) {
-        notices.push(`${day} 일지에 같은 사안이 이미 있습니다 — 거기에 적힌 내용을 되풀이하지 않았는지 보세요.`);
-      }
+      if (placed.merged) notices.push(`${day} 일지에 같은 사안이 이미 있어 그 블록 안에 덧붙였습니다(■ 줄 ${placed.line}행 · ■ 줄은 다시 쓰지 않음) — 거기에 적힌 내용을 되풀이하지 않았는지 보세요.`);
       if (titled.skipped.includes('title')) notices.push('[worklog.file-title] 일지의 첫 줄에 "[날짜] 제목"이 없어 요약을 파일 이름에만 더했습니다.');
       if (titled.skipped.includes('name')) notices.push(`[worklog.file-title] 파일 이름의 제목이 ${FILE_TITLE_MAX}자를 넘게 되어 요약을 첫 줄 제목에만 더했습니다.`);
     }
-    if (dry) return done({ name: titled.name, created: false, text, from: name });
+    if (dry) return done({ name: titled.name, created: false, text, from: name }, placed);
     const backup = await backupWorklog(env, folder, name, day, buf);
     // 읽은 뒤 바뀌었으면(루틴이 덧붙였거나 앱·메모장에서 고침) 바뀐 내용 뒤에 다시 붙인다
     if (!(await fs.readFile(file)).equals(buf)) continue;
     await writeFileAtomic(file, encodeWorklog(text, d.bom, d.crlf), { prefix: '.tb-worklog-', fallbackDirect: true });
     const after = decodeWorklog(await fs.readFile(file)).text;
-    if (!after.startsWith(head) || !after.endsWith(`${block}\n`)) {
-      // 쓴 결과가 "원래 내용(제목에 요약을 더한 것) + 블록"이 아니다 — 원본으로 되돌린다
+    if (placed.merged ? after !== text : !after.startsWith(head) || !after.endsWith(`${block}\n`)) {
+      // 쓴 결과가 "원래 내용(제목에 요약을 더한 것) + 블록"(합쳤으면 넣으려던 글 그대로)이 아니다 — 원본으로 되돌린다
       await fs.writeFile(file, buf);
       throw new ToolError('일지에 쓴 결과를 확인하지 못해 원래 내용으로 되돌렸습니다.');
     }
-    return done({ name: await renameLog(env, dir, folder, name, titled.name, notices), created: false, text: after, backup, from: name });
+    return done({ name: await renameLog(env, dir, folder, name, titled.name, notices), created: false, text: after, backup, from: name }, placed);
   }
   throw new ToolError('일지가 계속 바뀌고 있어 쓰지 못했습니다 — 잠시 뒤 다시 하세요.');
 }
@@ -931,6 +944,98 @@ async function undo(env: ToolEnv, args: Args): Promise<unknown> {
   const revs: number[] = [];
   for (const op of ops) revs.push((await apply(env, op)).rev);
   return { undone: logView(entry, env.by), revs };
+}
+
+// ── 도구: 확인 절차 ─────────────────────────────────────────────────────────
+
+async function manualTypes(env: ToolEnv): Promise<ProcType[]> {
+  const folder = env.manualDir ?? (process.env.TB_MANUAL_DIR?.trim() || (await manualFolder(env.dir)).folder);
+  let types: ProcType[];
+  try {
+    types = procTypes((await readManualFolder(folder)).map((f) => parseManual(f.name, f.text)));
+  } catch {
+    throw new ToolError(`확인 절차 폴더를 읽지 못했습니다: ${folder} — 앱의 확인 절차 화면에서 폴더를 고르세요.`);
+  }
+  if (!types.length) throw new ToolError(`확인 절차 폴더에 문의 유형이 적힌 파일이 없습니다: ${folder}`);
+  return types;
+}
+
+/** 유형 하나 — 회신 전에 볼 다섯 줄. file·type은 planner_manual_link에 그대로 넘긴다 */
+const procView = (t: ProcType) => ({ file: t.file, type: t.type, solution: t.solution, look: t.core.look, ask: t.core.ask, branches: t.core.branches, cause: t.core.cause, say: t.core.say });
+
+/** 사안을 가리키는 열쇠 — 앱의 한 건 모아 보기와 같은 모양 */
+const caseRef = (a: WorklogAnchor): CaseRef => ({ folder: a.folder, caseKey: a.caseKey, title: stripFollowTail(a.title), ...(a.client ? { client: a.client } : {}) });
+
+function procLinkView(state: PlannerState, types: readonly ProcType[], a: WorklogAnchor): unknown {
+  const key = anchorGroupKey(a);
+  const link = state.procs.find((p) => anchorGroupKey(p) === key);
+  if (!link) return null;
+  const by = link.by ? { by: link.by } : {};
+  if (!link.file) return { none: true, ...by };
+  const t = findProc(types, link);
+  return t ? { ...procView(t), ...by } : { file: link.file, type: link.type, missing: true, ...by };
+}
+
+const MANUAL_NOTE =
+  'score는 낱말이 겹친 정도일 뿐이다 — 문의의 증상·묻는 것이 유형의 제목·look·cause와 맞는지 읽고 고른다. 후보에 맞는 것이 없으면 all: true로 전체 유형을 본다. 문의가 아닌 작업(설치·패치·회의)이거나 맞는 유형이 없으면 잇지 않거나 planner_manual_link {none: true}로 남긴다.';
+
+async function manualFind(env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['case', 'text', 'limit', 'all']);
+  const given = caseArg(args);
+  const text = (str(args, 'text') ?? '').trim().slice(0, RAW_MAX_CHARS);
+  const all = bool(args, 'all') ?? false;
+  if (!given && !text && !all) throw new ToolError('case나 text가 필요합니다 — 일지 사안이면 planner_worklog_find_case가 돌려준 case, 아니면 문의의 글(text).');
+  const limit = int(args, 'limit', 5, 1, 10);
+  const types = await manualTypes(env);
+  let q: ProcQuery | null = null;
+  let found: { case: WorklogAnchor; linked: unknown } | null = null;
+  if (given) {
+    const hit = await locateCase(env, given);
+    // 사안 줄은 제목으로, 그 아래 줄과 덧붙인 글은 본문으로 본다
+    q = { title: hit.anchor.title, body: [hit.text.split('\n').slice(1).join(' '), text].filter(Boolean).join(' ') };
+    found = { case: hit.anchor, linked: procLinkView((await load(env)).state, types, hit.anchor) };
+  } else if (text) {
+    const [first, ...rest] = text.split(/\r?\n/);
+    q = { title: first, body: rest.join(' ') };
+  }
+  const hits = q ? rankProcs(q, types) : [];
+  return {
+    types: types.length,
+    ...(found ?? {}),
+    // 1위가 낱말로 뚜렷이 앞서는가 — 뚜렷해도 읽고 확인한다
+    clear: !!pickProc(hits).top,
+    candidates: hits.slice(0, limit).map((h) => ({ ...procView(h.proc), score: Math.round(h.score) })),
+    ...(all ? { all: types.map((t) => ({ file: t.file, type: t.type, solution: t.solution, look: t.core.look })) } : {}),
+    note: MANUAL_NOTE,
+  };
+}
+
+async function manualLink(env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['case', 'file', 'type', 'none', 'unlink']);
+  const given = caseArg(args);
+  if (!given) throw new ToolError('case가 필요합니다 — planner_worklog_find_case가 돌려준 case를 그대로 넘기세요.');
+  const file = str(args, 'file')?.trim() ?? '';
+  const type = str(args, 'type')?.trim() ?? '';
+  const none = bool(args, 'none') ?? false;
+  const unlink = bool(args, 'unlink') ?? false;
+  if ([!!(file || type), none, unlink].filter(Boolean).length !== 1) throw new ToolError('file·type(잇기), none: true(맞는 절차 없음), unlink: true(이음 거두기) 가운데 하나만 줍니다.');
+  const anchor = await resolveCase(env, given);
+  const ref = caseRef(anchor);
+  // 채팅·루틴이 고른 것은 사람이 고른 것과 가른다 — 앱이 "AI가 고름"으로 보인다
+  const by = env.by === 'claude' ? { by: 'ai' as const } : {};
+  if (unlink) {
+    const state = await apply(env, { type: 'proc.link', proc: ref, to: 'auto' });
+    return { case: anchor, linked: null, rev: state.rev };
+  }
+  if (none) {
+    const state = await apply(env, { type: 'proc.link', proc: { ...ref, ...by }, to: 'none' });
+    return { case: anchor, linked: { none: true, ...by }, rev: state.rev };
+  }
+  if (!file || !type) throw new ToolError('file과 type을 함께 줍니다 — planner_manual_find가 돌려준 값 그대로.');
+  const t = findProc(await manualTypes(env), { file, type });
+  if (!t) throw new ToolError(`그 유형을 확인 절차에서 찾지 못했습니다: ${file} 「${type}」 — planner_manual_find가 돌려준 file·type을 그대로 넘기세요.`);
+  const state = await apply(env, { type: 'proc.link', proc: { ...ref, file: t.file, type: t.type, ...by }, to: 'on' });
+  return { case: anchor, linked: { ...procView(t), ...by }, rev: state.rev, hint: '앱의 한 건 모아 보기(그 사안의 ■ 줄 표지) 맨 위에 이 절차가 펴져 보인다.' };
 }
 
 // ── 도구 목록 ───────────────────────────────────────────────────────────────
@@ -1107,7 +1212,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: 'planner_worklog_add',
     description:
-      '작업일지에 사안 하나를 적는다 — 그날 일지 끝에 덧붙이고, 없으면 새로 만든다(이미 적힌 줄은 건드리지 않는다). 이 작업의 요약(summary)은 일지의 첫 줄 제목과 파일 이름 끝에 더해진다 — 그래서 파일 이름이 바뀔 수 있고, 바뀐 이름은 결과의 file에 있다. 이어지는 사안이면 planner_worklog_find_case가 돌려준 case를, 새 사안이면 title(과 who·channel)을 준다. 기호(■ ▶ - > ※)와 빈 줄은 도구가 붙인다. 쓰기 전에 planner_rules {scope: "worklog"}로 규칙을 읽는다 — 어긋난 줄은 고쳐 쓰거나(fixed) 까닭과 함께 돌려보낸다. 돌려준 case는 planner_task_add·planner_event_link에 바로 넘길 수 있다. dry_run: true면 쓰지 않고 붙일 글만 보여 준다.',
+      '작업일지에 사안 하나를 적는다 — 그날 일지에 덧붙이고, 없으면 새로 만든다(이미 적힌 줄은 건드리지 않는다). 놓이는 자리는 도구가 정한다: 그 사안이 그날 일지에 이미 있으면 새 블록을 만들지 않으며, 그때 결과의 merged가 true이고 block은 합쳐진 블록 전체, added는 이번에 넣은 줄이다. 이 작업의 요약(summary)은 일지의 첫 줄 제목과 파일 이름 끝에 더해진다 — 그래서 파일 이름이 바뀔 수 있고, 바뀐 이름은 결과의 file에 있다. 이어지는 사안이면 planner_worklog_find_case가 돌려준 case를, 새 사안이면 title(과 who·channel)을 준다. 기호(■ ▶ - > ※)와 빈 줄은 도구가 붙인다. 쓰기 전에 planner_rules {scope: "worklog"}로 규칙을 읽는다 — 어긋난 줄은 고쳐 쓰거나(fixed) 까닭과 함께 돌려보낸다. 돌려준 case는 planner_task_add·planner_event_link에 바로 넘길 수 있다. dry_run: true면 쓰지 않고 붙일 글만 보여 준다.',
     inputSchema: obj({
       case: CASE_SCHEMA,
       title: { type: 'string', description: '새 사안 — 무엇을 해야 했는가 한 줄' },
@@ -1161,6 +1266,36 @@ export const TOOLS: readonly ToolDef[] = [
     }),
     readOnly: false,
     run: worklogTitle,
+  },
+  {
+    name: 'planner_manual_find',
+    description:
+      '문의에 회신하기 전에 볼 확인 절차를 찾는다 — 문의 유형마다 먼저 확인할 것(look)·첫 회신에서 물을 것(ask)·답에 따른 다음 단계(branches)·흔한 원인(cause)·첫 회신 문장(say). case를 주면 그 일지 사안의 글로, text를 주면 그 글(문의 내용)로 가까운 유형을 점수순으로 돌려준다. linked는 그 사안에 이미 이은 절차다. 읽기만 한다.',
+    inputSchema: obj({
+      case: CASE_SCHEMA,
+      text: { type: 'string', description: '문의의 글 — 첫 줄을 제목으로 본다. case와 함께 주면 사안의 글에 덧붙여 찾는다' },
+      limit: { type: 'integer', minimum: 1, maximum: 10, description: '후보 수 (기본 5)' },
+      all: { type: 'boolean', description: 'true면 전체 유형의 목록(file·type·solution·look)을 함께 돌려준다 — 후보에 맞는 것이 없을 때' },
+    }),
+    readOnly: true,
+    run: manualFind,
+  },
+  {
+    name: 'planner_manual_link',
+    description:
+      '일지 사안에 확인 절차의 유형 하나를 잇는다 — 앱의 한 건 모아 보기 맨 위에 그 절차가 펴져 보인다. file·type은 planner_manual_find가 돌려준 값 그대로. 문의가 아닌 건이면 none: true, 이은 것을 거두려면 unlink: true. 사안 하나에 절차 하나다(다시 이으면 바뀐다).',
+    inputSchema: obj(
+      {
+        case: CASE_SCHEMA,
+        file: { type: 'string', description: '매뉴얼 파일 이름' },
+        type: { type: 'string', description: '유형 제목 — planner_manual_find의 type 그대로' },
+        none: { type: 'boolean', description: '맞는 절차가 없는 건으로 남긴다' },
+        unlink: { type: 'boolean', description: '이음을 거둔다' },
+      },
+      ['case'],
+    ),
+    readOnly: false,
+    run: manualLink,
   },
   {
     name: 'planner_rules',
@@ -1218,9 +1353,12 @@ const INSTRUCTIONS = [
   '- 일지 사안은 planner_worklog_find_case로 찾고, 돌려받은 case를 다른 도구에 그대로 넘긴다.',
   '- 달력 일정의 시각·제목을 바꾸거나 새로 잡는 일은 달력 도구로 한다. 여기서는 일정 ID를 할 일·사안에 잇기만 한다(planner_event_link).',
   '- 일지에 적으라고 하면: planner_rules {scope: "worklog"}로 규칙을 읽는다 → planner_worklog_find_case로 이어지는 사안인지 본다 → planner_worklog_add로 적는다. 일지 파일을 직접 고치지 않는다.',
+  '- 그날 일지에 같은 사안이 이미 있으면 planner_worklog_add가 그 ■ 블록 안에 덧붙인다(결과의 merged). ■ 블록을 하나로 합치려고 일지 파일을 직접 고치지 않는다 — 새로 더할 줄만 planner_worklog_add에 준다.',
   '- 결과에 untitled가 있으면(제목에 요약이 없는 사안) planner_worklog_title로 그 사안의 요약을 더한다. 첫 줄 제목이나 파일 이름을 직접 고치지 않는다.',
   '- planner_worklog_add가 줄을 돌려보내면 그 까닭대로 고쳐 다시 낸다. 검사를 피하려고 파일에 직접 쓰지 않는다.',
   '- 주간보고를 쓸 때는 planner_rules {scope: "weekly"}로 규칙을 읽고, 쓴 뒤 planner_weekly_check로 검사한다.',
+  '- 고객 문의의 회신을 준비할 때는 planner_manual_find로 확인 절차를 찾아 읽는다. 맞는 유형이 있으면 planner_manual_link로 그 사안에 잇고, 없으면 잇지 않는다.',
+  '- 일지에 적기만 하는 작업(예약 루틴 포함)에서는 확인 절차를 잇지 않는다. 사용자가 이으라고 한 때에만 잇는다.',
   '- 고친 것은 앱에 "바뀜"으로 표시되고, planner_undo나 앱의 바뀐 기록에서 되돌릴 수 있다.',
 ].join('\n');
 

@@ -1401,7 +1401,7 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     expect(entries[0]).toMatchObject({ op: 'task.link', id });
   });
 
-  it('남은 할 일: 펼친 상자의 [일지에 기록]에서 블록을 만들어 넣어도 이어진다 — 같은 제목의 사안이 그날 일지에 이미 있으면 방금 넣은 쪽을 가리킨다', async () => {
+  it('남은 할 일: 펼친 상자의 [일지에 기록]에서 블록을 만들어 넣어도 이어진다 — 같은 제목의 사안이 그날 일지에 이미 있으면 그 블록 안에 덧붙고 그 블록을 가리킨다 (v0.40.1)', async () => {
     const { api, state } = fakeApi({ tasks: [{ title: '체크리스트 갱신', client: 'AB Z+' }] });
     const name = `[${TODAY}] 오늘 작업.txt`;
     const files: Record<string, string> = { [name]: `[${TODAY}] 오늘 작업\n\n■ 체크리스트 갱신\n▶ 항목 정리\n` };
@@ -1437,18 +1437,18 @@ describe('홈 화면 — 직접 더한 할 일을 일지에 기록하면 서로 
     expect(within(dialog).getByText(/일지에 넣으면 그 블록이 이 할 일과 이어집니다/)).toBeTruthy();
     fireEvent.change(within(dialog).getByPlaceholderText(/제조사지원 회신 받아/), { target: { value: '점검 항목 3개 고쳐 반영함' } });
     await act(async () => (within(dialog).getByTestId('ai-run') as HTMLButtonElement).click());
-    const put = await within(dialog).findByRole('button', { name: '오늘 일지 끝에 넣기' });
+    const put = await within(dialog).findByRole('button', { name: '오늘 일지에 넣기' });
     await act(async () => put.click());
 
     await waitFor(() => expect(state().tasks[0].origin.kind).toBe('worklog'));
     // 그 작업의 요약은 첫 줄 제목과 파일 이름 끝에 더한다 — 이음은 바뀐 이름을 가리킨다
     const renamed = `[${TODAY}] 오늘 작업, 점검 항목 정리.txt`;
-    expect(files).toEqual({ [renamed]: `[${TODAY}] 오늘 작업, 점검 항목 정리\n\n■ 체크리스트 갱신\n▶ 항목 정리\n\n■ 체크리스트 갱신\n\n▶ 점검 항목 3개 고쳐 반영\n` });
-    // 같은 제목의 둘째 사안(방금 넣은 것) — 앞의 것이 아니다
-    expect(state().tasks[0]).toMatchObject({ doneAt: null, origin: { kind: 'worklog', anchor: { folder: FOLDER, name: renamed, date: TODAY, nth: 1, line: 6, title: '체크리스트 갱신' } } });
+    expect(files).toEqual({ [renamed]: `[${TODAY}] 오늘 작업, 점검 항목 정리\n\n■ 체크리스트 갱신\n▶ 항목 정리\n\n▶ 점검 항목 3개 고쳐 반영\n` });
+    // ■ 줄은 하나 — 있던 블록 안에 덧붙었고, 이음은 그 블록을 가리킨다
+    expect(state().tasks[0]).toMatchObject({ doneAt: null, origin: { kind: 'worklog', anchor: { folder: FOLDER, name: renamed, date: TODAY, nth: 0, line: 3, title: '체크리스트 갱신' } } });
     const id = state().tasks[0].id;
     await waitFor(() => expect(within(rowOf(id)).getByRole('button', { name: new RegExp(`^일지 ${md(TODAY)}`) })).toBeTruthy());
-    expect(await screen.findByText(/오늘 일지 끝에 기록했습니다: .* — 이 할 일과 이었습니다/)).toBeTruthy();
+    expect(await screen.findByText(/오늘 일지의 그 사안에 덧붙였습니다: .* — 이 할 일과 이었습니다/)).toBeTruthy();
   });
 
   it('이미 일지 사안에서 온 할 일은 기록해도 가리키던 사안을 그대로 둔다', async () => {

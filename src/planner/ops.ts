@@ -6,6 +6,7 @@
 import { isRealIsoDate } from '../core/types';
 import type {
   CaseMailLink,
+  CaseProcLink,
   EventLink,
   EventRef,
   NotionSettings,
@@ -37,7 +38,7 @@ export interface OpContext {
 }
 
 export function emptyState(): PlannerState {
-  return { version: 1, rev: 0, tasks: [], links: [], mails: [], hiddenCandidates: [], hiddenEvents: [], hiddenTitles: [], settings: { ...DEFAULT_SETTINGS } };
+  return { version: 1, rev: 0, tasks: [], links: [], mails: [], procs: [], hiddenCandidates: [], hiddenEvents: [], hiddenTitles: [], settings: { ...DEFAULT_SETTINGS } };
 }
 
 export function newTaskId(): string {
@@ -66,6 +67,24 @@ function cleanMail(v: unknown): CaseMailLink | null {
 }
 
 const mailKey = (m: CaseMailLink): string => `${m.folder}\u0000${m.caseKey}\u0000${m.client ?? ''}\u0000${m.threadId}`;
+
+/** 매뉴얼 파일 이름 — 폴더 구분자 없이 `.md`로 끝난다 */
+const PROC_FILE_RE = /^[^\\/:*?"<>|]{1,120}\.md$/i;
+
+function cleanProc(v: unknown): CaseProcLink | null {
+  const p = v as Partial<CaseProcLink> | null;
+  if (!p || typeof p !== 'object') return null;
+  const caseKey = typeof p.caseKey === 'string' ? p.caseKey.slice(0, MAX.id) : '';
+  if (!caseKey) return null;
+  const file = typeof p.file === 'string' ? p.file.trim() : '';
+  const type = str(p.type, MAX.title);
+  // 파일과 유형은 함께 있거나 함께 없다(없으면 '맞는 절차 없음')
+  if (!!file !== !!type || (file && !PROC_FILE_RE.test(file))) return null;
+  const client = str(p.client, MAX.short);
+  return { folder: typeof p.folder === 'string' ? p.folder : '', caseKey, title: str(p.title, MAX.title), file, type, ...(client ? { client } : {}), ...(p.by === 'ai' ? { by: 'ai' as const } : {}) };
+}
+
+const procKey = (p: Pick<CaseProcLink, 'folder' | 'caseKey' | 'client'>): string => `${p.folder}\u0000${p.caseKey}\u0000${p.client ?? ''}`;
 
 function cleanAnchor(v: unknown): WorklogAnchor | null {
   const a = v as Partial<WorklogAnchor> | null;
@@ -195,12 +214,18 @@ export function normalizeState(raw: unknown): PlannerState {
     const m = cleanMail(x);
     if (m && !mails.some((o) => mailKey(o) === mailKey(m))) mails.push(m);
   }
+  const procs: CaseProcLink[] = [];
+  for (const x of Array.isArray(r.procs) ? r.procs.slice(-MAX.list) : []) {
+    const p = cleanProc(x);
+    if (p && !procs.some((o) => procKey(o) === procKey(p))) procs.push(p);
+  }
   return {
     version: 1,
     rev: Number.isInteger(r.rev) && (r.rev as number) >= 0 ? (r.rev as number) : 0,
     tasks,
     links,
     mails,
+    procs,
     hiddenCandidates: strList(r.hiddenCandidates, MAX.list, 600),
     hiddenEvents: strList(r.hiddenEvents, MAX.list, 600),
     hiddenTitles: strList(r.hiddenTitles, MAX.list, MAX.title),
@@ -349,6 +374,16 @@ export function applyOp(state: PlannerState, op: PlannerOp, ctx: OpContext): { s
       const mails = op.to === 'auto' ? rest : [...rest, op.to === 'off' ? { ...plain, off: true } : plain];
       return { state: { ...state, rev, mails }, log: log({ before: { ...plain, to: was ? (was.off ? 'off' : 'on') : 'auto' }, after: { ...plain, to: op.to } }) };
     }
+    case 'proc.link': {
+      const to = op.to;
+      if (!['on', 'none', 'auto'].includes(to)) throw new PlannerError('사안과 확인 절차를 잇는 값이 모자랍니다.');
+      const proc = cleanProc(to === 'on' ? op.proc : { ...op.proc, file: '', type: '' });
+      if (!proc || (to === 'on' && !proc.file)) throw new PlannerError('사안과 확인 절차를 잇는 값이 모자랍니다.');
+      const was = state.procs.find((p) => procKey(p) === procKey(proc));
+      const rest = state.procs.filter((p) => p !== was);
+      const procs = to === 'auto' ? rest : [...rest, proc];
+      return { state: { ...state, rev, procs }, log: log({ before: { ...(was ?? proc), to: was ? (was.file ? 'on' : 'none') : 'auto' }, after: { ...proc, to } }) };
+    }
     case 'worklog.folder': {
       const from = typeof op.from === 'string' ? op.from : null;
       const to = typeof op.to === 'string' ? op.to.trim() : '';
@@ -357,10 +392,11 @@ export function applyOp(state: PlannerState, op: PlannerOp, ctx: OpContext): { s
       const tasks = state.tasks.map((t) => (t.origin.kind === 'worklog' && t.origin.anchor.folder === from ? { ...t, origin: { kind: 'worklog' as const, anchor: move(t.origin.anchor) } } : t));
       const links = state.links.map((l) => (l.anchor.folder === from ? { ...l, anchor: move(l.anchor) } : l));
       const mails = state.mails.map((m) => (m.folder === from ? { ...m, folder: to } : m));
+      const procs = state.procs.map((p) => (p.folder === from ? { ...p, folder: to } : p));
       // 무시한 후보의 키는 `폴더\u0000사안 키…@날짜` — 폴더 부분만 바꾼다
       const head = `${from}\u0000`;
       const hiddenCandidates = state.hiddenCandidates.map((k) => (k.startsWith(head) ? `${to}\u0000${k.slice(head.length)}` : k));
-      return { state: { ...state, rev, tasks, links, mails, hiddenCandidates }, log: log({ after: { from, to } }) };
+      return { state: { ...state, rev, tasks, links, mails, procs, hiddenCandidates }, log: log({ after: { from, to } }) };
     }
     case 'worklog.file': {
       const folder = typeof op.folder === 'string' ? op.folder : null;
@@ -405,6 +441,10 @@ export function undoOps(entry: PlannerLogEntry): PlannerOp[] | null {
     case 'mail.link': {
       const b = entry.before as (CaseMailLink & { to: 'on' | 'off' | 'auto' }) | undefined;
       return b?.threadId ? [{ type: 'mail.link', mail: b, to: b.to }] : null;
+    }
+    case 'proc.link': {
+      const b = entry.before as (CaseProcLink & { to: 'on' | 'none' | 'auto' }) | undefined;
+      return b?.caseKey ? [{ type: 'proc.link', proc: b, to: b.to }] : null;
     }
     case 'candidate.hide':
       return after?.key ? [{ type: 'candidate.hide', key: after.key, hidden: !after.hidden }] : null;

@@ -332,7 +332,7 @@ describe('할 일 → 오늘 일지 창', () => {
     // 모델이 붙인 ' — 안내 완료' 꼬리는 창에 보이기 전에 뗀다(2026-12-04)
     expect(box.value).toBe(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달`);
     fireEvent.change(box, { target: { value: `${box.value}\n- 적용은 다음 주` } });
-    await act(async () => screen.getByRole('button', { name: '오늘 일지 끝에 넣기' }).click());
+    await act(async () => screen.getByRole('button', { name: '오늘 일지에 넣기' }).click());
     expect(t.onAppend).toHaveBeenCalledWith(`${HEAD}\n\n▶ 제조사지원 회신 내용 확인 후 원인 안내\n- 2.9.5 패치 파일 전달\n- 적용은 다음 주`, '수집 누락 조치');
     expect(t.onClose).toHaveBeenCalled();
   });

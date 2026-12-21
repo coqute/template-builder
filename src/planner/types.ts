@@ -90,6 +90,19 @@ export interface CaseMailLink extends CaseRef {
   off?: boolean;
 }
 
+/**
+ * 사안에 이은 확인 절차 — 사람이나 Claude가 정한 것만 남긴다(앱이 점수로 추린 후보는 남기지 않는다).
+ * 절차는 매뉴얼 파일 이름과 유형 제목으로 가리킨다. 둘 다 ''이면 '맞는 절차 없음'으로 정한 것이다.
+ */
+export interface CaseProcLink extends CaseRef {
+  /** 매뉴얼 파일 이름 (`01-….md`) */
+  file: string;
+  /** 유형 제목 — 매뉴얼의 `###` 줄 글자 그대로 */
+  type: string;
+  /** AI가 고른 것 */
+  by?: 'ai';
+}
+
 export interface PlannerSettings {
   /** 작업일지에서 후보를 찾는 기간(일) */
   lookbackDays: number;
@@ -125,6 +138,8 @@ export interface PlannerState {
   links: EventLink[];
   /** 사안에 이은 메일 — 사람이 정한 것 */
   mails: CaseMailLink[];
+  /** 사안에 이은 확인 절차 — 사안마다 하나 */
+  procs: CaseProcLink[];
   /** 무시한 후보의 키 */
   hiddenCandidates: string[];
   /** 숨긴 일정 `달력ID/일정ID` */
@@ -155,6 +170,8 @@ export type PlannerOp =
   | { type: 'link.remove'; ref: EventRef }
   /** 사안에 메일을 잇거나(on) 뗀다(off). auto는 정한 것을 거두어 앱이 찾은 대로 둔다 */
   | { type: 'mail.link'; mail: CaseRef & { threadId: string; kind: MailKind }; to: 'on' | 'off' | 'auto' }
+  /** 사안에 확인 절차를 잇는다(on) · 맞는 절차가 없다고 정한다(none) · 정한 것을 거둔다(auto) */
+  | { type: 'proc.link'; proc: CaseRef & { file?: string; type?: string; by?: 'ai' }; to: 'on' | 'none' | 'auto' }
   /** 작업일지 폴더의 이름이 바뀌었다 — 그 폴더의 사안을 가리키는 것(할 일·일정 이음·무시한 후보)을 새 이름으로 옮긴다 */
   | { type: 'worklog.folder'; from: string; to: string }
   /** 일지 파일의 이름이 바뀌었다 — 그 파일의 사안을 가리키는 것(할 일·일정 이음)을 새 이름으로 옮긴다. 날짜는 그대로다 */

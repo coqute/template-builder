@@ -13,63 +13,10 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { ChevronDown, Copy, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { site } from '../core/site-config';
-import { itemText, type ListItem, type ManualCase, type ManualDoc, type ManualSection, type MdBlock } from './parse';
+import { type ListItem, type ManualCase, type ManualDoc, type ManualSection, type MdBlock } from './parse';
+import { coreOf, expand, isCopyLabel, splitRefs, toFlow, unquote, type Core, type Flow } from './flow';
 
-// ── 줄 안의 서식 · 근거 표기 ───────────────────────────────────────────────
-
-/** 근거 표기로 보는 괄호 안의 낱말 — 사례 번호 · 문서 경로 · 메일 · 메모 파일 · 설치 가이드 절 (+ 사이트 설정의 출처 낱말) */
-const REF_WORDS = 'KB |KB$|docs[ .:/]|docs\\.|reference_|메일|가이드 §|§\\d|릴리스 노트|release-notes';
-/** `(…근거…)` 괄호 — 한 단계 중첩까지 */
-const REF_PAREN = /\((?:[^()]|\([^()]*\))*\)/g;
-let refRules: { key: string; words: RegExp; tail: RegExp } | null = null;
-/** 근거 판정 규칙 — `words`는 괄호 안의 낱말, `tail`은 줄 끝의 `— KB …` · `— docs …` 꼬리 */
-function refRule() {
-  const names = site().manualRefWords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const key = names.join('|');
-  if (refRules?.key !== key) {
-    refRules = {
-      key,
-      words: new RegExp([REF_WORDS, ...names].join('|')),
-      tail: new RegExp(`\\s+[—–-]\\s+(?:(?:${['KB', 'docs', ...names].join('|')})\\b|(?:메모리|근거|설치 가이드)(?=\\s)).*$`),
-    };
-  }
-  return refRules;
-}
-
-/** 글을 [본문, 근거] 조각으로 */
-export function splitRefs(text: string): Array<{ ref: boolean; text: string }> {
-  const out: Array<{ ref: boolean; text: string }> = [];
-  let body = text;
-  let tail = '';
-  const { words, tail: tailRe } = refRule();
-  const t = tailRe.exec(body);
-  if (t) {
-    tail = t[0];
-    body = body.slice(0, t.index);
-  }
-  let last = 0;
-  for (const m of body.matchAll(REF_PAREN)) {
-    if (!words.test(m[0])) continue;
-    if (m.index > last) out.push({ ref: false, text: body.slice(last, m.index) });
-    out.push({ ref: true, text: m[0] });
-    last = m.index + m[0].length;
-  }
-  if (last < body.length) out.push({ ref: false, text: body.slice(last) });
-  if (tail) out.push({ ref: true, text: tail });
-  return out;
-}
-
-/** 근거 표기를 뗀 글 */
-export function stripRefs(text: string): string {
-  return splitRefs(text)
-    .filter((p) => !p.ref)
-    .map((p) => p.text)
-    .join('')
-    .replace(/\s+([,.)])/g, '$1')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-}
+export { coreOf, isCopyLabel, splitRefs, stepKind, stripRefs, toFlow, type Core, type Flow, type StepKind } from './flow';
 
 /** 코드(`…`) · 인용("…") · 괄호 안을 가려 두고 나눈 뒤 되돌린다 — 그 안의 기호로는 나누지 않는다(괄호가 두 줄로 갈라지지 않게) */
 function splitOutside(text: string, by: RegExp): string[] {
@@ -157,11 +104,6 @@ export function Inline({ text }: { text: string }): ReactNode {
   );
 }
 
-/** 둘레 따옴표를 뗀 글 */
-function unquote(text: string): string {
-  return text.replace(/^["“'‘](.*)["”'’]$/s, '$1').trim();
-}
-
 /** 서식 기호와 둘레 따옴표를 뗀 글 */
 export function plain(text: string): string {
   return unquote(
@@ -170,11 +112,6 @@ export function plain(text: string): string {
       .replace(/\*\*(.+?)\*\*/g, '$1')
       .replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1'),
   );
-}
-
-/** 복사할 줄인가 — 이름표에 "문장"이 들어 있다 (예: 첫 회신 문장) */
-export function isCopyLabel(label: string | undefined): boolean {
-  return !!label && /문장/.test(label);
 }
 
 function copy(text: string) {
@@ -253,11 +190,6 @@ export function DList({ items, nested, arrow }: { items: ListItem[]; nested?: bo
       ))}
     </Tag>
   );
-}
-
-/** 이름표 줄 → 그 내용의 항목들 (글이 없으면 하위 줄이 곧 항목) */
-function expand(items: ListItem[]): ListItem[] {
-  return items.flatMap((it) => (it.text ? [{ ...it, label: undefined }] : it.children));
 }
 
 /** 답에 따른 다음 단계 — 조건 | 조치 두 칸 */
@@ -362,98 +294,6 @@ export function Blocks({ blocks }: { blocks: MdBlock[] }) {
       })}
     </>
   );
-}
-
-// ── 단계 · 핵심 ───────────────────────────────────────────────────────────
-
-export type StepKind = 'core' | 'look' | 'reply' | 'origin' | 'answer' | 'cause' | 'source' | 'other';
-
-/** 이름표 → 단계 */
-export function stepKind(label: string): StepKind {
-  if (/^핵심/.test(label)) return 'core';
-  if (/근거|출처/.test(label)) return 'source';
-  if (/원문/.test(label)) return 'origin';
-  if (/원인/.test(label)) return 'cause';
-  if (/다음 단계|답에 따/.test(label)) return 'answer';
-  if (/물을 것|문장|회신에서/.test(label)) return 'reply';
-  if (/볼 것|먼저|회신 전/.test(label)) return 'look';
-  return 'other';
-}
-
-export interface Flow {
-  core: ListItem[];
-  look: ListItem[];
-  reply: ListItem[];
-  /** 실제로 보낸 회신의 원문 */
-  origin: ListItem[];
-  answer: ListItem[];
-  cause: ListItem[];
-  source: ListItem[];
-  other: ListItem[];
-  /** 이름표 줄 밖의 글 */
-  rest: MdBlock[];
-}
-
-/** 카드의 블록 → 단계별 줄. 이름표 줄이 하나도 없으면 null(보통 글로 그린다) */
-export function toFlow(blocks: MdBlock[]): Flow | null {
-  const flow: Flow = { core: [], look: [], reply: [], origin: [], answer: [], cause: [], source: [], other: [], rest: [] };
-  let labeled = 0;
-  for (const b of blocks) {
-    if (b.kind !== 'list' || !b.items.some((it) => it.label)) {
-      flow.rest.push(b);
-      continue;
-    }
-    for (const it of b.items) {
-      if (!it.label) {
-        flow.other.push(it);
-        continue;
-      }
-      labeled++;
-      flow[stepKind(it.label)].push(it);
-    }
-  }
-  return labeled ? flow : null;
-}
-
-/** 줄들의 첫 글 — 근거를 떼고 */
-function gist(items: ListItem[]): string {
-  for (const it of items) {
-    const t = stripRefs(unquote(it.text)) || (it.children[0] ? stripRefs(unquote(it.children[0].text)) : '');
-    if (t) return t;
-  }
-  return '';
-}
-
-/** 한눈에 보는 네 가지 */
-export interface Core {
-  look: string;
-  ask: string;
-  branches: string[];
-  cause: string;
-  /** 복사할 첫 회신 문장 (없으면 '') */
-  say: string;
-}
-
-/** 핵심 줄(`핵심 확인|질문|갈래|원인`)에서, 없으면 상세 줄의 첫 글에서 */
-export function coreOf(flow: Flow): Core {
-  const pick = (word: RegExp) => flow.core.find((it) => word.test(it.label ?? ''));
-  const text = (it: ListItem | undefined) => (it ? unquote(it.text) : '');
-  const branch = pick(/갈래|답/);
-  const sayItem = flow.reply.find((it) => isCopyLabel(it.label));
-  const askItems = flow.reply.filter((it) => !isCopyLabel(it.label));
-  return {
-    look: text(pick(/확인/)) || gist(flow.look),
-    ask: text(pick(/질문|물을/)) || gist(askItems),
-    branches: branch
-      ? branch.children.length
-        ? branch.children.map((c) => unquote(c.text))
-        : [unquote(branch.text)].filter(Boolean)
-      : expand(flow.answer)
-          .map((b) => stripRefs(unquote(b.text)))
-          .filter(Boolean),
-    cause: text(pick(/원인/)) || gist(flow.cause),
-    say: sayItem ? itemText(sayItem) : '',
-  };
 }
 
 // ── 한눈에 보기 ───────────────────────────────────────────────────────────
@@ -572,6 +412,71 @@ function StepBox({ part, open, can, panel, onToggle, children }: { part: Part; o
   );
 }
 
+/** 핵심 네 칸 — 먼저 확인 → 첫 회신에서 물을 것 → 답에 따라 ┄ 흔한 원인. `box`를 주지 않으면 누를 수 없는 칸으로 그린다(다른 화면에 끼워 보일 때) */
+export function CoreSteps({ core, box }: { core: Core; box?: (part: Part, body: ReactNode) => ReactNode }) {
+  const cell =
+    box ??
+    ((part: Part, body: ReactNode) => (
+      <StepBox part={part} open={false} can={false} panel="" onToggle={() => undefined}>
+        {body}
+      </StepBox>
+    ));
+  return (
+    <div className="mn-steps">
+      {cell('look', <Lines text={core.look} />)}
+      <span className="mn-arrow" aria-hidden="true" />
+      {cell('reply', <Lines text={core.ask} />)}
+      <span className="mn-arrow" aria-hidden="true" />
+      {cell(
+        'answer',
+        core.branches.length ? (
+          <ul className="mn-branches">
+            {core.branches.map((b, k) => {
+              const [when, then] = splitBranch(b);
+              return (
+                <li key={k}>
+                  <span className="mn-when">
+                    <Marks text={when} />
+                  </span>
+                  {then && (
+                    <>
+                      <span className="mn-to" aria-label="이면">
+                        →
+                      </span>
+                      <span>
+                        <Marks text={then} />
+                      </span>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          '—'
+        ),
+      )}
+      <span className="mn-arrow mn-arrow-loose" aria-hidden="true" />
+      {cell('cause', <Lines text={core.cause} />)}
+    </div>
+  );
+}
+
+/** 첫 회신 문장 — 그대로 복사해 쓴다 */
+export function SayLine({ say }: { say: string }) {
+  if (!say) return null;
+  return (
+    <div className="mn-say">
+      <span className="mn-say-k">첫 회신 문장</span>
+      <p className="min-w-0 flex-1 whitespace-pre-wrap">{say}</p>
+      <button type="button" className="mn-copy" aria-label="첫 회신 문장 복사" data-testid="manual-copy" onClick={() => copy(say)}>
+        <Copy size={13} aria-hidden="true" />
+        복사
+      </button>
+    </div>
+  );
+}
+
 function CaseCard({ c, flow, active }: { c: ManualCase; flow: Flow; active: boolean }) {
   const [open, setOpen] = useState<Part | null>(null);
   const core = coreOf(flow);
@@ -593,53 +498,8 @@ function CaseCard({ c, flow, active }: { c: ManualCase; flow: Flow; active: bool
       <h3 id={`mn-${c.id}-h`} className="mn-case-h">
         <span aria-hidden="true">■</span> {c.title}
       </h3>
-      <div className="mn-steps">
-        {box('look', <Lines text={core.look} />)}
-        <span className="mn-arrow" aria-hidden="true" />
-        {box('reply', <Lines text={core.ask} />)}
-        <span className="mn-arrow" aria-hidden="true" />
-        {box(
-          'answer',
-          core.branches.length ? (
-            <ul className="mn-branches">
-              {core.branches.map((b, k) => {
-                const [when, then] = splitBranch(b);
-                return (
-                  <li key={k}>
-                    <span className="mn-when">
-                      <Marks text={when} />
-                    </span>
-                    {then && (
-                      <>
-                        <span className="mn-to" aria-label="이면">
-                          →
-                        </span>
-                        <span>
-                          <Marks text={then} />
-                        </span>
-                      </>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            '—'
-          ),
-        )}
-        <span className="mn-arrow mn-arrow-loose" aria-hidden="true" />
-        {box('cause', <Lines text={core.cause} />)}
-      </div>
-      {core.say && (
-        <div className="mn-say">
-          <span className="mn-say-k">첫 회신 문장</span>
-          <p className="min-w-0 flex-1 whitespace-pre-wrap">{core.say}</p>
-          <button type="button" className="mn-copy" aria-label="첫 회신 문장 복사" data-testid="manual-copy" onClick={() => copy(core.say)}>
-            <Copy size={13} aria-hidden="true" />
-            복사
-          </button>
-        </div>
-      )}
+      <CoreSteps core={core} box={box} />
+      <SayLine say={core.say} />
       {open && (
         <div id={panel} className="mn-detail" data-detail={open} data-testid="manual-detail" role="region" aria-label={`${PARTS[open].title} 자세히`}>
           <div className="mn-detail-h">

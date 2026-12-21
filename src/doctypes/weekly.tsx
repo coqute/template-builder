@@ -271,7 +271,7 @@ function WeeklyWorkspace({ profile, zoom, onZoomChange }: DocTypeWorkspaceProps)
   const shown = useMemo(() => (w.state.report && !w.state.stale ? [w.state.report, ...w.extras.map((e) => e.report)] : []), [w.state.report, w.state.stale, w.extras]);
   // 미리보기에만 항목 표식을 단다 — 복사하고 보내는 HTML(w.output)에는 들어가지 않는다
   const previewHtml = useMemo(() => (shown.length ? renderCombined(shown, { marks: true }).html : (w.output?.html ?? '')), [shown, w.output]);
-  const mail = useWeeklyMails(shown);
+  const mail = useWeeklyMails(shown, profile.name);
 
   const copySubject = useCallback(async () => {
     if (!subject) return;

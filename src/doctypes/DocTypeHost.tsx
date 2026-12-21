@@ -28,7 +28,9 @@ export type DocIntent =
   /** 주간보고 탭: 그 .md 파일 (사이드바의 붙인 폴더에서 누른 것) */
   | { kind: 'weekly-file'; path: string }
   /** 홈: 그 할 일·일정을 눈에 띄게 */
-  | { kind: 'home-focus'; taskId?: string; eventKey?: string };
+  | { kind: 'home-focus'; taskId?: string; eventKey?: string }
+  /** 확인 절차: 그 매뉴얼 파일의 그 유형 (한 건 모아 보기에서 누른 것) */
+  | { kind: 'manual-open'; file: string; caseId?: string };
 
 export interface DocTypeHostValue {
   /** 활성 모듈이 툴바 버튼을 렌더할 슬롯 (Toolbar 셸의 우측 영역) */

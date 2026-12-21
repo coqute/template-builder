@@ -334,3 +334,26 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 /* ■ 줄의 메일 표지 — 홈으로 가는 표지(테두리)와 달리 이 자리에서 창을 연다 */
 .wl-pin.is-mail { border-color: var(--rule-strong); border-style: dashed; font-weight: 500; }
 .wl-pin.is-mail:hover { border-color: var(--fg); border-style: solid; }
+
+/* ── 한 건 모아 보기 — 확인 절차 칸 (창 맨 위, 두 단에 걸친다). 유형 카드의 모양은 manual.css의 .mn-* 그대로 ── */
+.cp-proc { grid-column: 1 / -1; container-type: inline-size; padding-bottom: 14px; border-bottom: 1px solid var(--rule-strong); }
+.cp-proc > .hm-cap:first-child { margin-top: 4px; }
+.cp-proc-by { padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); font-size: var(--type-fine); line-height: 16px; color: var(--fg-muted); }
+.cp-proc-card { margin-top: 6px; font-size: var(--type-body); line-height: 1.6; color: var(--fg-soft); }
+.cp-proc-card:not([data-linked]) .mn-stepbox { border-style: dashed; }
+.cp-proc-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.cp-proc-n { display: inline-flex; min-width: 0; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--type-head); line-height: 1.4; color: var(--fg); overflow-wrap: anywhere; }
+.cp-proc-n b { min-width: 0; font-weight: 600; }
+.cp-proc-sol { flex: none; padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); font-size: var(--type-fine); font-weight: 400; line-height: 18px; color: var(--fg-soft); white-space: nowrap; }
+.cp-proc-hint { margin: -2px 0 8px; font-size: var(--type-note); color: var(--fg-muted); }
+.cp-proc-line { display: flex; align-items: baseline; gap: 10px; margin: 8px 0 0; font-size: var(--type-body); color: var(--fg-soft); }
+.cp-proc-why { margin-top: 10px; padding: 8px 10px; border-left: 2px solid var(--rule-strong); font-size: var(--type-note); line-height: 1.55; color: var(--fg-soft); }
+.cp-proc-why p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; }
+.cp-proc-why p + p { margin-top: 4px; }
+.cp-proc-why b { font-weight: 600; color: var(--fg); }
+.cp-proc-why small { display: block; margin-top: 4px; font-size: var(--type-fine); color: var(--fg-muted); }
+.cp-proc-pick { margin-top: 10px; }
+.cp-proc-pick .cp-near-r .cp-proc-n { font-size: var(--type-body); }
+.cp-proc-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.cp-proc-all { width: auto; max-width: 260px; height: 24px; padding-top: 0; padding-bottom: 0; font-size: var(--type-fine); }
+.cp-proc-run { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: var(--type-note); color: var(--fg-soft); }

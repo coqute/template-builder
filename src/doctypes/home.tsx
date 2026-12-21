@@ -45,6 +45,7 @@ const OP_LABEL: Record<PlannerLogEntry['op'], string> = {
   'event.hide': '일정 숨김',
   'title.hide': '제목 숨김',
   'mail.link': '메일 이음',
+  'proc.link': '확인 절차 이음',
   'link.set': '일정 ↔ 일지 이음',
   'link.remove': '이음 끊음',
   'worklog.folder': '일지 폴더 이름 바꿈',
@@ -62,6 +63,7 @@ function logLine(e: PlannerLogEntry): { when: string; what: string; title: strin
   let what = OP_LABEL[e.op] ?? e.op;
   if (e.op === 'task.done' && !after.doneAt) what = '끝냄 취소';
   if (e.op === 'mail.link' && after.to !== 'on') what = after.to === 'off' ? '메일 뗌' : '메일 이음 거둠';
+  if (e.op === 'proc.link' && after.to !== 'on') what = after.to === 'none' ? '맞는 확인 절차 없음' : '확인 절차 이음 거둠';
   if ((e.op === 'candidate.hide' || e.op === 'event.hide' || e.op === 'title.hide') && after.hidden === false) what = '되살림';
   return { when, what, title: after.title ?? before.title ?? '' };
 }
@@ -187,7 +189,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const tagFor = (task: Task): string => (task.origin.kind === 'worklog' ? '' : caseTag(folderFor(task.client), task.client));
 
   /**
-   * 그 블록을 오늘 일지 끝에 — 일지 사안에서 온 할 일은 그 사안의 폴더에.
+   * 그 블록을 오늘 일지에(같은 사안이 있으면 그 블록 안, 없으면 끝) — 일지 사안에서 온 할 일은 그 사안의 폴더에.
    * 손으로 넣은 할 일은 방금 적은 블록에 잇는다: 홈의 줄은 `일지 M/D ↗`로 그 블록을 열고, 일지의 그 ■ 줄에는 이 할 일로 오는 표지가 붙는다.
    * 전에는 기록한 뒤에도 "직접 입력"으로 남아 어느 쪽에서도 서로를 열 수 없었다 (v0.34.1)
    */
@@ -201,7 +203,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
     const anchor = r.anchor;
     // 잇지 못해도 일지에는 이미 적혔다 — 까닭은 apply가 알린다
     const linked = !!anchor && task.origin.kind === 'manual' && !!(await apply({ type: 'task.link', id: task.id, anchor }));
-    toast.success(`${r.created ? '오늘 일지를 만들어 기록했습니다' : '오늘 일지 끝에 기록했습니다'}: ${r.name}${linked ? ' — 이 할 일과 이었습니다' : ''}`, {
+    toast.success(`${r.created ? '오늘 일지를 만들어 기록했습니다' : r.merged ? '오늘 일지의 그 사안에 덧붙였습니다' : '오늘 일지 끝에 기록했습니다'}: ${r.name}${linked ? ' — 이 할 일과 이었습니다' : ''}`, {
       duration: UNDO_MS,
       action: anchor ? { label: '일지에서 보기', onClick: () => navigate('worklog', { kind: 'worklog-open', anchor }) } : undefined,
     });

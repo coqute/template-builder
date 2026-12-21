@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import type { ClientItem, WeekReport } from '@core/index';
 import { plannerApi } from '../planner/api';
 import { useCaseMails } from '../planner/caseLook';
-import { indexCases, itemQuery, mailLabel, type CaseIndex, type CaseQuery } from '../planner/caseMail';
+import { indexCases, itemQuery, mailLabel, procKeys, refKey, type CaseIndex, type CaseQuery } from '../planner/caseMail';
 import { CaseWindow, makerMail } from '../planner/components/CaseWindow';
 import type { CaseMailLink, PlannerState } from '../planner/types';
 import { useCustomersVersion } from '../worklog/useCustomers';
@@ -16,7 +16,7 @@ import '../styles/planner.css';
 
 const NO_MAILS: CaseMailLink[] = [];
 
-export function useWeeklyMails(reports: readonly WeekReport[]): {
+export function useWeeklyMails(reports: readonly WeekReport[], myName: string): {
   /** 미리보기의 항목(`보고 주:줄 번호`) → 표지에 적을 말 */
   marks: ReadonlyMap<string, string>;
   openMark(id: string, at: DOMRect): void;
@@ -54,7 +54,8 @@ export function useWeeklyMails(reports: readonly WeekReport[]): {
   );
   const queries = useMemo(() => items.map((x) => x.q), [items]);
   const { mailsOf, refresh } = useCaseMails(api, queries, plan?.mails ?? NO_MAILS, maker.address, `${reports.map((r) => r.prevWeekRange.start).join()}/${files.length}`);
-  const marks = useMemo(() => new Map(items.map((x) => [x.id, mailLabel(mailsOf(x.q.ref), maker.label)])), [items, mailsOf, maker.label]);
+  const withProc = useMemo(() => procKeys(plan?.procs), [plan?.procs]);
+  const marks = useMemo(() => new Map(items.map((x) => [x.id, mailLabel(mailsOf(x.q.ref), maker.label, withProc.has(refKey(x.q.ref)))])), [items, mailsOf, maker.label, withProc]);
 
   const openMark = useCallback(
     (id: string, from: DOMRect) => {
@@ -79,6 +80,7 @@ export function useWeeklyMails(reports: readonly WeekReport[]): {
       q={shown.q}
       from={shown.from}
       plan={plan}
+      myName={myName}
       onPlan={setPlan}
       onClose={() => {
         setShown(null);

@@ -114,6 +114,27 @@ describe('바깥 변경 합치기', () => {
     expect(reconcile('a', 'x', 'x')).toEqual({ kind: 'reload', text: 'x' });
   });
 
+  it('사안 블록 안에 끼워 넣은 줄은 받는다 — 있던 줄이 모두 그대로일 때만 (v0.40.1)', () => {
+    const base = '[2026-10-20] 제목\n\n■ 사안 A\n▶ 확인\n\n■ 사안 B\n▶ 안내\n';
+    const disk = '[2026-10-20] 제목, 요약\n\n■ 사안 A\n※ 메모\n▶ 확인\n\n▶ 조회 결과 안내\n- 정상\n\n■ 사안 B\n▶ 안내\n';
+    // 편집이 없으면 그대로 불러온다
+    expect(reconcile(base, base, disk)).toEqual({ kind: 'reload', text: disk });
+    // 다른 사안을 고치던 중이면 내 편집은 그대로 두고 같은 자리에 넣는다
+    const mine = base.replace('▶ 안내\n', '▶ 안내\n- 내가 쓰던 줄\n');
+    expect(reconcile(base, mine, disk)).toEqual({ kind: 'inserted', text: disk.replace('▶ 안내\n', '▶ 안내\n- 내가 쓰던 줄\n'), lines: 3 });
+    const above = base.replace('[2026-10-20] 제목\n', '[2026-10-20] 제목\n내가 쓴 줄\n');
+    expect(reconcile(base, above, '[2026-10-20] 제목\n\n■ 사안 A\n▶ 확인\n\n■ 사안 B\n▶ 안내\n- 덧붙은 줄\n- 하나 더\n\n■ 사안 C\n')).toMatchObject({ kind: 'appended' });
+    expect(reconcile(base, above, base.replace('■ 사안 B\n', '■ 사안 B\n※ 메모\n'))).toEqual({ kind: 'inserted', text: above.replace('■ 사안 B\n', '■ 사안 B\n※ 메모\n'), lines: 1 });
+    // 같은 사안을 고치던 중이어도 자리가 다르면 넣는다 — 내 줄은 제자리
+    const same = base.replace('▶ 확인\n', '▶ 확인\n- 내가 쓰던 줄\n');
+    expect(reconcile(base, same, disk)).toMatchObject({ kind: 'inserted', text: disk.replace('▶ 확인\n', '▶ 확인\n- 내가 쓰던 줄\n') });
+    // 내가 줄을 넣던 바로 그 자리에 끼어들었으면 묻는다 — 어느 것을 먼저 둘지 알 수 없다
+    const spot = base.replace('\n■ 사안 B', '\n▶ 내가 쓰던 묶음\n■ 사안 B');
+    expect(reconcile(base, spot, disk).kind).toBe('conflict');
+    // 줄이 늘었어도 있던 줄이 바뀌었으면 묻는다
+    expect(reconcile(base, base, disk.replace('▶ 안내', '▶ 다른 안내')).kind).toBe('conflict');
+  });
+
   it('편집이 없어도 저장한 내용이 빠진 디스크는 묻는다 (루틴이 백업으로 되돌린 경우)', () => {
     expect(reconcile('a\nb\nc', 'a\nb\nc', 'a\nb')).toEqual({ kind: 'conflict', disk: 'a\nb' });
     expect(reconcile('a\nb', 'a\nb', '메모장에서 고침')).toEqual({ kind: 'conflict', disk: '메모장에서 고침' });

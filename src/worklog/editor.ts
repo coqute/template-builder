@@ -165,7 +165,7 @@ class PinWidget extends WidgetType {
     b.type = 'button';
     b.className = `wl-pin${this.pin.done ? ' is-done' : ''}${this.pin.mail ? ' is-mail' : ''}`;
     b.textContent = this.pin.mail ? this.pin.label : `${this.pin.label} ↗`;
-    b.title = `${this.pin.mail ? '이 사안의 일지와 메일을 한 창에서 봅니다 (Ctrl+Shift+M)' : '홈의 그 항목으로 갑니다'} — 이 표지는 화면에만 있고 파일에는 들어가지 않습니다`;
+    b.title = `${this.pin.mail ? '이 사안의 일지 · 메일 · 확인 절차를 한 창에서 봅니다 (Ctrl+Shift+M)' : '홈의 그 항목으로 갑니다'} — 이 표지는 화면에만 있고 파일에는 들어가지 않습니다`;
     // mousedown에서 막아야 편집기 커서가 움직이지 않는다
     b.onmousedown = (e) => {
       e.preventDefault();

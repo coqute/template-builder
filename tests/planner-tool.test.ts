@@ -11,6 +11,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { applyToStore, readLog, readStore } from '../electron/planner-store';
 import { callTool, handleRpc, serveStdio, TOOLS, type ToolEnv } from '../electron/planner-tool';
+import { SAMPLE_MANUAL } from '../src/manual/api';
 import { addDays } from '../src/planner/dates';
 import type { PlannerState, WorklogAnchor } from '../src/planner/types';
 import { EXAMPLE_DRAFTS, renderCase, rulesVersion } from '../src/rules';
@@ -247,10 +248,102 @@ describe('작업일지에 적기', () => {
     // 같은 블록을 두 번 붙이지 않는다
     expect(await fail('planner_worklog_add', { case: c, summary: '', acts: ACTS })).toContain('같은 블록이 이미 있습니다');
     expect((await readFile(file)).equals(after)).toBe(true);
-    // 같은 사안에 새 내용이면 붙이되, 이미 적힌 사안이라고 알린다
+    // 같은 사안에 새 내용이면 그 블록 안에 덧붙인다 — ■ 줄은 다시 쓰지 않고, 앞 바이트(BOM·CRLF)는 그대로다
     const more = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '조회 결과 안내' }] });
+    expect(more).toMatchObject({ merged: true, added: '▶ 조회 결과 안내', case: { nth: 0, name: r.file, line: r.case.line } });
     expect(more.notices).toHaveLength(1);
-    expect(more.case.nth).toBe(1);
+    expect(more.notices[0]).toContain('그 블록 안에 덧붙였습니다');
+    const merged = await readFile(file);
+    expect(merged.subarray(0, after.length).equals(after)).toBe(true);
+    expect(merged.subarray(after.length).toString('utf8')).toBe('\r\n▶ 조회 결과 안내\r\n');
+    expect(more.block).toBe(['■ (담당A/메신저) 웹훅 연동 설정 전수 확인', ...BODY, '', '▶ 조회 결과 안내'].join('\n'));
+  });
+
+  describe('같은 날 같은 사안은 ■ 블록 하나 (v0.40.1)', () => {
+    const FIRST = '■ (담당A/메신저) 웹훅 연동 설정 전수 확인\n※ 요청 범위: 운영 서버\n\n▶ 설정 목록 조회\n- 대상: 웹훅 설정 3건';
+    const OTHER = '■ (담당C/메일) 계정 추가 요청\n\n▶ 계정 2개 추가 완료';
+    const heads = (text: string) => text.split('\n').filter((l) => l.startsWith('■'));
+    const read = async (name: string) => readFile(path.join(root, FOLDER, name), 'utf8');
+
+    it('그 블록이 일지의 마지막이면 블록 끝에 ▶ 줄을 잇는다 — find_case는 그날 한 건으로 센다', async () => {
+      await log(FOLDER, TODAY, '오늘 작업', `${OTHER}\n\n${FIRST}`);
+      const c = await caseOf('웹훅');
+      expect(c.date).toBe(TODAY);
+      const r = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '담당B 대리님에게 조회 요청', facts: ['설정 화면 접속 불가'] }] });
+      expect(r).toMatchObject({ merged: true, merged_line: c.line, case: { line: c.line, nth: 0, date: TODAY } });
+      const text = await read(r.file);
+      expect(text).toBe(`[${TODAY}] 오늘 작업\n\n${OTHER}\n\n${FIRST}\n\n▶ 담당B 대리님에게 조회 요청\n- 설정 화면 접속 불가\n`);
+      expect(heads(text)).toHaveLength(2);
+      // 오늘 한 번, 11일 전 한 번 — 오늘 둘로 세지 않는다
+      expect((await run('planner_worklog_find_case', { query: '웹훅' })).cases[0]).toMatchObject({ occurrences: 2 });
+    });
+
+    it('뒤에 다른 ■가 있으면 다음 ■ 앞에 끼운다 — 뒤 사안과 거기에 이은 할 일은 그대로', async () => {
+      await log(FOLDER, TODAY, '오늘 작업', `${FIRST}\n\n${OTHER}`);
+      const other = (await run('planner_worklog_find_case', { query: '계정 추가' })).cases[0].case;
+      const { task } = await run('planner_task_add', { title: '계정 권한 확인', case: other });
+      const c = await caseOf('웹훅');
+
+      const dry = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '조회 결과 안내' }], dry_run: true });
+      expect(await read(c.name)).toBe(`[${TODAY}] 오늘 작업\n\n${FIRST}\n\n${OTHER}\n`);
+      const r = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '조회 결과 안내' }] });
+      // 써 보기와 실제가 같은 자리 · 같은 모양
+      expect(dry).toMatchObject({ dry_run: true, merged: true, merged_line: r.merged_line, added: r.added, block: r.block });
+      expect(await read(r.file)).toBe(`[${TODAY}] 오늘 작업\n\n${FIRST}\n\n▶ 조회 결과 안내\n\n${OTHER}\n`);
+      expect(r.block).toBe(`${FIRST}\n\n▶ 조회 결과 안내`);
+      // 줄이 밀린 뒤 사안도 다시 찾는다 — 이어 둔 할 일이 그 사안을 가리킨다
+      const moved = (await run('planner_worklog_find_case', { query: '계정 추가' })).cases[0].case;
+      expect(moved.line).toBe(other.line + 2);
+      const linked = (await run('planner_task_list')).tasks.find((x: any) => x.id === task.id);
+      expect(linked.case).toMatchObject({ title: '계정 추가 요청', name: r.file });
+    });
+
+    it('메모는 있던 메모 뒤(첫 ▶ 앞), 전달물은 블록 끝에 — 이미 적힌 줄은 그대로', async () => {
+      await log(FOLDER, TODAY, '오늘 작업', `${FIRST}\n\n※ 조회 결과\n설정 A: 정상\n\n${OTHER}`);
+      const r = await run('planner_worklog_add', {
+        case: await caseOf('웹훅'),
+        summary: '',
+        notes: ['담당B 대리님 회신 받음'],
+        acts: [{ text: '조회 결과 안내' }],
+        deliverables: [{ name: '안내 문구', raw: '설정 3건 모두 정상입니다.' }],
+      });
+      expect(r.merged).toBe(true);
+      expect(await read(r.file)).toBe(
+        `[${TODAY}] 오늘 작업\n\n` +
+          '■ (담당A/메신저) 웹훅 연동 설정 전수 확인\n※ 요청 범위: 운영 서버\n※ 담당B 대리님 회신 받음\n\n▶ 설정 목록 조회\n- 대상: 웹훅 설정 3건\n\n▶ 조회 결과 안내\n\n' +
+          `※ 조회 결과\n설정 A: 정상\n\n※ 안내 문구\n설정 3건 모두 정상입니다.\n\n${OTHER}\n`,
+      );
+      expect(r.added).toBe('※ 담당B 대리님 회신 받음\n\n▶ 조회 결과 안내\n\n※ 안내 문구\n설정 3건 모두 정상입니다.');
+      // 더할 줄이 그 블록에 모두 있으면 쓰지 않는다
+      const before = await read(r.file);
+      expect(await fail('planner_worklog_add', { case: await caseOf('웹훅'), summary: '', acts: [{ text: '조회 결과 안내' }] })).toContain('같은 줄이 이미 있습니다');
+      expect(await read(r.file)).toBe(before);
+    });
+
+    it('다른 날의 사안을 이어 적으면 그날 일지 끝에 새 블록 — 지난 일지는 그대로', async () => {
+      await log(FOLDER, TODAY, '오늘 작업', OTHER);
+      const c = await caseOf('웹훅');
+      expect(c.date).toBe(day(-11));
+      const past = await readFile(path.join(root, FOLDER, c.name));
+      const r = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '조회 결과 안내' }] });
+      expect(r.merged).toBeUndefined();
+      expect(await read(r.file)).toBe(`[${TODAY}] 오늘 작업\n\n${OTHER}\n\n■ (담당A/메신저) 웹훅 연동 설정 전수 확인\n\n▶ 조회 결과 안내\n`);
+      expect((await readFile(path.join(root, FOLDER, c.name))).equals(past)).toBe(true);
+      // 지난 일지의 case를 다시 넘겨도 오늘은 방금 만든 그 블록에 덧붙는다
+      const again = await run('planner_worklog_add', { case: c, summary: '', acts: [{ text: '설정 변경 완료' }] });
+      expect(again).toMatchObject({ merged: true, case: { date: TODAY, nth: 0 } });
+      expect(heads(await read(again.file))).toHaveLength(2);
+    });
+
+    it('새 사안으로 적어도 같은 제목이 오늘 있으면 그 블록에 — 고객사 표지가 다르거나 회의면 따로 둔다', async () => {
+      await log(FOLDER, TODAY, '오늘 작업', `■ (홍길동/메일) 수집 서버 점검\n\n▶ 점검 일정 안내\n\n■ 수집 서버 점검 (캘린더 일정)`);
+      const same = await run('planner_worklog_add', { title: '수집 서버 점검', who: ['담당C'], channel: '메신저', summary: '', acts: [{ text: '점검 완료' }] });
+      expect(same.merged).toBe(true);
+      const text = await read(same.file);
+      // 사안 줄은 먼저 적힌 것 그대로이고, 회의 블록에는 넣지 않았다
+      expect(heads(text)).toEqual(['■ (홍길동/메일) 수집 서버 점검', '■ 수집 서버 점검 (캘린더 일정)']);
+      expect(text).toContain('▶ 점검 일정 안내\n\n▶ 점검 완료\n\n■ 수집 서버 점검 (캘린더 일정)');
+    });
   });
 
   it('그 작업의 요약을 첫 줄 제목과 파일 이름 끝에 더한다 — 적힌 제목은 그대로, 이미 있는 작업이면 더하지 않는다 (v0.36.0)', async () => {
@@ -501,6 +594,63 @@ describe('MCP 서버', () => {
     expect(out.map((m) => m.id ?? m.method)).toEqual([1, 'notifications/tools/list_changed', 2, 3]);
     expect(out[0].result.newer).toBeUndefined();
     expect(out.slice(2).map((m) => m.result)).toEqual([{ newer: true, notice: '새 묶음' }, { newer: true, notice: '새 묶음' }]);
+  });
+});
+
+describe('확인 절차 (v0.40.0)', () => {
+  const INSTALL = '설치 후 에이전트가 목록에 안 보임';
+
+  beforeEach(async () => {
+    const manualDir = path.join(tmp, '매뉴얼');
+    await mkdir(manualDir, { recursive: true });
+    for (const f of SAMPLE_MANUAL) await writeFile(path.join(manualDir, f.name), f.text);
+    env = { ...env, manualDir };
+  });
+
+  it('문의의 글로 가까운 유형과 그 다섯 줄을 돌려준다 — 읽기만 한다', async () => {
+    const r = await run('planner_manual_find', { text: '어제 설치한 에이전트가 목록에서 보이지 않습니다\n기동 로그는 아직 받지 못함' });
+    expect(r.types).toBe(3);
+    expect(r.candidates[0]).toMatchObject({ file: '01-앱.md', type: INSTALL, look: expect.stringContaining('액세스 키'), cause: '다른 프로젝트의 키로 설치' });
+    expect(r.candidates[0].branches).toHaveLength(2);
+    expect(r.candidates[0].say).toContain('확인');
+    expect(r.note).toContain('planner_manual_link');
+    expect((await state()).rev).toBe(0);
+    const all = await run('planner_manual_find', { all: true });
+    expect(all.all.map((t: any) => t.file)).toEqual(['01-앱.md', '01-앱.md', '02-서버.md']);
+    expect(await fail('planner_manual_find', {})).toContain('case나 text');
+  });
+
+  it('사안에 유형을 잇고, 다시 찾으면 이은 것이 함께 나온다 — 채팅이 고른 것은 AI가 고른 것으로 남는다', async () => {
+    const c = await caseOf('수집 누락');
+    const before = await run('planner_manual_find', { case: c });
+    expect(before.linked).toBeNull();
+    expect(before.case.caseKey).toBe(c.caseKey);
+    const r = await run('planner_manual_link', { case: c, file: '01-앱.md', type: INSTALL });
+    expect(r.linked).toMatchObject({ file: '01-앱.md', type: INSTALL, by: 'ai' });
+    expect((await state()).procs).toEqual([{ folder: FOLDER, caseKey: c.caseKey, title: '수집 누락 원인 문의', file: '01-앱.md', type: INSTALL, by: 'ai' }]);
+    expect((await run('planner_manual_find', { case: c })).linked).toMatchObject({ type: INSTALL, by: 'ai' });
+    // 다시 이으면 바뀐다 — 사안 하나에 절차 하나
+    await run('planner_manual_link', { case: c, file: '02-서버.md', type: '서버가 목록에 안 보임' });
+    expect((await state()).procs.map((p) => p.file)).toEqual(['02-서버.md']);
+    const none = await run('planner_manual_link', { case: c, none: true });
+    expect(none.linked).toEqual({ none: true, by: 'ai' });
+    expect((await run('planner_manual_find', { case: c })).linked).toEqual({ none: true, by: 'ai' });
+    await run('planner_undo', { rev: none.rev });
+    expect((await state()).procs.map((p) => p.file)).toEqual(['02-서버.md']);
+    await run('planner_manual_link', { case: c, unlink: true });
+    expect((await state()).procs).toEqual([]);
+  });
+
+  it('매뉴얼에 없는 유형이나 모자란 인자는 받지 않는다', async () => {
+    const c = await caseOf('수집 누락');
+    expect(await fail('planner_manual_link', { case: c, file: '01-앱.md', type: '없는 유형' })).toContain('찾지 못했습니다');
+    expect(await fail('planner_manual_link', { case: c, file: '01-앱.md' })).toContain('함께');
+    expect(await fail('planner_manual_link', { case: c })).toContain('하나만');
+    expect(await fail('planner_manual_link', { case: c, none: true, unlink: true })).toContain('하나만');
+    expect(await fail('planner_manual_link', { file: '01-앱.md', type: INSTALL })).toContain('case');
+    expect((await state()).procs).toEqual([]);
+    env = { ...env, manualDir: path.join(tmp, '없는 폴더') };
+    expect(await fail('planner_manual_find', { text: '설치' })).toContain('확인 절차 폴더');
   });
 });
 

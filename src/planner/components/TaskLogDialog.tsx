@@ -1,6 +1,6 @@
 /**
  * 할 일 → 오늘 일지 — 할 일의 메모를 그 사안의 이전 일지 블록·주고받은 메일과 대조해 오늘 일지에 덧붙일 블록으로 만든다.
- * 작업일지의 [대화 → 블록]과 같은 흐름이다: 재료(메모·이전 기록·메일)를 고르고 → 결과를 고친 뒤 → 오늘 일지 끝에 넣는다.
+ * 작업일지의 [대화 → 블록]과 같은 흐름이다: 재료(메모·이전 기록·메일)를 고르고 → 결과를 고친 뒤 → 오늘 일지에 넣는다.
  *
  * 메일은 두 단계로 읽는다: 요청자 이름으로 **제목만** 조회해 보여 주고, 고른 스레드 하나만 본문을 읽는다.
  * 본문은 main이 거르는 도구(sanitizer)를 거친 것만 받는다. 목록의 제목은 이 화면에만 보이고 밖으로 나가지 않는다.
@@ -31,7 +31,7 @@ interface Props {
   knownNames: readonly string[];
   /** 손으로 넣은 할 일의 고객사 표지 — 블록을 적을 폴더의 기본 고객사가 아닐 때만(`■ [고객사] …`). 일지 사안에서 온 할 일은 사안의 표지를 따른다 */
   tag?: string;
-  /** 블록을 오늘 일지 끝에 넣고 요약을 제목에 더한다 — 넣었으면 true */
+  /** 블록을 오늘 일지에 넣고(같은 사안이 있으면 그 블록 안, 없으면 끝) 요약을 제목에 더한다 — 넣었으면 true */
   onAppend(block: string, summary: string): Promise<boolean>;
   /** "완료"만 바로 적는다 (전의 동작) — 끝낸 할 일일 때만 */
   onPlainDone?(): void;
@@ -260,7 +260,7 @@ export function TaskLogDialog({ task, today, api, myName, knownNames, tag = '', 
             </button>
             <span className="flex-1" />
             <button type="button" className={BTN_SOLID} style={SOLID_STYLE} disabled={!draft.trim() || saving} onClick={() => void append()}>
-              {saving ? '넣는 중…' : '오늘 일지 끝에 넣기'}
+              {saving ? '넣는 중…' : '오늘 일지에 넣기'}
             </button>
           </>
         ) : (

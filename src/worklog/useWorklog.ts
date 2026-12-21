@@ -294,6 +294,11 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
           });
           return;
         }
+        case 'inserted':
+          adoptBase(disk, meta);
+          setText(change.text);
+          toast.success(`다른 곳에서 사안 안에 덧붙인 ${change.lines}줄을 편집 중인 내용에 합쳤습니다.`, { duration: 8000 });
+          return;
         case 'conflict':
           knownRef.current = meta;
           setConflict({ disk: change.disk });

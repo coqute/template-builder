@@ -1,10 +1,10 @@
 /**
  * 작업일지 사안을 가리키는 닻 (설계 §4.5) — 일지에는 줄마다 번호표가 없어 `사안 키 + 몇 번째`로 가리킨다.
- * 루틴은 파일 끝에만 덧붙이므로 앞 줄은 밀리지 않는다. 줄이 밀리는 것은 사용자가 고칠 때뿐이라, 읽을 때마다 다시 찾는다.
+ * 줄은 사용자가 고칠 때와 같은 날 같은 사안의 블록 안에 덧붙일 때(placeBlock) 밀린다 — 그래서 줄 번호가 아니라 사안 키로, 읽을 때마다 다시 찾는다.
  */
 import { customerKey } from '../core/customer';
 import { caseTag } from '../worklog/customers';
-import { caseKey, parseWorklog, type WlBlock, type WlDoc } from '../worklog/format';
+import { appendBlockText, caseKey, parseWorklog, type WlBlock, type WlDoc } from '../worklog/format';
 import type { WorklogAnchor } from './types';
 
 export interface AnchorFile {
@@ -106,6 +106,91 @@ export function appendedAnchor(file: AnchorFile, text: string, block: string): W
   const all = doc.blocks.filter((b) => b.kind === 'case');
   const hit = all[all.length - added];
   return hit ? anchorOf(file, doc, hit) : null;
+}
+
+/** 블록을 그날 일지에 놓은 결과 */
+export interface Placed {
+  text: string;
+  /** 같은 사안의 블록 안에 덧붙였다 — ■ 줄을 다시 쓰지 않았다 */
+  merged: boolean;
+  /** 덧붙인 블록의 ■ 줄(1-based) — 파일 끝에 새 블록으로 붙였으면 0 */
+  line: number;
+  /** 넣은 글 — 합쳤으면 ■ 줄을 뺀 것 */
+  added: string;
+  /** 더할 줄이 그 블록에 모두 이미 있다 — text는 받은 그대로다 */
+  duplicate: boolean;
+}
+
+const trimBlank = (rows: string[]): string[] => {
+  let a = 0;
+  let b = rows.length;
+  while (a < b && !rows[a].trim()) a++;
+  while (b > a && !rows[b - 1].trim()) b--;
+  return rows.slice(a, b);
+};
+
+/**
+ * 그날 일지에 사안 블록 하나를 놓는다 (v0.40.1) — 사안 하나는 ■ 하나다(규칙 worklog.one-case).
+ * 같은 사안(사안 키 + 고객사 표지)의 블록이 그 일지에 이미 있으면 ■ 줄을 다시 쓰지 않고 그 블록 안에 덧붙인다:
+ * ※ 메모는 있던 메모 뒤(첫 ▶ 앞), ▶ 묶음은 있던 ▶ 묶음 뒤(전달물 앞), 전달물(※ 이름 + 원문)은 블록 끝.
+ * 이미 적힌 줄은 고치지 않는다. 같은 사안이 없으면 파일 끝에 블록을 붙인다(전과 같다).
+ * `at` — 같은 사안의 블록이 여럿일 때 고를 것(그 파일을 가리키는 닻의 nth). 없으면 마지막 것.
+ */
+export function placeBlock(text: string, block: string, folder: string, at?: Pick<WorklogAnchor, 'nth'>): Placed {
+  const piece = block.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  const append = (): Placed => ({ text: appendBlockText(text, piece), merged: false, line: 0, added: piece, duplicate: false });
+  const src = parseWorklog(piece);
+  const add = src.blocks[0];
+  // 사안이 하나인 블록만 합친다 — 여럿이거나 ■ 앞에 글이 있으면 끝에 붙인다
+  if (src.blocks.length !== 1 || add.kind !== 'case' || add.startLine !== 1) return append();
+  const doc = parseWorklog(text);
+  const tag = caseTag(folder, add.client);
+  // 회의 블록은 주제가 같은 사안이 있어도 따로 둔다(규칙 worklog.one-case) — 회의는 회의끼리, 사안은 사안끼리만 합친다
+  const same = cases(doc).filter((b) => caseKey(b) === caseKey(add) && caseTag(folder, b.client) === tag);
+  const picked = at ? same[at.nth] : undefined;
+  const target = picked && picked.calendar === add.calendar ? picked : [...same].reverse().find((b) => b.calendar === add.calendar);
+  if (!target) return append();
+
+  // 넣을 글을 세 묶음으로 — ■ 아래 첫 ▶ 앞(메모) · ▶ 묶음 · 전달물
+  const rows = piece.split('\n');
+  const firstAct = add.acts[0]?.line ?? rows.length + 1;
+  const firstDel = add.deliverables[0]?.line ?? rows.length + 1;
+  const pre = trimBlank(rows.slice(1, Math.min(firstAct, firstDel) - 1));
+  const acts = trimBlank(rows.slice(firstAct - 1, firstDel - 1));
+  const dels = trimBlank(rows.slice(firstDel - 1));
+
+  const lines = text.split('\n');
+  const have = new Set(lines.slice(target.startLine - 1, target.endLine).map((l) => l.trim()));
+  const fresh = [...pre, ...acts, ...dels].filter((l) => l.trim());
+  if (fresh.every((l) => have.has(l.trim()))) return { text, merged: true, line: target.startLine, added: '', duplicate: true };
+
+  // 자리는 "그 줄 뒤"(1-based 줄 번호 = splice 자리). 아래 것부터 넣어 위의 자리가 밀리지 않게 한다
+  const preAt = target.notes.length ? target.notes[target.notes.length - 1].line : target.startLine;
+  let actAt = target.endLine;
+  if (target.deliverables.length) {
+    actAt = target.deliverables[0].line - 1;
+    while (actAt > target.startLine && !lines[actAt - 1].trim()) actAt--;
+  }
+  const out = [...lines];
+  if (dels.length) out.splice(target.endLine, 0, '', ...dels);
+  if (acts.length) out.splice(actAt, 0, '', ...acts);
+  if (pre.length) out.splice(preAt, 0, ...pre);
+  const merged = out.join('\n');
+  return { text: merged.endsWith('\n') ? merged : `${merged}\n`, merged: true, line: target.startLine, added: [pre, acts, dels].filter((x) => x.length).map((x) => x.join('\n')).join('\n\n'), duplicate: false };
+}
+
+/** 놓은 블록의 사안을 가리키는 닻 — 합쳤으면 그 블록, 끝에 붙였으면 방금 붙인 것 */
+export function placedAnchor(file: AnchorFile, text: string, placed: Pick<Placed, 'merged' | 'line'>, block: string): WorklogAnchor | null {
+  if (!placed.merged) return appendedAnchor(file, text, block);
+  const doc = parseWorklog(text);
+  const hit = cases(doc).find((b) => b.startLine === placed.line);
+  return hit ? anchorOf(file, doc, hit) : null;
+}
+
+/** 그 줄에서 시작하는 사안 블록의 글 — 없으면 '' */
+export function blockTextAt(text: string, line: number): string {
+  const hit = cases(parseWorklog(text)).find((b) => b.startLine === line);
+  return hit ? text.split('\n').slice(hit.startLine - 1, hit.endLine).join('\n') : '';
 }
 
 /**

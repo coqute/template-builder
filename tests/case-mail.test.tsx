@@ -214,7 +214,7 @@ describe('모아 보기 창', () => {
     let rerender: (ui: React.ReactElement) => void = () => undefined;
     const ui = (plan: PlannerState) => (
       <DocTypeHostProvider value={host}>
-        <CaseWindow api={api} q={query()} plan={plan} onPlan={(s) => rerender(ui(s))} onClose={() => undefined} />
+        <CaseWindow api={api} q={query()} plan={plan} myName="김테스트" onPlan={(s) => rerender(ui(s))} onClose={() => undefined} />
       </DocTypeHostProvider>
     );
     rerender = render(ui(state)).rerender;

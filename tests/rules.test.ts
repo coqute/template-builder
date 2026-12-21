@@ -6,9 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { blockSystem, titledNames } from '../src/ai/worklogAi';
 import { AI_TASKS, rulesFor, type AiTaskId } from '../src/ai/tasks';
 import { composeSystem } from '../src/ai/emailCompose';
+import { procPickSystem } from '../src/ai/procPick';
 import { taskLogSystem } from '../src/ai/taskLog';
 import { weeklySystem } from '../src/ai/weeklyTidy';
 import { getTemplate } from '../src/email/templates';
+import { SAMPLE_MANUAL } from '../src/manual/api';
+import { procTypes } from '../src/manual/match';
+import { parseManual } from '../src/manual/parse';
 import { checkDraft, EXAMPLE_DRAFTS, exampleWeek, headOf, renderCase, renderRules, RULES, rulesVersion, type CaseDraft, type Rule } from '../src/rules';
 import { checkWeekly } from '../src/rules/weeklyCheck';
 import { parseWorklog } from '../src/worklog/format';
@@ -83,10 +87,12 @@ describe('초안', () => {
 });
 
 describe('쓰는 곳', () => {
-  const systems: Record<AiTaskId, string> = { block: blockSystem(), taskLog: taskLogSystem(), weekly: weeklySystem(), compose: composeSystem(getTemplate('tech-inquiry', { company: '예시IT', name: '김테스트', title: '', phone: '' } as never)!, '') };
+  const systems: Record<AiTaskId, string> = { block: blockSystem(), taskLog: taskLogSystem(), weekly: weeklySystem(), compose: composeSystem(getTemplate('tech-inquiry', { company: '예시IT', name: '김테스트', title: '', phone: '' } as never)!, ''), procPick: procPickSystem(procTypes(SAMPLE_MANUAL.map((f) => parseManual(f.name, f.text)))) };
 
-  it('앱의 네 가지 요청은 모두 이 규칙 글을 그대로 싣는다', () => {
-    for (const id of Object.keys(AI_TASKS) as AiTaskId[]) {
+  it('글을 쓰는 네 가지 요청은 모두 이 규칙 글을 그대로 싣는다 (고르기만 하는 일은 싣지 않는다)', () => {
+    expect((Object.keys(AI_TASKS) as AiTaskId[]).filter((id) => !AI_TASKS[id].scope)).toEqual(['procPick']);
+    expect(rulesFor('procPick')).toBe('');
+    for (const id of (Object.keys(AI_TASKS) as AiTaskId[]).filter((x) => AI_TASKS[x].scope)) {
       expect(rulesFor(id).length, id).toBeGreaterThan(100);
       expect(systems[id].includes(rulesFor(id)), id).toBe(true);
     }
