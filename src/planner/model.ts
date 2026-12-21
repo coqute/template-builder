@@ -89,6 +89,8 @@ export interface StripDay {
   off: string;
   /** 시각이 있는 휴가(반차)다 — 빨간 줄은 긋되 그날 전체를 쉬는 날로 칠하지 않는다 */
   offPart: boolean;
+  /** 기념일 이름 — 공휴일 달력에 있지만 쉬는 날이 아니다. 옅게 이름만 보이고 빨갛게 칠하지 않는다 */
+  note: string;
   /** 내 회의·작업 */
   events: HomeEvent[];
   /** 남의 달력의 일정 (동료의 휴가·현장 일정) — 옅게 */
@@ -118,8 +120,12 @@ export function buildStrip(today: string, events: readonly HomeEvent[], open: re
         place: day.find((e) => e.kind === 'place')?.title ?? '',
         off: off ? (off.kind === 'holiday' ? off.title : off.allDay ? '휴가' : `${off.startTime} ${off.title}`.trim()) : '',
         offPart: part,
+        note: day
+          .filter((e) => e.kind === 'observance')
+          .map((e) => e.title)
+          .join(' · '),
         events: day.filter(isAgendaEvent),
-        others: all.filter((e) => e.other && e.kind !== 'place' && e.kind !== 'holiday'),
+        others: all.filter((e) => e.other && e.kind !== 'place' && e.kind !== 'holiday' && e.kind !== 'observance'),
         due: open.filter((t) => t.due === date).length,
         late: date === today ? late : 0,
       };

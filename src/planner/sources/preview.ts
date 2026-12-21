@@ -79,6 +79,8 @@ function seedEvents(today: string): RawEvent[] {
     ev('p5', '분기 리뷰 회의', addDays(mon, 10), '15:00', '16:00', '본사 3층'),
     allDay('p6', '휴가', addDays(mon, 11)),
     allDay('p7', '예시 공휴일', addDays(mon, 9), { calendarId: 'holiday', holiday: true, canWrite: false }),
+    // 공휴일 달력의 기념일 — 쉬는 날이 아니라 빨갛게 칠하지 않는다
+    allDay('p7n', '예시 기념일', addDays(mon, 7), { calendarId: 'holiday', holiday: true, observance: true, canWrite: false }),
     ev('p8', 'MX 알림 설정 회의', addDays(today, -2), '10:00', '11:00', '온라인', { meet: true }),
     // 반차(시각이 있는 휴가)와 동료 달력의 일정 — 띠에서 어떻게 보이는지
     ev('p9', '오후 반차', addDays(mon, 4), '14:00', '18:00', ''),

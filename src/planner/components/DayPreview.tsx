@@ -143,6 +143,11 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
           </div>
           <div className="hm-pk-sum">
             {day.off && <b className="hm-pk-off">{day.off}</b>}
+            {day.note && (
+              <span className="hm-pk-obs" data-testid="preview-note">
+                {day.note} · 기념일
+              </span>
+            )}
             {day.place && <span className="hm-chip">{day.place}</span>}
             {counts.length ? counts.map((c) => <span key={String(c)}>{c}</span>) : <span>잡힌 것 없음</span>}
           </div>

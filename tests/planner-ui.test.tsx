@@ -990,6 +990,50 @@ describe('홈 화면 — 날을 고르면 그날의 미리보기가 가운데에
   const dayCell = (date: string) => document.querySelector(`.hm-day[data-date="${date}"]`) as HTMLElement;
   const preview = () => screen.getByTestId('home-day');
 
+  it('공휴일 달력의 날 가운데 공휴일만 쉬는 날로 칠한다 — 기념일은 옅게 이름만', async () => {
+    const hol = (id: string, summary: string, date: string, extra: Partial<RawEvent> = {}): RawEvent => ({
+      ...event(id, summary, date, '00:00', '00:00'),
+      calendarId: 'holiday',
+      allDay: true,
+      start: date,
+      end: addDays(date, 1),
+      holiday: true,
+      canWrite: false,
+      ...extra,
+    });
+    const eve = addDays(TODAY, 1);
+    const off = addDays(TODAY, 2);
+    const { api } = fakeApi({ events: [hol('h1', '예시 기념일', eve, { observance: true }), hol('h2', '예시 공휴일', off)] });
+    renderHome(api);
+    await waitFor(() => expect(dayCell(off)?.querySelector('.hm-off')?.textContent).toBe('예시 공휴일'));
+    expect(dayCell(off).classList.contains('is-off')).toBe(true);
+    expect(within(dayCell(off)).queryByTestId('day-note')).toBeNull();
+    // 기념일 — 쉬는 날 표시가 없고 이름만 있다. 일정 수에도 들지 않는다
+    expect(dayCell(eve).classList.contains('is-off')).toBe(false);
+    expect(dayCell(eve).querySelector('.hm-off')).toBeNull();
+    expect(within(dayCell(eve)).getByTestId('day-note').textContent).toBe('예시 기념일');
+    expect(dayCell(eve).querySelectorAll('.hm-ev')).toHaveLength(0);
+    // 기념일 줄에는 붉은색을 쓰지 않는다 — 공휴일 줄과 같은 자리 · 같은 높이
+    const css = readCss('src/styles/planner.css');
+    // 이름이 다른 규칙과 겹치지 않는다 — 겹치면 그쪽의 여백 · 줄 높이가 얹혀 공휴일 줄과 자리가 어긋난다
+    expect(rulesWhere(css, (sel) => sel === '.hm-obs')).toHaveLength(1);
+    const note = declsOf(rulesWhere(css, (sel) => sel === '.hm-obs'), '.hm-obs');
+    const offLine = declsOf(rulesWhere(css, (sel) => sel === '.hm-off'), '.hm-off');
+    expect(Object.values(note).join(' ')).not.toContain('--stamp-red');
+    expect(offLine.color).toContain('--stamp-red');
+    expect([note['padding-top'], note['font-size']]).toEqual([offLine['padding-top'], offLine['font-size']]);
+    // 확정 일정 목록 — 공휴일 줄만 쉬는 날 표시가 붙는다
+    const row = (key: string) => document.querySelector(`.hm-ag[data-event="${key}"]`) as HTMLElement;
+    expect([row('holiday/h2').classList.contains('is-off'), row('holiday/h1').classList.contains('is-off'), row('holiday/h1').classList.contains('is-obs')]).toEqual([true, false, true]);
+    expect(Object.values(declsOf(rulesWhere(css, (sel) => sel.startsWith('.hm-ag.is-obs')), '.hm-ag.is-obs .hm-ag-n')).join(' ')).not.toContain('--stamp-red');
+    // 그날 미리보기 — 붉은 이름 대신 옅은 이름, 그 주의 날 줄에서도 붉지 않다
+    fireEvent.click(dayCell(eve));
+    expect(within(preview()).getByTestId('preview-note').textContent).toContain('예시 기념일');
+    expect(preview().querySelector('.hm-pk-off')).toBeNull();
+    const picked = preview().querySelector('.hm-pk-d.is-sel') as HTMLElement;
+    expect(picked.classList.contains('is-red')).toBe([0, 6].includes(new Date(`${eve}T00:00:00`).getDay()));
+  });
+
   it('그날의 일정·다른 달력·할 일을 한데 보여 주고, 닫기·Esc·바깥을 눌러 닫는다', async () => {
     // 동료 달력의 이름은 대개 메일 주소다 — 골뱅이는 공개 검사가 실제 주소로 읽지 않게 이어 붙인다
     const mail = ['damdang-b', 'example.com'].join('@');

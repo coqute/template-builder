@@ -62,13 +62,15 @@ export function Agenda({ today, days, past, cal, changes, linked, notes, focus, 
   const row = (e: HomeEvent, date: string, pastRow = false) => {
     const what = changed.get(e.key);
     const off = e.kind === 'leave' || e.kind === 'holiday';
+    // 기념일 — 공휴일 달력에 있지만 쉬는 날이 아니다. 붉게 칠하지 않고 옅게 둔다
+    const note = e.kind === 'observance';
     const dim = !!focus && !(e.date <= focus && focus <= e.endDate);
     return (
       <div key={`${e.key}@${date}`} className="hm-agw">
         <div className={cx('hm-agr', dim && 'is-dim', flash === e.key && 'is-flash', nextKey === e.key && date >= today && 'is-next')}>
         <button
           type="button"
-          className={cx('hm-ag', off && 'is-off')}
+          className={cx('hm-ag', off && 'is-off', note && 'is-obs')}
           aria-expanded={open === e.key}
           aria-label={`${mdw(date)} ${e.allDay ? '종일' : e.startTime} ${e.title}${what ? ' — 바뀜' : ''}`}
           data-event={e.key}
@@ -121,7 +123,7 @@ export function Agenda({ today, days, past, cal, changes, linked, notes, focus, 
         </div>
         {open === e.key && (
           <div className="hm-ag-acts">
-            {pastRow && canLog && !off && (
+            {pastRow && canLog && !off && !note && (
               <button type="button" className="hm-mini" onClick={() => actions.toWorklog(e)} title="그날 작업일지 끝에 ■ 회의 블록 초안을 덧붙입니다 (이미 있으면 쓰지 않음)">
                 일지에 회의 블록으로
               </button>

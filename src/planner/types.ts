@@ -255,8 +255,10 @@ export interface RawEvent {
   meet: boolean;
   /** 내가 거절했다 */
   declined: boolean;
-  /** 공휴일 달력의 일정이다 */
+  /** 공휴일 달력의 일정이다 — 그 달력에는 공휴일과 기념일이 함께 들어 있다 */
   holiday: boolean;
+  /** 그 가운데 쉬는 날이 아닌 기념일이다 — 빨갛게 칠하지 않는다 (아니면 칸이 없다) */
+  observance?: boolean;
   /** 이 일정을 고칠 수 있다 (쓸 수 있는 달력에 있고 내가 만든 일정) */
   canWrite: boolean;
   updated: string;

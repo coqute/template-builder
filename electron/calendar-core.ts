@@ -34,6 +34,8 @@ const MAX_PAGES = 4;
 const EVENT_FIELDS =
   'id,summary,location,start,end,status,eventType,htmlLink,hangoutLink,conferenceData/entryPoints/entryPointType,attendees(self,responseStatus),organizer/self,guestsCanModify,recurringEventId,updated';
 const LIST_FIELDS = `nextPageToken,items(${EVENT_FIELDS})`;
+// 공휴일 달력에서만 설명도 받는다 — 공휴일인지 기념일인지가 설명의 첫 줄에만 적혀 있다. 다른 달력의 설명(본문)은 달라고 하지 않는다
+const HOLIDAY_LIST_FIELDS = `nextPageToken,items(${EVENT_FIELDS},description)`;
 
 export interface CalendarDeps {
   /** forceRefresh=true면 강제 갱신 (401 재시도용) */
@@ -294,6 +296,29 @@ interface GEvent {
   guestsCanModify?: boolean;
   recurringEventId?: string;
   updated?: string;
+  /** 공휴일 달력을 읽을 때만 받는다 */
+  description?: string;
+}
+
+const PUBLIC_WORDS = new Set(['공휴일', 'public holiday']);
+const OBSERVANCE_WORDS = new Set(['기념일', 'observance']);
+
+/**
+ * 공휴일 달력의 일정이 쉬는 날이 아닌 기념일인가.
+ * 그 달력에는 공휴일과 기념일(전날 · 무슨 날 같은 것)이 함께 실려 있고, 둘을 가르는 것은 설명의 첫 줄뿐이다
+ * (실측 2026-12-21: 공휴일은 `공휴일` 한 줄, 기념일은 `기념일` + 숨기는 법을 알리는 한 줄. 영어 달력은 `Public holiday` / `Observance` + 한 줄).
+ * 아는 말이면 그 말로 가르고, 모르는 말이면 안내 줄이 붙었는지로 가른다. 설명이 없으면 전처럼 공휴일로 본다.
+ */
+export function isObservance(description: unknown): boolean {
+  if (typeof description !== 'string') return false;
+  const lines = description
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const first = (lines[0] ?? '').toLowerCase();
+  if (PUBLIC_WORDS.has(first)) return false;
+  if (OBSERVANCE_WORDS.has(first)) return true;
+  return lines.length > 1;
 }
 
 /** 응답의 일정 하나를 RawEvent로 — 취소된 일정과 시작 시각이 없는 것은 버린다(null) */
@@ -334,6 +359,8 @@ function toRawEvent(calendarId: string, e: GEvent | null, cal: CalendarFlags): R
     meet: !!e.hangoutLink || (Array.isArray(e.conferenceData?.entryPoints) && e.conferenceData.entryPoints.length > 0),
     declined: Array.isArray(e.attendees) && e.attendees.some((a) => a?.self === true && a.responseStatus === 'declined'),
     holiday: cal.holiday,
+    // 공휴일 달력의 기념일 — 쉬는 날이 아니므로 화면에서 빨갛게 칠하지 않는다
+    ...(cal.holiday && isObservance(e.description) ? { observance: true } : {}),
     canWrite: cal.canWrite && mine,
     updated: typeof e.updated === 'string' ? e.updated : '',
     // 반복 일정의 한 회차 — 고치거나 지우면 그 회차만 바뀐다
@@ -365,7 +392,7 @@ async function readCalendar(
       timeMin,
       timeMax,
       maxResults: String(PAGE_SIZE),
-      fields: LIST_FIELDS,
+      fields: cal.holiday ? HOLIDAY_LIST_FIELDS : LIST_FIELDS,
     });
     if (pageToken) q.set('pageToken', pageToken);
     const res = await send('GET', `${API}/calendars/${encodeURIComponent(id)}/events?${q}`);

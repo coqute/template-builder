@@ -95,6 +95,10 @@ describe('달력 분류 (classify.ts)', () => {
     expect(kindOf({ summary: '[휴가] 홍길동', eventType: 'default', holiday: false, meet: false })).toBe('leave');
     expect(kindOf({ summary: '오후 반차', eventType: 'default', holiday: false, meet: false })).toBe('leave');
     expect(kindOf({ summary: '예시 공휴일', eventType: 'default', holiday: true, meet: false })).toBe('holiday');
+    // 공휴일 달력의 기념일은 공휴일이 아니다 — 제목이 휴가·회의처럼 보여도 달력이 먼저다
+    expect(kindOf({ summary: '예시 기념일', eventType: 'default', holiday: true, observance: true, meet: false })).toBe('observance');
+    expect(kindOf({ summary: '예시 휴가 기념일', eventType: 'default', holiday: true, observance: true, meet: false })).toBe('observance');
+    expect(kindOf({ summary: '예시 기념일', eventType: 'default', holiday: false, observance: true, meet: false })).toBe('work');
     // 회사 이름(테스트 설정: 예시IT)을 떼고 근무 위치 낱말뿐이면 회의가 아니다
     expect(kindOf({ summary: '예시IT 사무실', eventType: 'default', holiday: false, meet: false })).toBe('place');
     expect(kindOf({ summary: '사무실', eventType: 'default', holiday: false, meet: false })).toBe('place');
@@ -380,6 +384,32 @@ describe('2주 띠 — 반차와 남의 달력', () => {
     ...extra,
   });
   const allDay = (date: string) => ({ allDay: true, start: date, end: addDays(date, 1) });
+
+  it('공휴일 달력의 날 가운데 공휴일만 쉬는 날이다 — 기념일은 이름만 따로 싣는다', () => {
+    const hol = (id: string, summary: string, date: string, extra: Partial<RawEvent> = {}) => raw(id, summary, date, { ...allDay(date), holiday: true, calendarId: 'holiday', canWrite: false, ...extra });
+    const events = classifyEvents([
+      hol('n1', '예시 기념일', '2026-11-24', { observance: true }),
+      hol('h1', '예시 공휴일', '2026-11-25'),
+      // 같은 날에 둘 다 — 쉬는 날이고, 기념일 이름도 남는다
+      hol('h2', '예시 공휴일 둘', '2026-11-26'),
+      hol('n2', '예시 기념일 둘', '2026-11-26', { observance: true }),
+      hol('n3', '예시 기념일 셋', '2026-11-27', { observance: true }),
+      hol('n4', '예시 기념일 넷', '2026-11-27', { observance: true }),
+    ]);
+    expect(events.map((e) => [e.title, e.kind, e.canWrite])).toContainEqual(['예시 기념일', 'observance', false]);
+    const [week] = buildStrip(TODAY, events, []);
+    const day = (date: string) => week.find((d) => d.date === date);
+    expect(day('2026-11-24')).toMatchObject({ off: '', offPart: false, note: '예시 기념일', events: [], others: [] });
+    expect(day('2026-11-25')).toMatchObject({ off: '예시 공휴일', offPart: false, note: '' });
+    expect(day('2026-11-26')).toMatchObject({ off: '예시 공휴일 둘', note: '예시 기념일 둘' });
+    // 같은 날 둘이면 가운뎃점으로 잇는다 — 차례는 일정을 늘어놓는 차례(같은 종일이면 제목순)
+    expect(day('2026-11-27')).toMatchObject({ off: '', note: '예시 기념일 넷 · 예시 기념일 셋' });
+    expect(day('2026-11-23')).toMatchObject({ off: '', note: '' });
+    // 일정 수 · 다음 일정에는 들지 않는다. 확정 일정 목록에는 공휴일처럼 나오되 종류가 다르다
+    const sum = summarize(TODAY, groupTasks([], TODAY), events);
+    expect([sum.weekEvents, sum.todayEvents, sum.next]).toEqual([0, 0, null]);
+    expect(agendaDays(TODAY, events).flatMap((d) => d.events.map((e) => `${d.date.slice(8)} ${e.kind}`))).toEqual(['24 observance', '25 holiday', '26 holiday', '26 observance', '27 observance', '27 observance']);
+  });
 
   it('반차는 빨간 줄에 시각과 함께 나오고, 그날을 쉬는 날로 칠하지 않는다', () => {
     const events = classifyEvents([

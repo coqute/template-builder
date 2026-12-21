@@ -10,6 +10,7 @@ import {
   deleteEvent,
   insertEvent,
   hexColor,
+  isObservance,
   listCalendars,
   listEvents,
   listEventsWithList,
@@ -438,6 +439,52 @@ describe('listEvents — 정규화', () => {
       [TEAM, true, false],
       [HOLIDAY, false, true],
     ]);
+  });
+
+  it('공휴일 달력의 일정을 공휴일과 기념일로 가른다 — 설명은 공휴일 달력에서만 받고 일정에 싣지 않는다', async () => {
+    const day = (id: string, date: string, description?: string) => ({ id, summary: id, start: { date }, end: { date: date.replace(/\d\d$/, (d) => String(Number(d) + 1).padStart(2, '0')) }, ...(description === undefined ? {} : { description }) });
+    const data: Record<string, unknown[]> = {
+      primary: [day('mine', '2026-12-01', '기념일\n내 달력의 일정은 설명이 무엇이든 가르지 않는다')],
+      [HOLIDAY]: [
+        day('eve', '2026-12-02', '기념일\n기념일을 숨기려면 설정으로 이동하세요.'),
+        day('off', '2026-12-03', '공휴일'),
+        day('en-eve', '2026-12-04', 'Observance\nTo hide observances, go to settings'),
+        day('en-off', '2026-12-05', 'Public holiday'),
+        day('bare', '2026-12-06'),
+      ],
+    };
+    const { deps, calls } = fake((url) => jsonRes(200, { items: data[calOf(url)] }));
+    const r = await listEvents(deps, { ...RANGE, calendars: ['primary', HOLIDAY] });
+    expect(r.ok && r.events.map((e) => [e.id, e.holiday, e.observance === true])).toEqual([
+      ['mine', false, false],
+      ['eve', true, true],
+      ['off', true, false],
+      ['en-eve', true, true],
+      ['en-off', true, false],
+      ['bare', true, false], // 설명이 없으면 전처럼 공휴일
+    ]);
+    // 설명은 공휴일 달력에만 달라고 하고, 받은 설명을 일정에 싣지 않는다
+    const asked = Object.fromEntries(calls.map((c) => [calOf(c.url), (c.url.searchParams.get('fields') ?? '').includes('description')]));
+    expect(asked).toEqual({ primary: false, [HOLIDAY]: true });
+    expect(r.ok && r.events.some((e) => 'description' in e)).toBe(false);
+    // 기념일이 아닌 일정에는 칸이 없다 — 전에 읽어 둔 것과 견줄 때 달라지지 않게
+    expect(r.ok && 'observance' in (r.events.find((e) => e.id === 'off') ?? {})).toBe(false);
+  });
+
+  it('기념일인지는 설명의 첫 줄로 — 아는 말이면 그 말로, 모르는 말이면 안내 줄이 붙었는지로', () => {
+    expect(isObservance('공휴일')).toBe(false);
+    expect(isObservance('기념일\n기념일을 숨기려면 설정으로 이동하세요.')).toBe(true);
+    expect(isObservance('기념일')).toBe(true);
+    expect(isObservance('  Public Holiday \r\n')).toBe(false);
+    expect(isObservance('OBSERVANCE\r\nTo hide observances, go to settings')).toBe(true);
+    // 아는 말이 첫 줄이면 뒤에 줄이 더 있어도 그 말을 따른다
+    expect(isObservance('공휴일\n덧붙은 줄')).toBe(false);
+    // 모르는 말 — 한 줄이면 공휴일, 안내 줄이 붙으면 기념일
+    expect(isObservance('Sample word')).toBe(false);
+    expect(isObservance('Sample word\nSample guide line')).toBe(true);
+    expect(isObservance('')).toBe(false);
+    expect(isObservance(undefined)).toBe(false);
+    expect(isObservance(3)).toBe(false);
   });
 
   it('달력에 정해 둔 색을 목록에서 읽고, 남의 달력의 일정에만 싣는다 — #rrggbb 모양이 아니면 쓰지 않는다', async () => {

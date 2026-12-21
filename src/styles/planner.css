@@ -64,6 +64,8 @@
 .hm-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); vertical-align: -0.5px; }
 .hm-dots { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 .hm-pk-n small .hm-dot { margin-right: 5px; }
+/* 기념일 — 공휴일 줄과 같은 자리 · 같은 높이, 붉은색 없이 */
+.hm-obs { padding-top: 2px; border-top: 2px solid transparent; overflow: hidden; font-size: var(--type-note); color: var(--fg-muted); white-space: nowrap; text-overflow: ellipsis; }
 .hm-off { padding-top: 2px; border-top: 2px solid var(--stamp-red); overflow: hidden; font-size: var(--type-note); font-weight: 600; color: var(--stamp-red); white-space: nowrap; text-overflow: ellipsis; }
 .hm-due { display: flex; align-items: center; gap: 5px; font-size: var(--type-fine); color: var(--fg-soft); }
 .hm-due:first-of-type { margin-top: auto; }
@@ -155,6 +157,8 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 .hm-ag-n { display: flex; align-items: center; gap: 6px; font-size: var(--type-body); font-weight: 600; line-height: 1.35; }
 .hm-ag-w { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 3px; font-size: var(--type-note); color: var(--fg-muted); }
 .hm-ag.is-off .hm-ag-t, .hm-ag.is-off .hm-ag-n { color: var(--stamp-red); }
+/* 기념일 — 쉬는 날이 아니다: 붉은색 없이 옅게 */
+.hm-ag.is-obs .hm-ag-t, .hm-ag.is-obs .hm-ag-n { font-weight: 400; color: var(--fg-muted); }
 .hm-ag-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 10px 96px; border-bottom: 1px solid var(--rule); background: var(--bg-deep); }
 .hm-addev { display: inline-flex; align-items: center; gap: 5px; margin-top: 12px; padding: 0; border: 0; background: none; font-size: var(--type-note); color: var(--fg-soft); cursor: pointer; }
 .hm-addev:hover { color: var(--fg); }
@@ -234,6 +238,7 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 .hm-pk-x { margin-left: auto; border-color: transparent; }
 .hm-pk-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0 2px; font-size: var(--type-note); color: var(--fg-muted); }
 .hm-pk-off { font-weight: 600; color: var(--stamp-red); }
+.hm-pk-obs { color: var(--fg-muted); }
 /* 그 주의 날 — 띠가 가려져 있으므로 여기서 옆 날로 넘어간다 */
 .hm-pk-wk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 12px; }
 .hm-pk-d { display: flex; align-items: baseline; justify-content: center; gap: 5px; padding: 5px 2px; border: 1px solid var(--rule); border-radius: var(--radius-sharp); background: transparent; font-size: var(--type-note); color: var(--fg-soft); cursor: pointer; }

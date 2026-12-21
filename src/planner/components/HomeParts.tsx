@@ -132,7 +132,7 @@ export function WeekStrip({ weeks, focus, onFocus, noted, notion }: StripProps) 
               data-date={day.date}
               title="눌러서 이 날의 일정·할 일·Notion 작성을 모아 보기"
               aria-pressed={focus === day.date}
-              aria-label={`${mdw(day.date)}${day.off ? ` ${day.off}` : ''} — 일정 ${day.events.length}건, 할 일 ${day.due}건${day.others.length ? `, 다른 달력 ${day.others.length}건` : ''}${wrote.length ? `, Notion 작성 ${wrote.length}건` : ''}`}
+              aria-label={`${mdw(day.date)}${day.off ? ` ${day.off}` : ''}${day.note ? ` ${day.note}(기념일)` : ''} — 일정 ${day.events.length}건, 할 일 ${day.due}건${day.others.length ? `, 다른 달력 ${day.others.length}건` : ''}${wrote.length ? `, Notion 작성 ${wrote.length}건` : ''}`}
               onClick={() => onFocus(focus === day.date ? null : day.date)}
             >
               <span className="hm-day-h hm-num">
@@ -144,6 +144,12 @@ export function WeekStrip({ weeks, focus, onFocus, noted, notion }: StripProps) 
               {day.off && (
                 <span className="hm-off" title={day.off}>
                   {day.off}
+                </span>
+              )}
+              {/* 기념일 — 쉬는 날이 아니므로 빨간 줄 없이 옅게 이름만 (그 자리는 휴가·공휴일이 먼저다) */}
+              {!day.off && day.note && (
+                <span className="hm-obs" data-testid="day-note" title={`${day.note} — 기념일(쉬는 날 아님)`}>
+                  {day.note}
                 </span>
               )}
               {/* 내 일정 — 둘까지 */}

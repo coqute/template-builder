@@ -8,9 +8,9 @@ import { addDays, localParts } from './dates';
 import { eventKey } from './ops';
 import type { EventRef, RawEvent } from './types';
 
-export type EventKind = 'meeting' | 'work' | 'leave' | 'holiday' | 'place';
+export type EventKind = 'meeting' | 'work' | 'leave' | 'holiday' | 'observance' | 'place';
 
-export const KIND_LABEL: Record<EventKind, string> = { meeting: '회의', work: '작업', leave: '휴가', holiday: '공휴일', place: '근무 위치' };
+export const KIND_LABEL: Record<EventKind, string> = { meeting: '회의', work: '작업', leave: '휴가', holiday: '공휴일', observance: '기념일', place: '근무 위치' };
 
 export interface HomeEvent {
   key: string;
@@ -60,8 +60,9 @@ function placeOnly(title: string): boolean {
   return PLACE_WORDS.has(t.replace(/\s+/g, ''));
 }
 
-export function kindOf(e: Pick<RawEvent, 'summary' | 'eventType' | 'holiday' | 'meet'>): EventKind {
-  if (e.holiday) return 'holiday';
+export function kindOf(e: Pick<RawEvent, 'summary' | 'eventType' | 'holiday' | 'observance' | 'meet'>): EventKind {
+  // 공휴일 달력의 일정 — 쉬는 날(공휴일)과 쉬지 않는 날(기념일)을 가른다
+  if (e.holiday) return e.observance ? 'observance' : 'holiday';
   if (LEAVE_RE.test(e.summary) || e.eventType === 'outOfOffice') return 'leave';
   if (e.eventType === 'workingLocation' || placeOnly(e.summary)) return 'place';
   if (e.meet || MEETING_RE.test(e.summary)) return 'meeting';
@@ -119,7 +120,7 @@ export function eventsOn(events: readonly HomeEvent[], date: string): HomeEvent[
   return events.filter((e) => e.date <= date && date <= e.endDate);
 }
 
-/** 일정 수에 넣는 것 — **내** 회의·작업 (휴가·공휴일·근무 위치는 날 칸의 표시일 뿐이고, 남의 달력의 일정은 내 일정이 아니다) */
+/** 일정 수에 넣는 것 — **내** 회의·작업 (휴가·공휴일·기념일·근무 위치는 날 칸의 표시일 뿐이고, 남의 달력의 일정은 내 일정이 아니다) */
 export function isAgendaEvent(e: HomeEvent): boolean {
   return !e.other && (e.kind === 'meeting' || e.kind === 'work');
 }
