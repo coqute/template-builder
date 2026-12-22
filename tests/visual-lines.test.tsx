@@ -165,7 +165,7 @@ describe('목록·노트 줄', () => {
   });
 
   it('왕복 — 화면에서 고친 목록·노트가 .md 문법 그대로 저장된다', () => {
-    const md = '@PREV 2026-11-02 ~ 2026-11-08\n@CURRENT 2026-11-09 ~ 2026-11-15\n@AUTHOR 홍길동\n\n# 2026-11-03(화)\n@LOC 한강 제트플러스 4F\n@CUS IT SRE\n@SUM [AB Z+] 저장소 연동 설정 재적용\n- 특이사항\n> 자동 정리됨\n> 증설 요청\n';
+    const md = '@PREV 2026-11-02 ~ 2026-11-08\n@CURRENT 2026-11-09 ~ 2026-11-15\n@AUTHOR 홍길동\n\n# 2026-11-03(화)\n@LOC 한강 제트플러스 4F\n@CUS IT\n@SUM [AB Z+] 저장소 연동 설정 재적용\n- 특이사항\n> 자동 정리됨\n> 증설 요청\n';
     const report = parseTolerant(md).report;
     expect(report.days[0].blocks[0].items[0].content).toEqual([{ kind: 'bullets', items: ['특이사항', '> 자동 정리됨', '> 증설 요청'] }]);
     expect(serialize(report)).toContain('- 특이사항\n> 자동 정리됨\n> 증설 요청');
