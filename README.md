@@ -18,7 +18,7 @@
 [![Claude API](https://img.shields.io/badge/Claude_API-D97757?style=for-the-badge&logo=claude&logoColor=white)](https://platform.claude.com/docs)
 [![MCP](https://img.shields.io/badge/MCP-000000?style=for-the-badge&logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io/)
 
-![홈 화면 — 남은 작업과 앞으로 2주의 일정](docs/screenshots/home.png)
+![홈 화면 — 먼저 할 일 하나와 남은 할 일, 최근에 적은 것, 이번 주와 다음 주의 일정](docs/screenshots/home.png)
 
 <sub>화면에 보이는 고객사·사람 이름·일정은 모두 합성 자료입니다.</sub>
 
