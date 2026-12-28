@@ -1,8 +1,10 @@
-/** 홈 화면의 위쪽 — 요약 줄, 2주 띠, 빈 상태 상자, 바뀐 것 한 줄 (설계 §6.2) */
-import type { ReactNode } from 'react';
-import type { EventChange } from '../classify';
-import { dowOf, mdw, relDay, toDate } from '../dates';
-import type { StripDay, Summary } from '../model';
+/** 홈 화면의 부품 — 머리(날짜 + 다음 일정), 주간 띠 (설계 §6.2) */
+import { useLayoutEffect, useRef, useState } from 'react';
+import { fadeIn } from '../../lib/motion';
+import { readFlag, safeSetItem } from '../../lib/storage';
+import type { HomeEvent } from '../classify';
+import { dowOf, mdw, toDate } from '../dates';
+import type { StripDay } from '../model';
 import type { NotionItem } from '../sources/notion';
 
 const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' ');
@@ -17,57 +19,27 @@ export function NotionMark({ size = 12 }: { size?: number }) {
   );
 }
 
-interface SummaryProps {
-  today: string;
-  summary: Summary;
-  /** 달력을 읽을 수 있는가 */
-  calendar: boolean;
-  onJump(target: 'late' | 'today' | 'week' | 'agenda' | 'waiting'): void;
-}
-
 /**
- * 3초 안에 읽는 줄 — 오늘, 다음 일정, 그리고 할 일 묶음으로 가는 찾아보기.
- * 찾아보기는 한 줄이다(v0.35.0). 전에는 큰 숫자 다섯 칸이라 높이를 82px 썼는데, 같은 수가 묶음 제목과 상태 줄에도 있었다.
+ * 머리 — 오늘 날짜. 다음 회의·작업이 있을 때만 그것이 옆에 선다(누르면 그날의 미리보기).
+ * 일정이 없는 날이 많아 "정해진 일정이 없습니다"라고 적던 문장과, 할 일 맨 앞과 같은 말을 되풀이하던 브리핑 결론은 뺐다(v0.44.0).
  */
-export function SummaryBar({ today, summary, calendar, onJump }: SummaryProps) {
+export function DayHead({ today, next, onNext }: { today: string; next: HomeEvent | null; onNext(date: string): void }) {
   const d = toDate(today);
-  const next = summary.next;
-  const item = (n: number, label: string, target: Parameters<SummaryProps['onJump']>[0], alert = false) => (
-    <button type="button" className={cx(n === 0 ? 'is-zero' : alert && 'is-alert')} onClick={() => onJump(target)} title={`${label} ${n}건으로 갑니다`}>
-      {label} <b className="hm-num">{n}</b>
-    </button>
-  );
+  const date = next && next.date > today ? next.date : today;
   return (
-    <div className="hm-sum">
+    <header className="hm-head">
       <div className="hm-date">
         <b className="hm-num">
           {d.getMonth() + 1}월 {d.getDate()}일
         </b>
         <span>{dowOf(today)}요일</span>
       </div>
-      <div className="hm-next" data-testid="home-next">
-        {!calendar ? (
-          '달력이 연결되지 않아 정해진 일정을 볼 수 없습니다'
-        ) : next ? (
-          <>
-            {summary.todayEvents > 0 ? `오늘 일정 ${summary.todayEvents}건. ` : '오늘은 정해진 일정이 없습니다. '}다음은{' '}
-            <b>
-              {next.date <= today ? (next.startTime ? '' : '오늘') : `${relDay(today, next.date)} ${dowOf(next.date)}요일`}
-              {next.startTime ? ` ${next.startTime}` : ''} {next.title}
-            </b>
-          </>
-        ) : (
-          '오늘과 앞으로 2주 동안 정해진 일정이 없습니다'
-        )}
-      </div>
-      <div className="hm-idx" role="group" aria-label="할 일 묶음과 일정으로 가기" data-testid="home-tiles">
-        {item(summary.late, '기한 지남', 'late', true)}
-        {item(summary.today, '오늘', 'today')}
-        {item(summary.week, '이번 주', 'week')}
-        {item(summary.waiting, '기다리는 중', 'waiting')}
-        {item(summary.weekEvents, '이번 주 일정', 'agenda')}
-      </div>
-    </div>
+      {next && (
+        <button type="button" className="hm-next" data-testid="home-next" title="다음 일정 — 눌러서 그날 보기" onClick={() => onNext(date)}>
+          <span className="hm-num">{[date === today ? '오늘' : mdw(date), next.startTime].filter(Boolean).join(' ')}</span> {next.title}
+        </button>
+      )}
+    </header>
   );
 }
 
@@ -92,7 +64,6 @@ function colorsOf(list: readonly { color?: string }[]): string[] {
   return [...new Set(list.map((e) => e.color).filter((c): c is string => !!c))];
 }
 
-/** 날 칸에 보이는 Notion 작성 수 — 넘치면 "외 n건"으로 접는다 */
 /**
  * 날 칸에 보이는 내 일정 수 — 넘치면 "외 n건".
  * 날 칸은 한눈에 훑는 곳이라 줄 수를 묶어 둔다: 내 일정 둘 + Notion 한 줄 + 다른 달력 한 줄. 전부는 날을 눌러 미리보기에서 읽는다.
@@ -110,18 +81,47 @@ interface StripProps {
   notion?: Map<string, NotionItem[]>;
 }
 
+/** 지난 주 줄을 펴 두었는가 — 이 PC에 적어 둔다 */
+const PAST_KEY = 'tb:home-lastweek';
+
 /**
- * 2주 띠 — 이번 주·다음 주(Notion을 읽고 있으면 지난 주도). 날 칸은 한눈에 훑는 요약이고,
- * 날 칸을 누르면 그날의 전부가 가운데 미리보기(DayPreview)에 열린다.
+ * 2주 띠 — 이번 주·다음 주. 지난 주는 [지난 주]를 누르면 위에 붙는다(켜 둔 채로 남는다).
+ * 날 칸은 한눈에 훑는 요약이고, 누르면 그날의 전부가 가운데 미리보기(DayPreview)에 열린다 — 일정을 고치고 숨기는 것도 거기서 한다.
  */
 export function WeekStrip({ weeks, focus, onFocus, noted, notion }: StripProps) {
+  const [past, setPast] = useState(() => readFlag(PAST_KEY));
+  const toggle = useRef<HTMLButtonElement | null>(null);
+  const pastRow = useRef<HTMLDivElement | null>(null);
+  /** 누른 순간 단추가 있던 높이 */
+  const from = useRef<number | null>(null);
+  const flip = () => {
+    from.current = toggle.current?.getBoundingClientRect().top ?? null;
+    safeSetItem(PAST_KEY, past ? '0' : '1');
+    setPast(!past);
+  };
+  // 지난 주 줄은 단추 위에 끼어든다 — 누른 단추가 달아나지 않게 그만큼 화면을 굴린다
+  useLayoutEffect(() => {
+    const was = from.current;
+    from.current = null;
+    if (was === null || !toggle.current) return;
+    const box = toggle.current.closest('.hm');
+    if (box) box.scrollTop += toggle.current.getBoundingClientRect().top - was;
+    fadeIn(pastRow.current);
+  }, [past]);
   // 오늘이 든 줄이 이번 주 — 그 앞은 지난 주, 뒤는 다음 주
   const thisWeek = Math.max(0, weeks.findIndex((w) => w.some((d) => d.today)));
   return (
-    <section className="hm-strip" aria-label={thisWeek > 0 ? '지난 주부터 다음 주까지' : '이번 주와 다음 주'}>
-      {weeks.map((week, wi) => (
-        <div className={cx('hm-wk', wi < thisWeek && 'is-past')} key={week[0].date}>
-          <div className="hm-wk-l">{wi < thisWeek ? '지난 주' : wi === thisWeek ? '이번 주' : '다음 주'}</div>
+    <section className="hm-strip" aria-label={past ? '지난 주부터 다음 주까지' : '이번 주와 다음 주'} data-testid="home-strip">
+      {weeks.map((week, wi) => wi < thisWeek && !past ? null : (
+        <div className={cx('hm-wk', wi < thisWeek && 'is-past')} key={week[0].date} ref={wi < thisWeek ? pastRow : undefined}>
+          <div className="hm-wk-l">
+            <span>{wi < thisWeek ? '지난 주' : wi === thisWeek ? '이번 주' : '다음 주'}</span>
+            {wi === thisWeek && thisWeek > 0 && (
+              <button ref={toggle} type="button" className="hm-org" aria-expanded={past} aria-label={past ? '지난 주 접기' : '지난 주 보기'} title={past ? '지난 주 줄을 접습니다' : '지난 주에 있던 일정과 쓴 것을 위에 폅니다'} onClick={flip}>
+                {past ? '접기' : '지난 주'}
+              </button>
+            )}
+          </div>
           {week.map((day) => {
             const wrote = notion?.get(day.date) ?? [];
             return (
@@ -212,34 +212,6 @@ export function WeekStrip({ weeks, focus, onFocus, noted, notion }: StripProps) 
         </div>
       ))}
     </section>
-  );
-}
-
-export function EmptyBox({ title, children, action }: { title: string; children?: ReactNode; action?: { label: string; onClick(): void } }) {
-  return (
-    <div className="hm-empty">
-      <p>{title}</p>
-      {children && <span>{children}</span>}
-      {action && (
-        <button type="button" className="hm-mini is-solid" onClick={action.onClick}>
-          {action.label}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** 마지막으로 확인한 뒤 달력에서 바뀐 일정 — Claude가 옮긴 것, 다른 기기에서 고친 것 */
-export function ChangeBanner({ changes, onAck }: { changes: EventChange[]; onAck(): void }) {
-  if (changes.length === 0) return null;
-  return (
-    <div className="hm-chg" role="status">
-      <b>지난번 본 뒤 바뀐 일정 {changes.length}건</b>
-      <span title={changes.map((c) => `${c.title} ${c.what}`).join('\n')}>{changes.map((c) => `${c.title} ${c.what}`).join(' · ')}</span>
-      <button type="button" className="hm-mini" onClick={onAck}>
-        확인
-      </button>
-    </div>
   );
 }
 

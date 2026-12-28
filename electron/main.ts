@@ -16,6 +16,7 @@ import { registerPlannerIpc } from './planner';
 import { registerCalendarIpc } from './calendar';
 import { registerNotionIpc } from './notion';
 import { registerMailIpc } from './mail';
+import { registerRoutinesIpc } from './routines';
 import { writeFileAtomic } from './atomic';
 import { kindOf, rememberDir, startDir } from './dialog-dir';
 import { isAllowedExternalUrl } from './external-url';
@@ -419,6 +420,9 @@ registerManualIpc(() => mainWindow);
 // 플래너 — 홈 화면의 할 일 저장소(사용자 폴더 아래 planner.json) 읽기·동작 적용
 registerPlannerIpc();
 
+// 루틴 — Claude 앱의 예약 루틴이 남긴 기록 보기 · Windows에 로그인할 때 앱 켜기
+registerRoutinesIpc();
+
 // Google 달력 — 확정 일정 읽기·쓰기 (토큰의 권한 범위 안에서)
 registerCalendarIpc();
 
@@ -440,14 +444,26 @@ ipcMain.handle('asset:load-sample', async () => {
   }
 });
 
-void app.whenReady().then(() => {
-  buildMenu();
-  createWindow();
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+// 이미 켜져 있으면 창을 하나 더 띄우지 않고 그 창을 앞으로 — 로그인 때 저절로 켜진 뒤 바로 가기를 눌러도 하나다.
+// 개발 실행은 막지 않는다(설치본과 같은 사용자 폴더를 써서, 앱을 켜 둔 채로는 개발 실행이 뜨지 않게 된다)
+if (!isDev && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
   });
-});
+  void app.whenReady().then(() => {
+    buildMenu();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

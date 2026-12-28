@@ -20,6 +20,8 @@ const ENTRY = path.join(ROOT, 'electron', 'planner-tool.ts');
 const OUT_DIR = path.join(ROOT, 'node_modules', '.cache', 'tb-planner');
 const OUT = path.join(OUT_DIR, 'planner-tool.mjs');
 const INPUTS = path.join(OUT_DIR, 'inputs.json');
+// 예약 루틴의 지침 폴더 — 묶은 파일은 저장소의 자리를 모르므로 여기서 알려 준다
+process.env.TB_ROUTINES_DIR ||= path.join(ROOT, 'routines');
 
 /** 묶은 파일이 원본보다 새것인가 — 묶을 때 적어 둔 원본 목록의 시각과 견준다 */
 async function fresh() {

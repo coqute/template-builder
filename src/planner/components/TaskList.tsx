@@ -1,14 +1,17 @@
 /**
- * 홈의 할 일 목록 — 기한 지남 → 오늘 → 이번 주 → 다음 주 이후 → 기한 없음 → 기다리는 중 → 일지에서 찾은 후보 (설계 §4.4·§6.4).
- * 줄을 누르면 그 줄 아래로 상자가 펼쳐져 칸을 고친다. 입력칸은 모두 테두리 있는 상자다.
+ * 홈의 할 일 — 맨 앞의 '먼저 할 것' 한 건만 크게(할 동작까지), 나머지는 한 줄씩 (설계 §6.4, v0.44.0).
+ * 순서는 기한 지남 → 오늘 → 뒤 → 기한 없음 → 기다리는 중 → 입력하는 줄 → 끝낸 일. 기한은 줄마다 오른쪽 끝에 적으므로 기한별 묶음 제목은 없다.
+ * 줄을 누르면 그 줄 아래로 할 동작과 고치는 칸이 펼쳐진다. 입력칸은 모두 테두리 있는 상자다.
  */
 import { Segmented } from '../../components/Segmented';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StickyNote } from 'lucide-react';
 import { canAnimate, foldAway } from '../../lib/motion';
-import { mdw, relDay } from '../dates';
-import { BUCKETS, WAIT_NUDGE_DAYS, waitingDays, type Bucket, type TaskGroups } from '../model';
-import { candidateAge, type Candidate } from '../sources/worklog';
+import { diffDays, localParts, md, mdw } from '../dates';
+import { orderTasks, WAIT_NUDGE_DAYS, waitingDays, type TaskGroups } from '../model';
+import type { LogCase } from '../sources/worklog';
+import { Marks } from '../../manual/ManualView';
+import { titleKey, type BriefingPlan } from '../../routines/Report';
 import type { Task, TaskOrigin, TaskPatch } from '../types';
 import { cx } from './HomeParts';
 
@@ -17,8 +20,6 @@ export interface TaskActions {
   update(id: string, patch: TaskPatch): void;
   remove(task: Task): void;
   openOrigin(origin: TaskOrigin): void;
-  promote(c: Candidate): void;
-  ignore(c: Candidate): void;
   /** 기한을 달력에 올린다 (달력에 쓸 수 있을 때만 단추가 나온다) */
   toCalendar?(task: Task): void;
   /** 메모를 이전 기록·메일과 대조해 오늘 일지에 적는 창을 연다 (작업일지 폴더가 있을 때만 단추가 나온다) */
@@ -28,9 +29,12 @@ export interface TaskActions {
 interface Props {
   today: string;
   groups: TaskGroups;
-  candidates: Candidate[];
-  olderCandidates: number;
-  lookbackDays: number;
+  /** 오늘 브리핑이 적은 차례와 할 일마다의 할 동작 */
+  plan?: BriefingPlan;
+  /** 먼저 할 것에 붙는 브리핑 전문 — 펴는 단추와, 폈으면 할 동작 대신 보일 글 */
+  briefing?: { toggle: ReactNode; full: ReactNode };
+  /** 그 사안을 일지에 마지막으로 적은 기록 */
+  lastLog?(task: Task): LogCase | null;
   /** 일지에 닫힘 기록이 생긴 할 일 → 닫힌 날 */
   closed: Map<string, string>;
   /** 띠에서 고른 날 — 그날이 기한인 것만 또렷이 */
@@ -42,6 +46,8 @@ interface Props {
   showDone: boolean;
   /** 저장된 할 일을 읽어 왔는가 — 읽어 온 뒤에 끼어드는 줄만 펼쳐지며 나타난다(기본 true) */
   ready?: boolean;
+  /** 입력하는 줄 — 남은 할 일의 맨 끝에 선다 */
+  children?: ReactNode;
   actions: TaskActions;
 }
 
@@ -58,14 +64,10 @@ function memoPeek(note: string): string {
 }
 
 function originLabel(origin: TaskOrigin): string {
-  if (origin.kind === 'worklog') {
-    const [, m, d] = origin.anchor.date.split('-').map(Number);
-    return `일지 ${m}/${d}`;
-  }
-  return '주간보고';
+  return origin.kind === 'worklog' ? `일지 ${md(origin.anchor.date)}` : '주간보고';
 }
 
-function OriginTag({ origin, onOpen }: { origin: TaskOrigin; onOpen(o: TaskOrigin): void }) {
+export function OriginTag({ origin, onOpen }: { origin: TaskOrigin; onOpen(o: TaskOrigin): void }) {
   // 직접 더한 할 일에는 갈 곳이 없다 — 줄마다 '직접 입력'이라고 적던 것을 뺐다(v0.35.0). 일지나 보고와 이어진 줄만 그 이름을 단다
   if (origin.kind === 'manual') return null;
   const title = origin.kind === 'worklog' ? `작업일지 화면에서 ${origin.anchor.name}의 그 사안을 엽니다` : '주간보고 화면으로 갑니다';
@@ -73,6 +75,55 @@ function OriginTag({ origin, onOpen }: { origin: TaskOrigin; onOpen(o: TaskOrigi
     <button type="button" className="hm-org" title={title} onClick={() => onOpen(origin)}>
       {originLabel(origin)} ↗
     </button>
+  );
+}
+
+/** 그 할 일의 사안을 일지에 마지막으로 적은 날과 그때 한 일 — 누르면 그 자리를 연다 */
+function LastLog({ task, last, onOpen }: { task: Task; last: LogCase | null; onOpen(o: TaskOrigin): void }) {
+  if (task.origin.kind !== 'worklog') return <OriginTag origin={task.origin} onOpen={onOpen} />;
+  // 할 일을 이은 사안보다 앞선 기록은 '마지막'이 아니다
+  const hit = last && last.anchor.date >= task.origin.anchor.date ? last : null;
+  const anchor = hit?.anchor ?? task.origin.anchor;
+  return (
+    <button type="button" className="hm-org" title={`작업일지 화면에서 ${anchor.name}의 그 사안을 엽니다${hit?.act ? `\n${hit.act}` : ''}`} onClick={() => onOpen({ kind: 'worklog', anchor })}>
+      일지 {md(anchor.date)}
+      {hit?.act ? ` ${hit.act}` : ''}
+    </button>
+  );
+}
+
+/** 오늘 브리핑이 적은 할 동작 — 하나에 한 줄 */
+function Steps({ steps }: { steps: readonly string[] }) {
+  return (
+    <ul className="hm-steps" title="오늘 브리핑이 적은 할 동작">
+      {steps.map((x, i) => (
+        <li key={i}>
+          <Marks text={x} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 오른쪽 끝 — 언제까지인지, 누구를 얼마나 기다렸는지 */
+function When({ t, today }: { t: Task; today: string }) {
+  if (t.doneAt) return <div className="hm-when hm-num">{md(localParts(t.doneAt).date)} 끝냄</div>;
+  if (t.state === 'waiting') {
+    const days = waitingDays(t, today);
+    const who = t.waitingOn.trim().replace(/\s*회신$/, '');
+    return (
+      <div className={cx('hm-when', days > WAIT_NUDGE_DAYS && 'is-nudge')} title={t.waitingOn || undefined}>
+        <span>{who ? `${who} 회신 기다림` : '회신 기다림'}</span>
+        {days > 0 && <small className="hm-num">{days}일째</small>}
+      </div>
+    );
+  }
+  if (!t.due) return <div className="hm-when">기한 없음</div>;
+  const n = diffDays(today, t.due);
+  return (
+    <div className={cx('hm-when hm-num', n < 0 && 'is-late')} title={`기한 ${mdw(t.due)}`}>
+      {n < 0 ? `${-n}일 지남` : n === 0 ? '오늘까지' : `${mdw(t.due)}까지`}
+    </div>
   );
 }
 
@@ -191,13 +242,18 @@ function TaskEditor({ task, actions, onClose }: { task: Task; actions: TaskActio
   );
 }
 
-export function TaskList({ today, groups, candidates, olderCandidates, lookbackDays, closed, focus, flash, changed, showDone, ready = true, actions }: Props) {
+export function TaskList({ today, groups, plan, briefing, lastLog, closed, focus, flash, changed, showDone, ready = true, children, actions }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (id: string) => setOpen((cur) => (cur === id ? null : id));
   // 목록이 한 번 그려진 뒤에 끼어드는 줄만 펼쳐지며 나타난다(새 할 일·묶음을 옮긴 것·끝낸 일 펴기) — 화면을 열 때는 바로 놓인다
   const [live, setLive] = useState(false);
   useEffect(() => {
-    if (ready) setLive(true);
+    if (!ready) return;
+    // 처음 줄들이 한 번 그려진 다음 틀에서 켠다 — 바로 켜면 다른 저장소(루틴)를 읽는 갱신과 겹칠 때 첫 줄들까지 펼쳐지며 나온다
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => setLive(true));
+    });
+    return () => cancelAnimationFrame(id);
   }, [ready]);
 
   /**
@@ -212,132 +268,119 @@ export function TaskList({ today, groups, candidates, olderCandidates, lookbackD
     foldAway(item, () => actions.toggleDone(t), { delay: CHECK_SHOW_MS, stay: CHECK_STAY_MS, onStay: () => item.classList.remove(mark) });
   };
 
-  const taskRow = (t: Task, bucket: Bucket | 'waiting' | 'done') => {
-    const dim = !!focus && t.due !== focus;
+  const mine = orderTasks(groups, plan ? (t) => plan.order.indexOf(titleKey(t.title)) : undefined);
+
+  const row = (t: Task, lead = false) => {
+    const done = !!t.doneAt;
+    const waiting = !done && t.state === 'waiting';
+    const opened = open === t.id;
     const closedOn = closed.get(t.id);
-    const days = bucket === 'waiting' ? waitingDays(t, today) : 0;
+    const steps = done ? undefined : plan?.steps.get(titleKey(t.title));
+    const note = t.note.trim();
+    const last = <LastLog task={t} last={lastLog?.(t) ?? null} onOpen={actions.openOrigin} />;
+    const by = (t.client || t.who) && (
+      <span className="hm-by">
+        {t.client && <b>{t.client}</b>}
+        {t.who && <span>{t.who}</span>}
+      </span>
+    );
     return (
-      <div key={t.id} className="hm-item">
-        <div className={cx('hm-row', bucket === 'done' && 'is-done', dim && 'is-dim', flash === t.id && 'is-flash')} data-task={t.id}>
+      <div key={t.id} className={cx('hm-item', lead && 'is-lead')}>
+        <div className={cx('hm-row', done && 'is-done', !!focus && t.due !== focus && 'is-dim', flash === t.id && 'is-flash')} data-task={t.id}>
           {/* 기다리는 중도 체크해서 끝낸다 — 전에는 이 자리가 누를 수 없는 표지(…)라, 회신을 받아도 '내 차례'로 바꾼 뒤에야 끝낼 수 있었다(v0.29.2).
               모양도 다른 할 일의 체크 칸과 같다 — 점선으로 그렸더니 누를 수 없는 것으로 읽혔다(v0.34.2) */}
           <button
             type="button"
-            className={cx('hm-chk', bucket === 'waiting' && 'is-wait')}
-            aria-pressed={!!t.doneAt}
-            aria-label={`${t.title} — ${t.doneAt ? '끝냄 취소' : '끝냄으로'}`}
-            title={bucket === 'waiting' ? '기다리는 중 — 회신을 받았으면 체크해 끝냅니다' : undefined}
+            className={cx('hm-chk', waiting && 'is-wait')}
+            aria-pressed={done}
+            aria-label={`${t.title} — ${done ? '끝냄 취소' : '끝냄으로'}`}
+            title={waiting ? '기다리는 중 — 회신을 받았으면 체크해 끝냅니다' : undefined}
             onClick={(e) => check(t, e.currentTarget)}
           />
-          <button type="button" className="hm-ttl" aria-expanded={open === t.id} title={`${t.title} — 눌러서 고치기`} onClick={() => toggle(t.id)}>
-            {t.title}
-          </button>
-          {/* 메모가 있는 줄 — 끝낸 일도 같다. 올리면 앞부분이 보이고, 누르면 아래로 펼친다 */}
-          {t.note.trim() && (
-            <button type="button" className="hm-memo" aria-label={`${t.title} — 메모 보기`} aria-expanded={open === t.id} title={`메모 — ${memoPeek(t.note)}`} onClick={() => toggle(t.id)}>
-              <StickyNote size={13} aria-hidden="true" />
-            </button>
-          )}
-          {changed?.has(t.id) && (
-            <span className="hm-tag" title="Claude가 고쳤습니다 — 머리 줄의 [바뀐 기록]에서 되돌릴 수 있습니다">
-              바뀜
-            </span>
-          )}
-          {t.client && <span className="hm-chip">{t.client}</span>}
-          {closedOn && (
-            <button type="button" className="hm-mini" title={`작업일지 ${closedOn}에 이 사안의 완료 기록이 있습니다`} onClick={() => actions.toggleDone(t)}>
-              일지에 완료 기록 — 끝냄으로
-            </button>
-          )}
-          <span className="hm-sp" />
-          <OriginTag origin={t.origin} onOpen={actions.openOrigin} />
-          {bucket === 'waiting' ? (
-            <div className={cx('hm-when is-wait', days > WAIT_NUDGE_DAYS && 'is-nudge')}>
-              <small className="hm-num">{days}일째</small>
-              {t.waitingOn ? `${t.waitingOn} 회신` : '회신 대기'}
+          <div className="hm-body">
+            <div className="hm-tl">
+              <button type="button" className="hm-ttl" aria-expanded={opened} title={`${t.title} — 눌러서 고치기`} onClick={() => toggle(t.id)}>
+                {t.title}
+              </button>
+              {/* 끝낸 일의 메모는 표시만 — 올리면 앞부분이 보이고, 누르면 아래로 펼친다 */}
+              {done && note && (
+                <button type="button" className="hm-memo" aria-label={`${t.title} — 메모 보기`} aria-expanded={opened} title={`메모 — ${memoPeek(note)}`} onClick={() => toggle(t.id)}>
+                  <StickyNote size={13} aria-hidden="true" />
+                </button>
+              )}
+              {!lead && by}
+              {done && <OriginTag origin={t.origin} onOpen={actions.openOrigin} />}
+              {changed?.has(t.id) && (
+                <span className="hm-tag" title="Claude가 고쳤습니다 — 머리 줄의 [바뀐 기록]에서 되돌릴 수 있습니다">
+                  바뀜
+                </span>
+              )}
+              {closedOn && (
+                <button type="button" className="hm-mini" title={`작업일지 ${closedOn}에 이 사안의 완료 기록이 있습니다`} onClick={() => actions.toggleDone(t)}>
+                  일지에 완료 기록, 끝냄으로
+                </button>
+              )}
             </div>
-          ) : t.due ? (
-            <div className={cx('hm-when hm-num', bucket === 'late' && 'is-late')}>
-              {/* '오늘' 묶음에서는 묶음 이름이 이미 말한다 */}
-              {bucket !== 'today' && <small>{relDay(today, t.due)}</small>}
-              {mdw(t.due)}
-            </div>
-          ) : (
-            <div className="hm-when" />
-          )}
+            {lead && (
+              <div className="hm-tl hm-sub">
+                {by}
+                {last}
+                {briefing?.toggle}
+              </div>
+            )}
+            {lead &&
+              (briefing?.full ??
+                (steps ? (
+                  <Steps steps={steps} />
+                ) : (
+                  note &&
+                  !opened && (
+                    <button type="button" className="hm-do" aria-label={`${t.title} — 메모 보기`} title="메모 — 눌러서 고치기" onClick={() => toggle(t.id)}>
+                      {note}
+                    </button>
+                  )
+                )))}
+          </div>
+          <When t={t} today={today} />
         </div>
-        {open === t.id && <TaskEditor task={t} actions={actions} onClose={() => setOpen(null)} />}
+        {opened && (
+          <div className="hm-open">
+            {!lead && !done && (steps || t.origin.kind !== 'manual') && (
+              <div className="hm-open-h">
+                {last}
+                {steps && <Steps steps={steps} />}
+              </div>
+            )}
+            <TaskEditor task={t} actions={actions} onClose={() => setOpen(null)} />
+          </div>
+        )}
       </div>
     );
   };
 
   return (
-    <div data-testid="home-tasks" data-live={live ? '' : undefined}>
-      {BUCKETS.map(({ id, label }) =>
-        groups.buckets[id].length === 0 ? null : (
-          <section key={id} data-bucket={id}>
-            <div className={cx('hm-cap', id === 'late' && 'is-late')}>
-              {label} <i className="hm-num">{groups.buckets[id].length}</i>
-            </div>
-            {groups.buckets[id].map((t) => taskRow(t, id))}
-          </section>
-        ),
+    <div className="hm-tasks" data-testid="home-tasks" data-live={live ? '' : undefined}>
+      {mine.length > 0 && <section data-bucket="open">{mine.map((t, i) => row(t, i === 0))}</section>}
+      {ready && mine.length === 0 && (
+        <>
+          <p className="hm-none" data-testid="tasks-empty">
+            {groups.waiting.length > 0 ? '지금 할 일은 없습니다' : '남은 할 일이 없습니다'}
+            {briefing?.toggle}
+          </p>
+          {briefing?.full}
+        </>
       )}
       {groups.waiting.length > 0 && (
         <section data-bucket="waiting">
-          <div className="hm-cap">
-            기다리는 중 <i className="hm-num">{groups.waiting.length}</i>
-          </div>
-          {groups.waiting.map((t) => taskRow(t, 'waiting'))}
+          <div className="hm-cap">기다리는 중</div>
+          {groups.waiting.map((t) => row(t))}
         </section>
       )}
-      {(candidates.length > 0 || olderCandidates > 0) && (
-        <section data-bucket="candidates">
-          <div className="hm-cap">
-            작업일지에서 찾은 후보{' '}
-            <i className="hm-num">
-              {candidates.length} (최근 {lookbackDays}일)
-            </i>
-          </div>
-          {candidates.map((c) => (
-            <div className={cx('hm-row', focus && 'is-dim')} key={c.key} data-candidate={c.key}>
-              <span className="hm-mk is-q" title={c.cls === 'wait' ? '기다리는 중으로 보이는 사안' : '내 차례로 보이는 사안'} aria-hidden="true">
-                ?
-              </span>
-              <span className="hm-ttl" style={{ cursor: 'default' }} title={c.title}>
-                {c.title}
-              </span>
-              <span className="hm-sub" title={c.phrase}>
-                {c.phrase}
-              </span>
-              <OriginTag
-                origin={c.anchor ? { kind: 'worklog', anchor: c.anchor } : { kind: 'manual' }}
-                onOpen={actions.openOrigin}
-              />
-              <span className="hm-chip hm-num" title="기록된 뒤 지난 날">
-                {candidateAge(c, today)}일 전
-              </span>
-              <button type="button" className="hm-mini" onClick={() => actions.promote(c)}>
-                할 일로
-              </button>
-              <button type="button" className="hm-mini" onClick={() => actions.ignore(c)}>
-                무시
-              </button>
-            </div>
-          ))}
-          {olderCandidates > 0 && (
-            <p className="hm-note">
-              더 오래된 열린 사안이 {olderCandidates}건 있습니다 — 끝났는데 기록이 없는 것일 수 있어 세지 않습니다. 찾는 기간은 설정(F1)에서 바꿉니다.
-            </p>
-          )}
-        </section>
-      )}
+      {children}
       {showDone && (
         <section data-bucket="done">
-          <div className="hm-cap">
-            끝낸 일 <i className="hm-num">{groups.done.length}</i>
-          </div>
-          {groups.done.length === 0 ? <p className="hm-note">아직 끝낸 일이 없습니다.</p> : groups.done.slice(0, 50).map((t) => taskRow(t, 'done'))}
+          <div className="hm-cap">끝낸 일</div>
+          {groups.done.length === 0 ? <p className="hm-note">아직 끝낸 일이 없습니다.</p> : groups.done.slice(0, 50).map((t) => row(t))}
         </section>
       )}
     </div>

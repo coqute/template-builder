@@ -9,6 +9,7 @@ import { loadWeeklyRecipients, saveWeeklyRecipients, type WeeklyRecipients } fro
 import { Segmented } from './Segmented';
 import { ThemeToggle } from './ThemeToggle';
 import { AiSettings } from './AiSettings';
+import { AutoStartSetting } from './AutoStartSetting';
 import { HomeGuide, HomeSettings } from '../planner/components/HomeHelp';
 
 interface Props {
@@ -304,6 +305,7 @@ export function HelpDrawer({
                 </div>
                 <ThemeToggle theme={theme} onChange={onThemeChange} />
               </section>
+              <AutoStartSetting open={open} />
 
               {/* AI(Claude API) — 모든 탭 공통 (키·모델) */}
               <AiSettings open={open} />

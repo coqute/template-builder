@@ -59,7 +59,7 @@ function parseState(raw: string): PlannerState {
 }
 
 /** 파일 본문 — 없으면 null. 권한·잠김 같은 다른 오류는 그대로 던진다(깨진 파일로 보지 않는다) */
-async function readRaw(file: string): Promise<string | null> {
+export async function readRaw(file: string): Promise<string | null> {
   try {
     return await fs.readFile(file, 'utf8');
   } catch (err) {
@@ -76,7 +76,7 @@ const RENAME_RETRY_MS = [15, 40, 80];
  * 바로 쓰는 동안 남이 반쪽을 읽어도 괜찮다 — 읽는 쪽은 해석에 실패하면 잠금을 쥐고 다시 읽고(readStore), 잠금은 지금 이쪽이 쥐고 있다.
  * 쓰다가 프로세스가 죽어 반쪽이 남으면 직전에 만든 백업으로 열린다.
  */
-async function write(file: string, data: string): Promise<void> {
+export async function write(file: string, data: string): Promise<void> {
   for (let i = 0; ; i++) {
     const last = i >= RENAME_RETRY_MS.length;
     try {
@@ -132,7 +132,7 @@ async function acquireLock(dir: string): Promise<() => Promise<void>> {
 }
 
 /** 같은 프로세스 안은 프라미스로 줄을 세우고, 프로세스 사이는 잠금 파일로 막는다. 어느 경로로 끝나든 잠금을 남기지 않는다 */
-function withLock<T>(dir: string, job: () => Promise<T>): Promise<T> {
+export function withLock<T>(dir: string, job: () => Promise<T>): Promise<T> {
   const run = chain.then(async () => {
     const release = await acquireLock(dir);
     try {

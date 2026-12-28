@@ -1,0 +1,45 @@
+/*
+ * 루틴 — 홈의 브리핑 전문·돌지 않은 루틴과 루틴 화면(.rt-page). 홈의 '확인할 것'은 planner.css의 .hm-inbox. 설계: docs/routines-design.md
+ * 색은 무채색 + 빨강 하나: 빨강은 돌지 않은 루틴·실패·고칠 것에만. 채운 단추는 쓰지 않는다.
+ */
+.is-bad { color: var(--stamp-red); }
+.rt-page article .rt-head { margin-top: 10px; }
+.rt-head { margin: 0 0 6px; font-size: var(--type-body); font-weight: 600; line-height: 1.5; color: var(--fg); }
+
+/* 돌지 않은 루틴 — 홈 머리 바로 아래 */
+.rt-bad { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 2px; border-bottom: 1px solid var(--rule); font-size: var(--type-body); }
+.rt-bad span { min-width: 0; flex: 1; line-height: 1.5; color: var(--stamp-red); }
+/* 홈에서 편 브리핑 전문 — 먼저 할 것 아래 */
+.rt-full { margin-top: 9px; }
+
+/* 보고 글 */
+.rt-report { max-width: 820px; font-size: var(--type-body); line-height: 1.6; color: var(--fg-soft); word-break: keep-all; overflow-wrap: anywhere; }
+.rt-report h4 { margin: 12px 0 2px; font-size: var(--type-body); font-weight: 700; color: var(--fg); }
+.rt-report > h4:first-child { margin-top: 0; }
+.rt-report p { margin: 4px 0; }
+.rt-report ul, .rt-report ol { margin: 2px 0; padding-left: 20px; }
+.rt-report ul { list-style: disc; }
+.rt-report ol { list-style: decimal; }
+.rt-report li { margin: 2px 0; }
+.rt-report li::marker { color: var(--fg-muted); }
+.rt-report small { color: var(--fg-muted); }
+.rt-report pre { margin: 6px 0; padding: 8px 10px; overflow-x: auto; border-radius: var(--radius-sharp); background: var(--bg-sunken); font-family: var(--font-code); font-size: var(--type-note); }
+.rt-table { margin: 6px 0; overflow-x: auto; }
+.rt-table table { border-collapse: collapse; }
+.rt-table th, .rt-table td { padding: 4px 14px 4px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.rt-table th { font-size: var(--type-note); font-weight: 600; color: var(--fg-muted); }
+
+/* 루틴 화면 */
+.rt-page { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-content: start; gap: 32px; }
+.rt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; width: 100%; padding: 9px 10px; border-bottom: 1px solid var(--rule); text-align: left; }
+.rt-row:hover { background: var(--bg-deep); }
+.rt-row[aria-current='true'] { background: var(--bg-sunken); }
+.rt-row:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+.rt-row b { font-size: var(--type-body); font-weight: 600; }
+.rt-row em { font-size: var(--type-note); font-style: normal; color: var(--fg-muted); }
+.rt-row em.is-bad { color: var(--stamp-red); }
+.rt-row small { grid-column: 1 / -1; font-size: var(--type-note); line-height: 1.5; color: var(--fg-muted); }
+.rt-empty { padding: 40px 26px; font-size: var(--type-body); color: var(--fg-muted); }
+
+[data-narrow] .rt-page { grid-template-columns: minmax(0, 1fr); }
+[data-narrow] .rt-page { gap: 20px; }

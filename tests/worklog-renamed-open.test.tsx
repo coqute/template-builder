@@ -1,12 +1,12 @@
 /**
- * 홈의 할 일에서 일지로 — 일지 파일의 이름이 바뀌어도 그 일지를 연다 (v0.34.5).
+ * 홈에서 일지로 — 일지 파일의 이름이 바뀌어도 그 일지를 열고(v0.34.5), [오늘 일지 열기]는 오늘 것을 연다(v0.44.0).
  * 전에는 파일 이름이 한 글자만 달라져도 "그 일지 파일을 찾지 못했습니다"로 끝났다. 값은 모두 합성이다.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import type { WorklogConfig, WorklogFileRef, WorklogFileText } from '../electron/worklog-types';
-import { DocTypeHostProvider, type DocTypeHostValue } from '../src/doctypes/DocTypeHost';
+import { DocTypeHostProvider, type DocIntent, type DocTypeHostValue } from '../src/doctypes/DocTypeHost';
 import { worklogModule } from '../src/doctypes/worklog';
 import type { WorklogAnchor } from '../src/planner/types';
 import { applyCustomerSettings } from '../src/worklog/customers';
@@ -65,7 +65,7 @@ function fakeApi(files: WorklogFileText[]) {
   };
 }
 
-function mount(files: WorklogFileText[], anchor: WorklogAnchor = ANCHOR) {
+function mount(files: WorklogFileText[], intent: DocIntent = { kind: 'worklog-open', anchor: ANCHOR }) {
   (window as unknown as { reportApi: unknown }).reportApi = fakeApi(files);
   const slot = document.createElement('div');
   document.body.appendChild(slot);
@@ -75,7 +75,7 @@ function mount(files: WorklogFileText[], anchor: WorklogAnchor = ANCHOR) {
     toolbarSlot: slot,
     registerHandlers: () => () => undefined,
     navigate: vi.fn(),
-    intent: { kind: 'worklog-open', anchor },
+    intent,
     clearIntent: vi.fn(),
   };
   const view = render(
@@ -142,5 +142,26 @@ describe('홈에서 넘어온 사안 열기 — 일지 파일의 이름이 바�
     await settle();
     expect(notFound()).toHaveLength(1);
     expect(ui.opened()?.name).toBe(`[${TODAY}] 오늘 작업.txt`);
+  });
+});
+
+describe('홈의 [오늘 일지 열기]', () => {
+  const go: DocIntent = { kind: 'worklog-today' };
+
+  it('오늘 일지가 있으면 그것을 연다 — 만드는 창은 뜨지 않는다', async () => {
+    const ui = mount([log(OLD, CASE), today()], go);
+    await waitFor(() => expect(ui.cleared).toHaveBeenCalled());
+    await settle();
+    expect(ui.opened()?.name).toBe(`[${TODAY}] 오늘 작업.txt`);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('오늘 일지가 없으면 만드는 창이 뜬다 — 일지가 하나도 없는 폴더에서도', async () => {
+    for (const files of [[log(OLD, CASE)], []]) {
+      const ui = mount(files, go);
+      await waitFor(() => expect(ui.cleared).toHaveBeenCalled());
+      expect(await screen.findByRole('dialog')).toBeTruthy();
+      cleanup();
+    }
   });
 });

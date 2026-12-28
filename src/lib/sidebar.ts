@@ -4,7 +4,7 @@
  * - 접으면 사이드바는 떼지 않고 48px의 좁은 띠가 된다(v0.33.0 — 모양은 tokens.css의 `.tb-side[data-rail]`).
  * - 사용자가 접거나 편 적이 있으면 그 값을 따른다. 없으면 창이 좁을 때(AUTO_COLLAPSE_BELOW 아래) 접힌 채로 시작한다
  *   — 가장 작은 창(980px)에서 사이드바 232px를 빼면 편집기와 미리보기가 나란히 놓일 자리가 모자란다.
- * - 본문이 NARROW_BELOW보다 좁으면 홈의 두 단이 한 단이 된다(`[data-narrow]`, planner.css). 창 폭이 아니라
+ * - 본문이 NARROW_BELOW보다 좁으면 머리 줄과 루틴 화면이 좁은 배치가 된다(`[data-narrow]`). 창 폭이 아니라
  *   본문 폭으로 가른다 — 같은 창이라도 사이드바를 펴면 본문이 좁아지기 때문이다.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,7 +12,7 @@ import { safeRemoveItem, safeSetItem } from './storage';
 
 export const SIDEBAR_KEY = 'tb:sidebar';
 export const AUTO_COLLAPSE_BELOW = 1100;
-/** 본문이 이보다 좁으면 홈이 한 단 — 두 단일 때 왼쪽 단이 550px쯤은 되게(900이면 457px까지 좁아져 요약 줄이 잘린다, 실측) */
+/** 본문이 이보다 좁으면 머리 줄의 보조 단추가 아이콘만 남고 루틴 화면이 한 단이 된다. 홈의 두 단은 제 폭(800px)으로 따로 정한다(planner.css) */
 export const NARROW_BELOW = 1000;
 
 type Pref = 'open' | 'closed' | null;

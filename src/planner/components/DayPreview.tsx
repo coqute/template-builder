@@ -6,18 +6,30 @@
  *   Mac의 훑어보기처럼 — 누른 날 칸의 자리와 크기에서 부드럽게 커지며 열리고, 닫을 때는 (지금 보고 있는 날의) 칸으로 돌아간다.
  * - 띠가 가려지므로 머리에 그 주의 날 줄과 ‹ ›를 둔다 — 닫지 않고 옆 날로 넘어간다(← → 키도 같다).
  * - 날을 넘겨도 창의 자리·너비·단 구성이 같다(왼쪽 = 일정·다른 달력, 오른쪽 = 할 일·Notion) — 같은 것이 늘 같은 자리에 있다.
- * - 읽기만 한다. 고치는 것은 아래 할 일·확정 일정에서 한다.
+ * - 내 일정은 줄마다 고치기·지우기·숨기기가 있다(v0.44.0 — 홈의 '확정 일정' 단에 있던 것을 옮겼다). 할 일은 누르면 목록의 그 줄로 간다.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { KIND_LABEL, type HomeEvent } from '../classify';
+import { KIND_LABEL, type EventChange, type HomeEvent } from '../classify';
 import { rememberFocus, trapTab } from '../../lib/dialog';
 import { fadeIn, growFrom, leave } from '../../lib/motion';
-import { dayFromToday, diffDays, dowOf, toDate } from '../dates';
+import { dayFromToday, diffDays, dowOf, md, toDate } from '../dates';
 import type { StripDay } from '../model';
 import type { NotionItem } from '../sources/notion';
 import type { NotionPage, Task } from '../types';
 import { CalendarDot, cx, NotionMark, ownerLabel } from './HomeParts';
+
+export interface EventActions {
+  open(e: HomeEvent): void;
+  hide(e: HomeEvent, byTitle: boolean): void;
+  /** 그 일정에 이어진 일지 사안을 연다 */
+  openCase(e: HomeEvent): void;
+  /** 지난 일정을 그날 일지의 회의 블록으로 — 작업일지 폴더가 있을 때만 */
+  toWorklog?(e: HomeEvent): void;
+  /** 달력에 쓸 수 있을 때만 */
+  edit?(e: HomeEvent): void;
+  remove?(e: HomeEvent): void;
+}
 
 interface Props {
   today: string;
@@ -34,10 +46,13 @@ interface Props {
   notes: Map<string, NotionPage[]>;
   /** 일지 사안과 이어진 일정의 키 */
   linked: Set<string>;
-  onOpenEvent(e: HomeEvent): void;
-  onOpenCase(e: HomeEvent): void;
+  /** 지난번 본 뒤 바뀐 일정 — 그 줄에 '바뀜' */
+  changes: EventChange[];
+  /** 다른 화면에서 보여 달라고 넘어온 일정 — 잠깐 테두리를 두른다 */
+  flash: string | null;
+  actions: EventActions;
   onOpenUrl(url: string, what: string): void;
-  /** 닫고, 아래 할 일 목록에서 그 줄로 간다 */
+  /** 닫고, 할 일 목록의 그 줄로 간다 */
   onTask(id: string): void;
   /** 다른 날로 */
   onMove(date: string): void;
@@ -51,7 +66,7 @@ const fullDate = (iso: string): string => {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${dowOf(iso)}요일`;
 };
 
-export function DayPreview({ today, day, days, countOf, tasks, notion, notes, linked, onOpenEvent, onOpenCase, onOpenUrl, onTask, onMove, onAddEvent, onClose }: Props) {
+export function DayPreview({ today, day, days, countOf, tasks, notion, notes, linked, changes, flash, actions, onOpenUrl, onTask, onMove, onAddEvent, onClose }: Props) {
   const box = useRef<HTMLDivElement | null>(null);
   const scrim = useRef<HTMLDivElement | null>(null);
   /**
@@ -106,7 +121,7 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
     return restoreFocus;
   }, [restoreFocus]);
 
-  const left = day.events.length + day.others.length > 0;
+  const left = day.events.length + day.marks.length + day.others.length > 0;
   const right = tasks.length + notion.length > 0;
   const counts = [
     day.events.length && `일정 ${day.events.length}`,
@@ -119,8 +134,59 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
     <span className="hm-pk-t hm-num">
       {e.allDay ? '종일' : e.startTime}
       {!e.allDay && e.endTime && <small>~ {e.endTime}</small>}
+      {e.allDay && e.endDate > day.date && <small>~ {md(e.endDate)}</small>}
     </span>
   );
+
+  /** 내 달력의 한 줄 — 가는 길(회의록·일지·달력)과 고치는 단추가 함께 있다 */
+  const own = (e: HomeEvent) => {
+    const what = changes.find((c) => c.key === e.key)?.what;
+    const mark = e.kind === 'leave' || e.kind === 'holiday' || e.kind === 'observance';
+    const over = e.endDate < today;
+    const act = (label: string, title: string, run: () => void, cls = 'hm-mini') => (
+      <button type="button" className={cls} aria-label={`${label} — ${e.title}`} title={title} onClick={run}>
+        {label}
+      </button>
+    );
+    return (
+      <div className={cx('hm-pk-r', (e.kind === 'leave' || e.kind === 'holiday') && 'is-off', e.kind === 'observance' && 'is-obs', flash === e.key && 'is-flash')} key={e.key} data-event={e.key}>
+        {time(e)}
+        <span className="hm-pk-n">
+          <b>
+            {e.title}
+            {what && (
+              <span className="hm-tag" title={`지난번 본 뒤 바뀜: ${what}`}>
+                바뀜
+              </span>
+            )}
+          </b>
+          {!mark && <small>{[KIND_LABEL[e.kind], e.client, e.location, e.recurring && '반복'].filter(Boolean).join(', ')}</small>}
+          <span className="hm-pk-l">
+            {(notes.get(e.key) ?? []).map((n) => (
+              <button key={n.id} type="button" className="hm-org" title={`Notion 회의록 — ${n.title}`} aria-label={`Notion 회의록 열기 — ${e.title}`} onClick={() => onOpenUrl(n.url, 'Notion 회의록을')}>
+                <NotionMark /> 회의록 ↗
+              </button>
+            ))}
+            {linked.has(e.key) && (
+              <button type="button" className="hm-org" aria-label={`이어진 일지 사안 열기 — ${e.title}`} onClick={() => actions.openCase(e)}>
+                일지 ↗
+              </button>
+            )}
+            {e.htmlLink && (
+              <button type="button" className="hm-org" aria-label={`달력에서 열기 — ${e.title}`} onClick={() => actions.open(e)}>
+                달력 ↗
+              </button>
+            )}
+            {over && !mark && actions.toWorklog && act('일지에 적기', '그날 작업일지 끝에 ■ 회의 블록 초안을 덧붙입니다 (이미 있으면 쓰지 않음)', () => actions.toWorklog?.(e))}
+            {!over && actions.edit && e.canWrite && e.ref && act('고치기', '제목·날짜·시각을 고쳐 Google 달력에 씁니다', () => actions.edit?.(e))}
+            {actions.remove && e.canWrite && e.ref && act('지우기', 'Google 달력에서 지웁니다 — 먼저 묻습니다', () => actions.remove?.(e), 'hm-mini is-danger')}
+            {e.ref && act('숨기기', '홈에서만 이 일정을 가립니다 — 달력은 그대로', () => actions.hide(e, false))}
+            {e.ref && act('늘 숨기기', '홈에서 같은 제목의 일정을 늘 가립니다 (개인 일정 등) — 달력은 그대로', () => actions.hide(e, true))}
+          </span>
+        </span>
+      </div>
+    );
+  };
 
   return (
     <div ref={scrim} className="hm-pk-scrim" onMouseDown={() => close()}>
@@ -185,38 +251,13 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
                       <div className="hm-cap">
                         일정 <i className="hm-num">{day.events.length}</i>
                       </div>
-                      {day.events.map((e) => (
-                        <div className="hm-pk-r" key={e.key}>
-                          {time(e)}
-                          <span className="hm-pk-n">
-                            <b>{e.title}</b>
-                            <small>
-                              {KIND_LABEL[e.kind]}
-                              {e.client ? ` · ${e.client}` : ''}
-                              {e.location ? ` · ${e.location}` : ''}
-                            </small>
-                            {(e.htmlLink || linked.has(e.key) || notes.has(e.key)) && (
-                              <span className="hm-pk-l">
-                                {(notes.get(e.key) ?? []).map((n) => (
-                                  <button key={n.id} type="button" className="hm-org" title={`Notion 회의록 — ${n.title}`} aria-label={`Notion 회의록 열기 — ${e.title}`} onClick={() => onOpenUrl(n.url, 'Notion 회의록을')}>
-                                    <NotionMark /> 회의록 ↗
-                                  </button>
-                                ))}
-                                {linked.has(e.key) && (
-                                  <button type="button" className="hm-org" aria-label={`이어진 일지 사안 열기 — ${e.title}`} onClick={() => onOpenCase(e)}>
-                                    일지 ↗
-                                  </button>
-                                )}
-                                {e.htmlLink && (
-                                  <button type="button" className="hm-org" aria-label={`달력에서 열기 — ${e.title}`} onClick={() => onOpenEvent(e)}>
-                                    달력 ↗
-                                  </button>
-                                )}
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                      ))}
+                      {day.events.map(own)}
+                    </section>
+                  )}
+                  {day.marks.length > 0 && (
+                    <section data-group="marks">
+                      <div className="hm-cap">휴가·공휴일·기념일</div>
+                      {day.marks.map(own)}
                     </section>
                   )}
                   {day.others.length > 0 && (
@@ -236,7 +277,7 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
                             </small>
                           </span>
                           {e.htmlLink && (
-                            <button type="button" className="hm-org hm-pk-side" aria-label={`달력에서 열기 — ${e.title}`} onClick={() => onOpenEvent(e)}>
+                            <button type="button" className="hm-org hm-pk-side" aria-label={`달력에서 열기 — ${e.title}`} onClick={() => actions.open(e)}>
                               달력 ↗
                             </button>
                           )}
@@ -255,7 +296,7 @@ export function DayPreview({ today, day, days, countOf, tasks, notion, notes, li
                       {tasks.map((t) => {
                         const late = t.due && t.due < today ? diffDays(t.due, today) : 0;
                         return (
-                          <button type="button" className="hm-pk-r is-btn" key={t.id} aria-label={`할 일로 가기 — ${t.title}`} title="닫고, 아래 할 일 목록에서 이 줄로 갑니다" onClick={() => close(() => onTask(t.id))}>
+                          <button type="button" className="hm-pk-r is-btn" key={t.id} aria-label={`할 일로 가기 — ${t.title}`} title="닫고, 할 일 목록의 이 줄로 갑니다" onClick={() => close(() => onTask(t.id))}>
                             <span className={cx('hm-pk-t', late > 0 && 'is-late')}>{late > 0 ? `${late}일 지남` : '이 날까지'}</span>
                             <span className="hm-pk-n">
                               <b>{t.title}</b>

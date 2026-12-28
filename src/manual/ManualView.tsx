@@ -70,7 +70,7 @@ export function quotesOf(text: string): Array<{ quote: string; meta: string }> {
 }
 
 /** 줄 안의 `코드`·**굵게**·[글](주소) */
-function Marks({ text }: { text: string }): ReactNode {
+export function Marks({ text }: { text: string }): ReactNode {
   const out: ReactNode[] = [];
   const re = /`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
   let last = 0;

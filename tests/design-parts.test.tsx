@@ -57,7 +57,7 @@ describe('둘 중 하나 고르기', () => {
 describe('켜진 표시는 채우지 않는다 — 먹 채움은 결과를 내는 단추에만', () => {
   it('고르기·날 칸·찾아보기의 켜진 상태에 먹 바탕이 없다', () => {
     const rules = [...readCss('src/styles/tokens.css'), ...readCss('src/styles/planner.css')];
-    const state = rulesWhere(rules, (s) => /^\.(tb-seg|hm-day|hm-pk-d|hm-idx|hm-tgl|tb-it|wl-keys)\b/.test(s) && /aria-checked|aria-pressed|aria-current|is-today|is-sel|is-on/.test(s));
+    const state = rulesWhere(rules, (s) => /^\.(tb-seg|hm-day|hm-pk-d|hm-tgl|tb-it|wl-keys)\b/.test(s) && /aria-checked|aria-pressed|aria-current|is-today|is-sel|is-on/.test(s));
     expect(state.length).toBeGreaterThan(4);
     const filled = state.filter((r) => /var\(--(accent|fg)\)/.test(r.decls.background ?? r.decls['background-color'] ?? ''));
     expect(filled.map((r) => r.selector)).toEqual([]);

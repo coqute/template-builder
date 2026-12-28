@@ -44,6 +44,7 @@ import type {
   MailStatus,
   MailThreadResult,
 } from '../src/planner/types';
+import type { AutoStartStatus, RoutineOp, RoutineResult, RoutineStatResult } from '../src/routines/types';
 import { startsAtHome } from '../src/lib/startMode';
 
 type SaveKind = 'md' | 'html' | 'json';
@@ -161,6 +162,14 @@ const api = {
   plannerStat: () => ipcRenderer.invoke('planner:stat') as Promise<PlannerStatResult>,
   plannerLog: (limit?: number) => ipcRenderer.invoke('planner:log', limit) as Promise<PlannerLogResult>,
   plannerReveal: () => ipcRenderer.invoke('planner:reveal') as Promise<{ ok: boolean; error?: string }>,
+  // 루틴 — Claude 앱의 예약 루틴이 남긴 실행 기록과 확인할 것. 실행은 Claude 앱이 한다
+  routinesGet: () => ipcRenderer.invoke('routines:get') as Promise<RoutineResult>,
+  routinesStat: () => ipcRenderer.invoke('routines:stat') as Promise<RoutineStatResult>,
+  routinesApply: (op: RoutineOp) => ipcRenderer.invoke('routines:apply', op) as Promise<RoutineResult>,
+  routinesOpenGuide: (routine: string) => ipcRenderer.invoke('routines:open-guide', routine) as Promise<{ ok: boolean; error?: string }>,
+  // Windows에 로그인할 때 앱 켜기
+  autoStartGet: () => ipcRenderer.invoke('autostart:get') as Promise<AutoStartStatus>,
+  autoStartSet: (on: boolean) => ipcRenderer.invoke('autostart:set', on) as Promise<AutoStartStatus>,
   // Google 달력 — 토큰의 권한 범위 안에서 읽기·쓰기 (일정의 설명은 받지 않는다)
   calendarStatus: () => ipcRenderer.invoke('calendar:status') as Promise<CalendarStatus>,
   calendarList: (req?: { force?: boolean }) => ipcRenderer.invoke('calendar:list', req) as Promise<CalendarListResult>,

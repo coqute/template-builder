@@ -1,5 +1,5 @@
 /**
- * 플래너 — 홈 화면(남은 작업·확정 일정)의 저장 모양과 renderer ↔ main 계약. 설계: docs/home-schedule-design.md
+ * 플래너 — 홈 화면(남은 작업·일정)의 저장 모양과 renderer ↔ main 계약. 설계: docs/home-schedule-design.md
  *
  * - 저장소는 `사용자 폴더/.template-builder/planner.json` 하나다(앱 데이터 폴더가 아니다 — 설계 §1.5·§8).
  * - 저장소를 고치는 길은 `ops.ts`의 동작(PlannerOp)뿐이다. 앱 화면과 나중의 명령줄·MCP 도구가 같은 동작을 쓴다.

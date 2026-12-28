@@ -300,6 +300,15 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
     setCreateOpen(true);
   }, [wl]);
 
+  // 홈의 [오늘 일지 열기] — 처음 읽기가 끝난 뒤에 본다. 오늘 일지가 있으면 그것이 이미 열려 있고, 없으면(일지가 하나도 없어도) 만드는 창이 뜬다
+  const wantToday = intent?.kind === 'worklog-today';
+  const noRoot = wl.config !== null && !wl.config.root;
+  useEffect(() => {
+    if (!wantToday || !wl.settled) return;
+    clearIntent();
+    if (!noRoot) openToday();
+  }, [wantToday, wl.settled, noRoot, clearIntent, openToday]);
+
   const textRef = useRef(wl.text);
   textRef.current = wl.text;
   const openChat = () => {
@@ -344,7 +353,6 @@ function WorklogWorkspace({ profile }: DocTypeWorkspaceProps) {
 
   /** 커서가 있는 줄의 종류 — 줄 기호 단추가 그것을 눌린 채로 보인다 */
   const lineKind = wl.current ? doc.lines[cursorLine - 1]?.kind : undefined;
-  const noRoot = wl.config !== null && !wl.config.root;
   return (
     <>
       {toolbarSlot &&

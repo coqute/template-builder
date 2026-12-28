@@ -16,7 +16,7 @@ import { toast } from 'sonner';
 import { plannerApi, plannerApiSource, type PlannerApi } from './api';
 import { classifyEvents, detectClient, diffEvents, sortEvents, type EventChange, type HomeEvent } from './classify';
 import { addDays, todayIso } from './dates';
-import { agendaDays, buildStrip, closedInWorklog, groupTasks, recentPastEvents, summarize, visibleCandidates } from './model';
+import { buildStrip, closedInWorklog, groupTasks, visibleCandidates } from './model';
 import { calendarRequest, notionFrom, notionRequest } from './remote';
 import { keepObject, keepSame, sameValue } from './reuse';
 import { linkMeetingNotes, notionByDate, sourcesToRead } from './sources/notion';
@@ -69,6 +69,8 @@ export interface WorklogView {
   folders: string[];
   scan: WorklogScan | null;
   error: string | null;
+  /** 아직 한 번도 읽지 않았다 — '폴더를 고르지 않음'과 가른다 */
+  loading?: boolean;
 }
 
 function readJson<T>(key: string): T | null {
@@ -143,7 +145,7 @@ function keptOf(source: object): Kept {
       state: null,
       storePath: '',
       cal: { status: null, calendars: [], raw: [], baseline: null, readAt: null, error: null },
-      wl: { ready: false, folders: [], scan: null, error: null },
+      wl: { ready: false, folders: [], scan: null, error: null, loading: true },
       notion: { status: null, pages: [], failed: [], readAt: null, error: null },
       own: new Set<string>(),
       calAt: 0,
@@ -476,7 +478,6 @@ export function usePlanner() {
     // Notion — 회의록 DB의 페이지는 본인 일정에 잇고, 고른 DB의 최근 페이지는 DB별로 묶는다
     const ns = state?.settings.notion ?? DEFAULT_NOTION;
     const notes = linkMeetingNotes(ns.meetings ? notion.pages.filter((x) => x.sourceId === ns.meetings) : [], events);
-    // Notion을 읽고 있으면 띠에 지난 주 줄을 붙인다 — 쓴 것은 지난 날에 있다
     const notionOn = !!notion.status?.connected && sourcesToRead(ns).length > 0;
     return {
       groups,
@@ -484,10 +485,8 @@ export function usePlanner() {
       candidates,
       olderCandidates: wl.scan?.older ?? 0,
       closed: closedInWorklog(tasks, wl.scan),
-      strip: buildStrip(today, events, open, notionOn ? 1 : 0),
-      summary: summarize(today, groups, events),
-      agenda: agendaDays(today, events),
-      past: recentPastEvents(today, events),
+      // 지난 주 줄까지 만든다 — 띠에서는 접혀 있고, 그날 미리보기는 지난 주로도 넘어간다
+      strip: buildStrip(today, events, open, 1),
       changes,
       claudeChanged,
       notes,
@@ -495,7 +494,10 @@ export function usePlanner() {
     };
   }, [state, today, cal.raw, cal.baseline, cal.calendars, wl.scan, seenAt, notion.pages, notion.status]);
 
-  return { api, today, state, storePath, storeError, cal, wl, notion, busy, refresh, apply, reloadCalendar, reloadNotion, ackChanges, readLog, undo, ackClaude, ...view };
+  /** 작업일지만 다시 읽는다 — 홈에서 일지에 적은 뒤, 방금 적은 것이 '최근에 적은 것'에 보이게 */
+  const reloadWorklog = useCallback(() => loadWorklog((stateRef.current?.settings ?? DEFAULT_SETTINGS).lookbackDays), [loadWorklog]);
+
+  return { api, today, state, storePath, storeError, cal, wl, notion, busy, refresh, apply, reloadCalendar, reloadNotion, reloadWorklog, ackChanges, readLog, undo, ackClaude, ...view };
 }
 
 export type PlannerView = ReturnType<typeof usePlanner>;

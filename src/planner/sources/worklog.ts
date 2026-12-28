@@ -33,6 +33,26 @@ export interface Candidate {
   anchor?: WorklogAnchor;
 }
 
+/** 일지에 적은 사안 하나 — 홈의 '최근에 적은 것'과 할 일 줄의 `일지 M/D …` */
+export interface LogCase {
+  title: string;
+  /** 사안 줄의 고객사 표지 — 그 폴더의 기본 고객사면 '' */
+  tag: string;
+  client: string;
+  who: string;
+  /** 마지막으로 한 일(▶). 없으면 마지막 사실(-), 둘 다 없으면 '' */
+  act: string;
+  /** 회의 기록(`(캘린더 일정)`)인가 */
+  meeting: boolean;
+  anchor: WorklogAnchor;
+}
+
+export interface LogDay {
+  date: string;
+  /** 일지에 적힌 차례 */
+  cases: LogCase[];
+}
+
 export interface WorklogScan {
   /** 기간 안의 열린 사안 — 최근 것부터 */
   candidates: Candidate[];
@@ -42,6 +62,18 @@ export interface WorklogScan {
   closed: Map<string, string>;
   /** 읽은 파일 수 (기간 안) */
   files: number;
+  /** 최근에 적은 날부터 — 같은 사안은 가장 최근 날에 한 번만 */
+  recent: LogDay[];
+  /** 사안 묶음 키 → 그 사안을 마지막으로 적은 기록 */
+  last: Map<string, LogCase>;
+}
+
+/** '최근에 적은 것'에 넘기는 날 수 — 화면은 이 가운데 앞의 며칠만 그린다 */
+const RECENT_DAYS = 8;
+
+/** 사안에서 마지막으로 한 일 — ▶ 없이 `-`만 적은 사안은 마지막 사실 */
+function lastAct(b: WlBlock): string {
+  return (b.acts.at(-1)?.text ?? b.looseFacts.at(-1)?.text ?? '').trim();
 }
 
 export interface ScanOptions {
@@ -106,17 +138,24 @@ export function scanWorklogs(files: readonly WorklogFileText[], opts: ScanOption
   }
   const groups = new Map<string, Rec[]>();
   const sorted = [...files].filter((f) => f.date <= opts.today).sort((a, b) => a.date.localeCompare(b.date));
+  const last = new Map<string, LogCase>();
   for (const f of sorted) {
     const doc = parseWorklog(f.text);
     for (const b of doc.blocks) {
-      if (b.kind !== 'case' || b.calendar || !b.title.trim()) continue;
-      const hit = blockStatus(b);
-      if (!hit) continue;
+      if (b.kind !== 'case' || !b.title.trim()) continue;
       const key = caseKey(b);
       const tag = caseTag(f.folder, b.client);
       const group = caseGroupKey(f.folder, key, tag);
-      const cls = hit.status.cls;
       const who = b.source?.names.join(', ') ?? '';
+      const client = b.client || opts.clientOf(f.folder);
+      const anchor = anchorOf(f, doc, b);
+      // 뒤에 적은 것이 앞의 것을 덮고, 차례도 뒤로 간다
+      last.delete(group);
+      last.set(group, { title: b.title.trim(), tag, client, who, act: lastAct(b), meeting: b.calendar, anchor });
+      if (b.calendar) continue;
+      const hit = blockStatus(b);
+      if (!hit) continue;
+      const cls = hit.status.cls;
       const rec: Rec = {
         date: f.date,
         cls,
@@ -125,13 +164,13 @@ export function scanWorklogs(files: readonly WorklogFileText[], opts: ScanOption
           source: 'worklog',
           cls: cls === 'wait' ? 'wait' : 'todo',
           title: b.title.trim(),
-          client: b.client || opts.clientOf(f.folder),
+          client,
           who,
           phrase: hit.text.trim(),
           waitingOn: waitingOnOf(hit.text, hit.status),
           date: f.date,
           due: dueOf(hit.text, f.date),
-          anchor: anchorOf(f, doc, b),
+          anchor,
         },
       };
       groups.set(group, [...(groups.get(group) ?? []), rec]);
@@ -150,7 +189,16 @@ export function scanWorklogs(files: readonly WorklogFileText[], opts: ScanOption
     else older++;
   }
   candidates.sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
-  return { candidates, older, closed, files: sorted.filter((f) => f.date >= from).length };
+  return { candidates, older, closed, files: sorted.filter((f) => f.date >= from).length, recent: recentDays(last), last };
+}
+
+function recentDays(last: ReadonlyMap<string, LogCase>): LogDay[] {
+  const byDate = new Map<string, LogCase[]>();
+  for (const c of last.values()) byDate.set(c.anchor.date, [...(byDate.get(c.anchor.date) ?? []), c]);
+  return [...byDate]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .slice(0, RECENT_DAYS)
+    .map(([date, cases]) => ({ date, cases }));
 }
 
 /** 후보가 기록된 뒤 며칠 */

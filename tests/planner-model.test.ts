@@ -6,7 +6,7 @@ import type { WorklogEntry, WorklogSaveRequest } from '../electron/worklog-types
 import type { PlannerApi } from '../src/planner/api';
 import { classifyEvents, detectClient, diffEvents, eventsOn, kindOf } from '../src/planner/classify';
 import { addDays } from '../src/planner/dates';
-import { agendaDays, bucketOf, buildStrip, closedInWorklog, groupTasks, recentPastEvents, summarize, visibleCandidates, waitingDays } from '../src/planner/model';
+import { bucketOf, buildStrip, closedInWorklog, groupTasks, nextEvent, orderTasks, visibleCandidates, waitingDays } from '../src/planner/model';
 import { appendedAnchor, findAnchor } from '../src/planner/anchor';
 import { applyOp, emptyState, newTaskId } from '../src/planner/ops';
 import { casePins } from '../src/planner/pins';
@@ -140,7 +140,25 @@ describe('달력 분류 (classify.ts)', () => {
   });
 });
 
-describe('2주 띠·요약·확정 일정', () => {
+describe('할 일의 차례 (orderTasks)', () => {
+  const names = (drafts: TaskDraft[], order: string[] = []) => {
+    const groups = groupTasks(stateOf(drafts).tasks, TODAY);
+    return orderTasks(groups, (t) => order.indexOf(t.title)).map((t) => t.title);
+  };
+  const tasks: TaskDraft[] = [{ title: '기한 없음' }, { title: '다음 주', due: '2026-12-01' }, { title: '오늘 가', due: TODAY }, { title: '오늘 나', due: TODAY }, { title: '지남', due: '2026-11-20' }, { title: '기다림', state: 'waiting' }];
+
+  it('기한이 이른 것부터, 기한 없는 것은 맨 뒤 — 기다리는 것은 들지 않는다', () => {
+    expect(names(tasks)).toEqual(['지남', '오늘 가', '오늘 나', '다음 주', '기한 없음']);
+  });
+
+  it('브리핑이 첫째로 꼽은 것이 맨 앞이고, 나머지는 기한순 — 기한이 같으면 브리핑의 차례', () => {
+    expect(names(tasks, ['다음 주', '오늘 나', '오늘 가'])).toEqual(['다음 주', '지남', '오늘 나', '오늘 가', '기한 없음']);
+    // 첫째로 꼽은 것을 이미 끝냈으면 기한순의 첫째가 앞에 선다
+    expect(names(tasks, ['끝낸 일', '기한 없음', '오늘 나'])).toEqual(['지남', '오늘 나', '오늘 가', '다음 주', '기한 없음']);
+  });
+});
+
+describe('2주 띠·다음 일정', () => {
   const events = classifyEvents([
     raw('m', 'MX 주간 미팅', '2026-11-24', '14:00', '15:00'),
     raw('o', '사무실', '2026-11-25', '09:00', '10:00'),
@@ -173,20 +191,26 @@ describe('2주 띠·요약·확정 일정', () => {
     expect(weeks[0].every((d) => d.past && !d.today)).toBe(true);
     expect(weeks[1].some((d) => d.today)).toBe(true);
   });
-  it('요약은 다음 일정과 숫자 다섯을 준다', () => {
-    const sum = summarize(TODAY, groupTasks(s.tasks, TODAY), events);
-    expect(sum).toMatchObject({ late: 1, today: 1, week: 1, weekEvents: 2, waiting: 1, todayEvents: 0 });
-    expect(sum.next?.title).toBe('MX 주간 미팅');
+
+  it('휴가·공휴일은 일정이 아니라 그날의 표시(marks)로 실린다 — 미리보기에서 숨기거나 달력으로 갈 수 있게', () => {
+    const [w1, w2] = buildStrip(TODAY, events, open);
+    expect(w2[2].marks.map((e) => e.title)).toEqual(['예시 공휴일']);
+    expect(w2[4].marks.map((e) => e.title)).toEqual(['휴가']);
+    expect(w1.flatMap((d) => d.marks)).toEqual([]); // 근무 위치는 여기에도 없다
   });
 
-  it('확정 일정은 오늘부터 2주 끝까지 — 근무 위치는 빼고, 지난 일정은 따로', () => {
-    expect(agendaDays(TODAY, events).map((d) => `${d.date}:${d.events.map((e) => e.title).join(',')}`)).toEqual([
-      '2026-11-24:MX 주간 미팅',
-      '2026-11-26:AB Z+ 수집 서버 패치',
-      '2026-12-02:예시 공휴일',
-      '2026-12-04:휴가',
-    ]);
-    expect(recentPastEvents(TODAY, events).map((e) => e.title)).toEqual(['지난 회의']);
+  it('다음 일정은 앞으로의 첫 회의·작업이다 — 지난 것·근무 위치·휴가·공휴일은 건너뛴다', () => {
+    expect(nextEvent(TODAY, events)?.title).toBe('MX 주간 미팅');
+    expect(nextEvent('2026-11-25', events)?.title).toBe('AB Z+ 수집 서버 패치');
+    expect(nextEvent('2026-11-27', events)).toBeNull(); // 남은 것은 공휴일과 휴가뿐
+  });
+
+  it('오늘 일정은 끝난 시각이 지나면 다음 일정이 아니다 — 하는 중이거나 종일이면 남는다', () => {
+    const day = classifyEvents([raw('am', '오전 점검', TODAY, '10:00', '11:00'), raw('pm', '오후 회의', TODAY, '14:00', '15:00')]);
+    expect(nextEvent(TODAY, day, '10:30')?.title).toBe('오전 점검');
+    expect(nextEvent(TODAY, day, '11:00')?.title).toBe('오후 회의');
+    expect(nextEvent(TODAY, day, '15:00')).toBeNull();
+    expect(nextEvent(TODAY, classifyEvents([allDay('d', '현장 지원', TODAY, addDays(TODAY, 1))]), '23:00')?.title).toBe('현장 지원');
   });
 });
 
@@ -405,10 +429,9 @@ describe('2주 띠 — 반차와 남의 달력', () => {
     // 같은 날 둘이면 가운뎃점으로 잇는다 — 차례는 일정을 늘어놓는 차례(같은 종일이면 제목순)
     expect(day('2026-11-27')).toMatchObject({ off: '', note: '예시 기념일 넷 · 예시 기념일 셋' });
     expect(day('2026-11-23')).toMatchObject({ off: '', note: '' });
-    // 일정 수 · 다음 일정에는 들지 않는다. 확정 일정 목록에는 공휴일처럼 나오되 종류가 다르다
-    const sum = summarize(TODAY, groupTasks([], TODAY), events);
-    expect([sum.weekEvents, sum.todayEvents, sum.next]).toEqual([0, 0, null]);
-    expect(agendaDays(TODAY, events).flatMap((d) => d.events.map((e) => `${d.date.slice(8)} ${e.kind}`))).toEqual(['24 observance', '25 holiday', '26 holiday', '26 observance', '27 observance', '27 observance']);
+    // 다음 일정에는 들지 않는다. 그날의 표시에는 공휴일과 함께 실리되 종류가 다르다
+    expect(nextEvent(TODAY, events)).toBeNull();
+    expect(week.flatMap((d) => d.marks.map((e) => `${d.date.slice(8)} ${e.kind}`))).toEqual(['24 observance', '25 holiday', '26 holiday', '26 observance', '27 observance', '27 observance']);
   });
 
   it('반차는 빨간 줄에 시각과 함께 나오고, 그날을 쉬는 날로 칠하지 않는다', () => {
@@ -431,7 +454,7 @@ describe('2주 띠 — 반차와 남의 달력', () => {
     expect(buildStrip(TODAY, events, [])[0].find((d) => d.date === '2026-11-26')).toMatchObject({ off: '휴가', offPart: false });
   });
 
-  it('남의 달력의 일정은 띠에만 옅게 — 내 일정 수·다음 일정·목록·지난 일정에는 넣지 않는다', () => {
+  it('남의 달력의 일정은 띠에만 옅게 — 내 일정·그날의 표시·다음 일정에는 넣지 않는다', () => {
     const other = { calendarId: 'damdang-a@example.com', other: true, calendarName: '담당A', canWrite: false };
     const events = classifyEvents([
       raw('mine', 'MX 주간 미팅', '2026-11-26'),
@@ -451,10 +474,7 @@ describe('2주 띠 — 반차와 남의 달력', () => {
     expect(day('2026-11-27').others.map((e) => e.title)).toEqual(['휴가']);
     expect(day('2026-11-26').events.map((e) => e.title)).toEqual(['MX 주간 미팅']);
 
-    const summary = summarize(TODAY, groupTasks([], TODAY), events);
-    expect(summary).toMatchObject({ weekEvents: 1, todayEvents: 0 });
-    expect(summary.next?.title).toBe('MX 주간 미팅'); // 더 가까운 동료 일정(11/25)이 아니라 내 일정
-    expect(agendaDays(TODAY, events).flatMap((d) => d.events.map((e) => e.title))).toEqual(['MX 주간 미팅']);
-    expect(recentPastEvents(TODAY, events)).toEqual([]);
+    expect(nextEvent(TODAY, events)?.title).toBe('MX 주간 미팅'); // 더 가까운 동료 일정(11/25)이 아니라 내 일정
+    expect(week.flatMap((d) => d.marks)).toEqual([]);
   });
 });

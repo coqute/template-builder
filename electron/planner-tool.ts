@@ -7,6 +7,7 @@
  * - 일지·주간보고·할 일의 규칙은 src/rules에 있다. 여기서는 그 글을 내주고(planner_rules) 쓰기 전에 검사한다.
  * - 달력 일정 자체는 다루지 않는다(옮기고 새로 잡는 일은 달력 쪽 도구가 한다). 일정 ID를 할 일·사안에 잇는 것만 한다.
  * - 확인 절차(매뉴얼 폴더의 .md)는 읽기만 한다. 문의에 가까운 유형을 찾아 주고(planner_manual_find), 고른 유형을 사안에 잇는다(planner_manual_link).
+ * - 예약 루틴의 시작과 끝을 남긴다(planner_routine_start·planner_routine_finish) — 앱의 홈과 루틴 화면이 그것을 보인다. 저장은 routine-store.ts.
  * - Electron에 기대지 않는다. `scripts/planner-tool.mjs`가 한 파일로 묶어 돌린다.
  */
 import path from 'node:path';
@@ -18,6 +19,7 @@ import { version as APP_VERSION } from '../package.json';
 import { writeFileAtomic } from './atomic';
 import { manualFolder, readManualFolder } from './manual-core';
 import { applyToStore, plannerDir, readAppInfo, readLog, readStore } from './planner-store';
+import { changeRoutines, claudeSessionsDir, newRoutineId, refreshRoutines } from './routine-store';
 import { renamedAnchorFiles, storeAnchors } from './worklog-anchors';
 import { decodeWorklog, encodeWorklog } from './worklog-codec';
 import { WORKLOG_NAME_RE, type WorklogFileText } from './worklog-types';
@@ -35,6 +37,8 @@ import type { CaseRef, EventRef, PlannerLogEntry, PlannerOp, PlannerState, Task,
 import { checkDraft, EXAMPLE_DRAFTS, exampleWeek, FILE_TITLE_MAX, renderCase, renderRules, RULES, rulesVersion, type CaseDraft, type Finding } from '../src/rules';
 import { checkWeekly } from '../src/rules/weeklyCheck';
 import { stripFollowTail } from '../src/rules/words';
+import { ASK_QUIET_DAYS, finishRun, MAX as ROUTINE_MAX, startRun, type FinishResult } from '../src/routines/model';
+import type { AskInput } from '../src/routines/types';
 import { applyCustomerSettings, caseClient, caseTag, customerNames, folderDefaultClient, isCustomerFolder } from '../src/worklog/customers';
 import { caseKey, newWorklogText, parseWorklog, type WlBlock } from '../src/worklog/format';
 import { newTitle, untitledCases, withClient, withSummary } from '../src/worklog/titleSummary';
@@ -67,6 +71,10 @@ export interface ToolEnv {
   worklogRoot?: string;
   /** 확인 절차(매뉴얼) 폴더 — 주지 않으면 환경 변수 TB_MANUAL_DIR, 앱에서 고른 폴더, 기본 폴더 순으로 찾는다 */
   manualDir?: string;
+  /** 루틴 지침 폴더 — 주지 않으면 환경 변수 TB_ROUTINES_DIR(실행기가 저장소의 routines/로 넣는다) */
+  routinesDir?: string;
+  /** Claude 앱이 예약 목록을 두는 폴더 — 주지 않으면 앱 데이터 폴더에서 찾는다 */
+  claudeSessionsDir?: string;
   /** 고친 쪽 — 기록에 남는다 */
   by: 'app' | 'claude';
   /** 실행기가 전하는 말(옛 묶음으로 돌고 있음 등) — 모든 결과에 싣는다 */
@@ -1038,6 +1046,94 @@ async function manualLink(env: ToolEnv, args: Args): Promise<unknown> {
   return { case: anchor, linked: { ...procView(t), ...by }, rev: state.rev, hint: '앱의 한 건 모아 보기(그 사안의 ■ 줄 표지) 맨 위에 이 절차가 펴져 보인다.' };
 }
 
+// ── 도구: 예약 루틴 ───────────────────────────────────────────────────────
+
+const RUN_STATUS = ['ok', 'partial', 'failed'] as const;
+
+function guidesDir(env: ToolEnv): string {
+  const dir = env.routinesDir ?? process.env.TB_ROUTINES_DIR?.trim();
+  if (!dir) throw new ToolError('루틴 지침 폴더를 모릅니다 — scripts/planner-tool.mjs로 실행하거나 환경 변수 TB_ROUTINES_DIR을 넣으세요.');
+  return dir;
+}
+
+/** 저장소의 시각(UTC)을 이 컴퓨터의 `YYYY-MM-DD HH:MM`으로 */
+const localStamp = (at: string | Date): string => {
+  const d = new Date(at);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+async function routineStart(env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['routine']);
+  const routine = need(args, 'routine');
+  const now = env.now();
+  await refreshRoutines(env.dir, guidesDir(env), env.claudeSessionsDir ?? claudeSessionsDir(), now);
+  const run = newRoutineId('r');
+  const state = await changeRoutines(env.dir, (s) => startRun(s, { id: run, routine }, now));
+  const info = state.routines.find((r) => r.id === routine)!;
+  const before = state.runs.filter((r) => r.routine === routine && r.id !== run).at(-1);
+  const quiet = now.getTime() - ASK_QUIET_DAYS * 24 * 60 * 60 * 1000;
+  return {
+    run,
+    name: info.name,
+    now: localStamp(now),
+    guide: info.guide,
+    open_asks: state.asks
+      .filter((a) => !a.closed)
+      .map((a) => ({ id: a.id, title: a.title, detail: a.detail || undefined, client: a.client || undefined, who: a.who || undefined, key: a.key || undefined, asked_at: localStamp(a.at) })),
+    closed_asks: state.asks
+      .filter((a) => a.closed && Date.parse(a.closed.at) >= quiet)
+      .map((a) => ({ title: a.title, client: a.client || undefined, key: a.key || undefined, how: a.closed!.how, closed_at: localStamp(a.closed!.at) })),
+    last_run: before ? { started_at: localStamp(before.startedAt), status: before.finishedAt ? before.status : 'stopped', headline: before.headline || undefined } : undefined,
+    next: 'guide 파일을 끝까지 읽고 그대로 한다. 끝나면(중간에 그만두더라도) planner_routine_finish로 결과를 남긴다.',
+  };
+}
+
+function askArgs(args: Args): AskInput[] {
+  if (args.asks === undefined || args.asks === null) return [];
+  if (!Array.isArray(args.asks)) throw new ToolError('asks는 [{title, detail, …}] 배열입니다.');
+  if (args.asks.length > ROUTINE_MAX.asks) throw new ToolError(`asks는 ${ROUTINE_MAX.asks}개까지입니다.`);
+  return args.asks.map((v) => {
+    const o = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Args;
+    only(o, ['title', 'detail', 'client', 'who', 'task', 'key', 'case', 'again']);
+    return { title: need(o, 'title'), detail: str(o, 'detail'), client: str(o, 'client'), who: str(o, 'who'), task: str(o, 'task'), key: str(o, 'key'), anchor: caseArg(o), again: bool(o, 'again') };
+  });
+}
+
+function stringList(args: Args, key: string): string[] {
+  const v = args[key];
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new ToolError(`${key}는 글자 배열입니다.`);
+  return v as string[];
+}
+
+async function routineFinish(env: ToolEnv, args: Args): Promise<unknown> {
+  only(args, ['run', 'status', 'headline', 'report', 'files', 'asks', 'settled']);
+  const run = need(args, 'run');
+  const status = oneOf(args, 'status', RUN_STATUS) ?? 'ok';
+  const headline = need(args, 'headline').replace(/\s+/g, ' ');
+  const report = need(args, 'report');
+  const files = stringList(args, 'files');
+  for (const f of files) if (!path.isAbsolute(f)) throw new ToolError(`files는 전체 경로입니다: ${f}`);
+  const asks = askArgs(args);
+  const settled = stringList(args, 'settled');
+  const now = env.now();
+  let done: FinishResult | null = null;
+  await changeRoutines(env.dir, (s) => {
+    done = finishRun(s, { run, status, headline, report, files, asks, settled }, now, () => newRoutineId('q'));
+    return done.state;
+  });
+  const r = done as unknown as FinishResult;
+  return {
+    saved: true,
+    status,
+    asks_added: r.added.map((a) => a.title),
+    asks_updated: r.merged.length ? r.merged.map((a) => a.title) : undefined,
+    asks_skipped: r.skipped.length ? r.skipped.map((x) => ({ title: x.title, why: `${localStamp(x.closedAt)}에 ${x.how === 'task' ? '할 일로 올린' : x.how === 'ignore' ? '무시한' : '풀린'} 물음` })) : undefined,
+    ...(report.length > ROUTINE_MAX.report ? { cut: `report가 길어 앞 ${ROUTINE_MAX.report}자만 남겼습니다.` } : {}),
+  };
+}
+
 // ── 도구 목록 ───────────────────────────────────────────────────────────────
 
 const CASE_SCHEMA: Schema = {
@@ -1327,6 +1423,48 @@ export const TOOLS: readonly ToolDef[] = [
     readOnly: false,
     run: undo,
   },
+  {
+    name: 'planner_routine_start',
+    description:
+      '예약 루틴이 시작했음을 남긴다 — 예약 루틴만, 맨 처음에 한 번 부른다(보통 대화에서는 쓰지 않는다). 돌려주는 것: run(끝낼 때 넘길 번호), guide(따라야 할 지침 파일의 경로), open_asks(아직 답을 받지 못한 물음), closed_asks(최근 14일 안에 사용자가 처리한 물음 — 다시 묻지 않는다).',
+    inputSchema: obj({ routine: { type: 'string', description: '예약 이름(taskId)' } }, ['routine']),
+    readOnly: false,
+    run: routineStart,
+  },
+  {
+    name: 'planner_routine_finish',
+    description:
+      '예약 루틴의 결과를 남긴다 — 앱의 홈과 루틴 화면에 보인다. 중간에 그만두거나 실패해도 부른다. 같은 run으로 다시 부르면 덮어쓴다. asks는 사용자가 답해야 정해지는 것만 하나씩 나눠 적는다. 이미 열린 물음은 글만 새로 하고, 최근에 처리한 물음은 올리지 않는다.',
+    inputSchema: obj(
+      {
+        run: { type: 'string', description: 'planner_routine_start가 돌려준 run' },
+        status: { type: 'string', enum: [...RUN_STATUS], description: 'ok = 다 했다(할 것이 없었던 것도), partial = 일부를 못 했다, failed = 하지 못했다' },
+        headline: { type: 'string', description: '결과 한 줄 — 무엇이 몇 건인지' },
+        report: { type: 'string', description: '보고 전문(Markdown)' },
+        files: { type: 'array', items: { type: 'string' }, description: '만들거나 고친 파일의 전체 경로 — 주간보고면 그 .md' },
+        asks: {
+          type: 'array',
+          items: obj(
+            {
+              title: { type: 'string', description: '물음 한 줄 — 답할 수 있게 끝을 물음으로' },
+              detail: { type: 'string', description: '왜 묻는지 한두 줄' },
+              client: { type: 'string' },
+              who: { type: 'string', description: '요청자' },
+              task: { type: 'string', description: '사용자가 [할 일로]를 누르면 쓸 할 일 제목 — planner_rules {scope: "task"}의 제목 규칙대로' },
+              key: { type: 'string', description: '같은 물음을 가리는 값 — 메일에서 온 것이면 스레드 id' },
+              case: CASE_SCHEMA,
+              again: { type: 'boolean', description: '처리한 물음이지만 그 뒤에 새 사실이 생겨 다시 묻는다' },
+            },
+            ['title'],
+          ),
+        },
+        settled: { type: 'array', items: { type: 'string' }, description: 'open_asks 가운데 이번에 보니 이미 풀린 것의 id' },
+      },
+      ['run', 'headline', 'report'],
+    ),
+    readOnly: false,
+    run: routineFinish,
+  },
 ];
 
 export type ToolResult = { ok: true; result: unknown } | { ok: false; result: { error: string; notice?: string } };
@@ -1359,6 +1497,7 @@ const INSTRUCTIONS = [
   '- 주간보고를 쓸 때는 planner_rules {scope: "weekly"}로 규칙을 읽고, 쓴 뒤 planner_weekly_check로 검사한다.',
   '- 고객 문의의 회신을 준비할 때는 planner_manual_find로 확인 절차를 찾아 읽는다. 맞는 유형이 있으면 planner_manual_link로 그 사안에 잇고, 없으면 잇지 않는다.',
   '- 일지에 적기만 하는 작업(예약 루틴 포함)에서는 확인 절차를 잇지 않는다. 사용자가 이으라고 한 때에만 잇는다.',
+  '- planner_routine_start·planner_routine_finish는 예약 루틴만 쓴다. 보통 대화에서는 부르지 않는다.',
   '- 고친 것은 앱에 "바뀜"으로 표시되고, planner_undo나 앱의 바뀐 기록에서 되돌릴 수 있다.',
 ].join('\n');
 
@@ -1501,6 +1640,8 @@ export async function main(argv: readonly string[], notice = '', reload?: Reload
   const env: ToolEnv = { ...defaultEnv(argv.includes('--by=app') ? 'app' : 'claude'), ...(notice ? { notice } : {}) };
   const [cmd, name, raw] = rest;
   if (cmd === 'mcp') {
+    // Claude 앱에서 루틴의 시각을 바꾸거나 껐으면 여기서 따라간다. 못 읽어도 서버는 돈다
+    if (process.env.TB_ROUTINES_DIR) void refreshRoutines(env.dir, process.env.TB_ROUTINES_DIR, claudeSessionsDir(), env.now()).catch(() => undefined);
     await serveStdio(env, process.stdin, process.stdout, reload);
     return 0;
   }

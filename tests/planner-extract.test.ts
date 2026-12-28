@@ -93,6 +93,24 @@ describe('작업일지 → 후보 (scanWorklogs)', () => {
     expect([...r.closed.values()]).toEqual(['2026-11-17']);
   });
 
+  it('최근에 적은 것 — 사안마다 가장 최근 날에 한 번, 마지막으로 한 일과 함께 최근 날부터', () => {
+    const r = scan([
+      file('2026-11-18', '■ (홍길동/메일) 수집 누락 원인 문의\n▶ 로그 회수\n- 제조사 회신 대기\n\n■ 점검표 정리\n▶ 항목 정리'),
+      file('2026-11-20', '■ (홍길동/메일) 수집 누락 원인 문의 (11/18 문의 후속)\n▶ 제조사 회신 확인\n- 설정 두 곳\n▶ 고객 안내\n\n■ 백업 절차 확인'),
+      file('2026-11-19', '■ 주간 미팅 회의 (캘린더 일정)\n※ 14:00'),
+    ]);
+    expect(r.recent.map((d) => [d.date, d.cases.map((c) => c.title)])).toEqual([
+      ['2026-11-20', ['수집 누락 원인 문의 (11/18 문의 후속)', '백업 절차 확인']],
+      ['2026-11-19', ['주간 미팅 회의']],
+      ['2026-11-18', ['점검표 정리']], // 수집 누락은 20일에 이어졌으므로 여기에 다시 나오지 않는다
+    ]);
+    const [again, empty] = r.recent[0].cases;
+    expect(again).toMatchObject({ who: '홍길동', act: '고객 안내', meeting: false, anchor: { date: '2026-11-20', folder: FOLDER } });
+    expect(empty).toMatchObject({ act: '', meeting: false }); // ■ 줄만 있고 한 일이 없다
+    expect(r.recent[1].cases[0].meeting).toBe(true);
+    expect([...r.last.values()].map((c) => c.anchor.date).sort()).toEqual(['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-20']);
+  });
+
   // 2026-12-04 — 새 끝맺음(꼬리 없이 '… 안내'·'… 전달')으로 쓴 후속 블록도 앞 날짜의 열린 후보를 닫는다
   it('뒤 날짜의 블록이 알린 일로 끝나면(… 안내·… 전달) 닫힌다 — 문의만 보낸 블록은 닫지 않는다', () => {
     const r = scan([

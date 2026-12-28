@@ -48,6 +48,19 @@ export function groupTasks(tasks: readonly Task[], today: string): TaskGroups {
   return { buckets, waiting, done };
 }
 
+/**
+ * 지금 할 일을 한 줄로 — 맨 앞이 화면에서 크게 보이는 '먼저 할 것'이다.
+ * 기한순(지난 것 → 오늘 → 뒤 → 기한 없음)이고, 기한이 같으면 오늘 브리핑이 적은 차례(`rankOf`, 없으면 -1).
+ * 브리핑이 맨 앞에 적은 일(0)은 기한과 상관없이 맨 앞에 온다. 그 일을 끝내면 다음 일이 그 자리로 온다 —
+ * 전에는 끝낸 뒤에도 머리의 "먼저 할 것: …"이 그대로였다(v0.44.0).
+ */
+export function orderTasks(groups: Pick<TaskGroups, 'buckets'>, rankOf: (t: Task) => number = () => -1): Task[] {
+  const rank = new Map(BUCKETS.flatMap(({ id }) => groups.buckets[id]).map((t) => [t, rankOf(t)]));
+  const at = (t: Task) => (rank.get(t)! < 0 ? Number.MAX_SAFE_INTEGER : rank.get(t)!);
+  const first = (t: Task) => (rank.get(t) === 0 ? 0 : 1);
+  return [...rank.keys()].sort((a, b) => first(a) - first(b) || (a.due ?? '9').localeCompare(b.due ?? '9') || at(a) - at(b));
+}
+
 /** 기다린 날 수 */
 export function waitingDays(task: Pick<Task, 'waitingSince' | 'createdAt'>, today: string): number {
   const since = task.waitingSince ?? task.createdAt.slice(0, 10);
@@ -93,6 +106,8 @@ export interface StripDay {
   note: string;
   /** 내 회의·작업 */
   events: HomeEvent[];
+  /** 내 휴가와 공휴일·기념일 — 날 칸에는 이름만 보이고, 고치기·숨기기는 그날 미리보기에서 */
+  marks: HomeEvent[];
   /** 남의 달력의 일정 (동료의 휴가·현장 일정) — 옅게 */
   others: HomeEvent[];
   /** 그날이 기한인 열린 할 일 수 */
@@ -125,6 +140,7 @@ export function buildStrip(today: string, events: readonly HomeEvent[], open: re
           .map((e) => e.title)
           .join(' · '),
         events: day.filter(isAgendaEvent),
+        marks: day.filter((e) => !isAgendaEvent(e) && e.kind !== 'place'),
         others: all.filter((e) => e.other && e.kind !== 'place' && e.kind !== 'holiday' && e.kind !== 'observance'),
         due: open.filter((t) => t.due === date).length,
         late: date === today ? late : 0,
@@ -135,48 +151,11 @@ export function buildStrip(today: string, events: readonly HomeEvent[], open: re
   return weeks;
 }
 
-export interface Summary {
-  late: number;
-  today: number;
-  week: number;
-  weekEvents: number;
-  waiting: number;
-  /** 오늘 남은 회의·작업 수 */
-  todayEvents: number;
-  /** 다음 회의·작업 (오늘 이후 가장 가까운 것) */
-  next: HomeEvent | null;
-}
-
-export function summarize(today: string, groups: TaskGroups, events: readonly HomeEvent[]): Summary {
-  const agenda = events.filter((e) => isAgendaEvent(e) && e.endDate >= today);
-  const sunday = addDays(mondayOf(today), 6);
-  return {
-    late: groups.buckets.late.length,
-    today: groups.buckets.today.length,
-    week: groups.buckets.week.length,
-    weekEvents: agenda.filter((e) => e.date <= sunday).length,
-    waiting: groups.waiting.length,
-    todayEvents: agenda.filter((e) => e.date <= today).length,
-    next: agenda[0] ?? null,
-  };
-}
-
-/** 확정 일정 목록 — 오늘부터 2주 끝까지, 근무 위치는 뺀다. 날짜별 묶음 */
-export function agendaDays(today: string, events: readonly HomeEvent[]): Array<{ date: string; events: HomeEvent[] }> {
-  const end = addDays(mondayOf(today), 13);
-  const out: Array<{ date: string; events: HomeEvent[] }> = [];
-  for (const e of events) {
-    if (e.other || e.kind === 'place' || e.endDate < today || e.date > end) continue;
-    const date = e.date < today ? today : e.date;
-    const last = out[out.length - 1];
-    if (last && last.date === date) last.events.push(e);
-    else out.push({ date, events: [e] });
-  }
-  return out.sort((a, b) => a.date.localeCompare(b.date));
-}
-
-/** 지난 7일의 회의·작업 — [일지에 회의 블록으로] 대상 (설계 §6.7 ②) */
-export function recentPastEvents(today: string, events: readonly HomeEvent[]): HomeEvent[] {
-  const from = addDays(today, -7);
-  return events.filter((e) => isAgendaEvent(e) && e.endDate < today && e.date >= from).reverse();
+/**
+ * 다음 회의·작업 — 오늘 이후 가장 가까운 것. `now`(HH:MM)를 주면 오늘 이미 끝난 것은 건너뛴다
+ * (머리에 적는 일정이라, 오후에 아침 회의가 남아 있으면 틀린 말이 된다).
+ */
+export function nextEvent(today: string, events: readonly HomeEvent[], now = ''): HomeEvent | null {
+  const over = (e: HomeEvent) => e.endDate < today || (!!now && e.endDate === today && !e.allDay && !!e.endTime && e.endTime <= now);
+  return events.find((e) => isAgendaEvent(e) && !over(e)) ?? null;
 }

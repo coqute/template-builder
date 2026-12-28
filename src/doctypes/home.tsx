@@ -1,33 +1,37 @@
 /**
- * 홈 — 남은 작업·앞으로 할 작업(할 일)과 이미 정해진 일정을 한 화면에 (설계 docs/home-schedule-design.md).
+ * 홈 — 먼저 할 것과 남은 할 일, 작업일지에 최근에 적은 것, 이번 주와 다음 주를 한 화면에 (설계 docs/home-schedule-design.md).
  * 켜면 먼저 보이는 화면이다. 원본(작업일지·Google 달력)은 읽기만 하고, 사용자가 단추를 누를 때만 쓴다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { UNDO_MS } from '../lib/undo';
 import { createPortal } from 'react-dom';
-import { CalendarDays, EyeOff, FolderOpen, History, Home, ListChecks, Plus, RefreshCw } from 'lucide-react';
+import { CalendarDays, CalendarPlus, EyeOff, FolderOpen, History, Home, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { sameCustomer } from '@core/index';
 import { BTN_GHOST, BTN_SOLID, Modal, SOLID_STYLE } from '../components/Modal';
 import { Btn, IconBar } from '../components/ToolbarButton';
 import { foldAway } from '../lib/motion';
-import { safeSetItem } from '../lib/storage';
-import { Agenda, type EventActions } from '../planner/components/Agenda';
+import { readFlag, safeSetItem } from '../lib/storage';
+import { anchorGroupKey } from '../planner/anchor';
 import { EventDialog, eventPatch } from '../planner/components/EventDialog';
-import { DayPreview } from '../planner/components/DayPreview';
-import { ChangeBanner, EmptyBox, SummaryBar, WeekStrip } from '../planner/components/HomeParts';
+import { DayPreview, type EventActions } from '../planner/components/DayPreview';
+import { DayHead, WeekStrip } from '../planner/components/HomeParts';
+import { RecentLog } from '../planner/components/RecentLog';
 import { TaskList, type TaskActions } from '../planner/components/TaskList';
 import { TaskDialog } from '../planner/components/TaskDialog';
 import { TaskLogDialog } from '../planner/components/TaskLogDialog';
 import type { HomeEvent } from '../planner/classify';
 import { clock, mdw, parseQuickAdd } from '../planner/dates';
+import { nextEvent } from '../planner/model';
 import { DEFAULT_NOTION, eventKey, undoOps } from '../planner/ops';
-import type { Candidate } from '../planner/sources/worklog';
+import type { Candidate, LogCase } from '../planner/sources/worklog';
 import type { EventInput, PlannerLogEntry, Task, TaskDraft, TaskOrigin } from '../planner/types';
 import { folderClient, usePlanner } from '../planner/usePlanner';
 import { appendToWorklog, doneBlock, eventBlock, tagForFolder, taskSummary } from '../planner/worklogWrite';
 import { caseTag, customerFolderFor } from '../worklog/customers';
 import { summaryOf } from '../worklog/titleSummary';
+import { BriefingFull, BriefingToggle, HomeInbox, RoutineTrouble, useHomeRoutines } from '../routines/HomeBoard';
+import { useRoutines } from '../routines/useRoutines';
 import '../styles/planner.css';
 import { useDocTypeHost, useRegisterDocTypeHandlers } from './DocTypeHost';
 import type { DocTypeModule, DocTypeWorkspaceProps } from './registry';
@@ -69,14 +73,14 @@ function logLine(e: PlannerLogEntry): { when: string; what: string; title: strin
 }
 
 /**
- * 아래 목록의 그 할 일·일정 줄로 간다. 줄이 아직 없으면 그려질 때까지 잠깐(최대 1.5초) 기다린다 —
- * 홈은 마지막으로 읽은 내용으로 먼저 그려지므로, 다른 화면에서 방금 만든 할 일·일정의 줄은 다시 읽은 뒤에야 생긴다.
+ * 목록의 그 할 일 줄로 간다. 줄이 아직 없으면 그려질 때까지 잠깐(최대 1.5초) 기다린다 —
+ * 홈은 마지막으로 읽은 내용으로 먼저 그려지므로, 다른 화면에서 방금 만든 할 일의 줄은 다시 읽은 뒤에야 생긴다.
  */
 function goToRow(root: () => HTMLElement | null, key: string, tries = 25): void {
   window.setTimeout(() => {
     const box = root();
     if (!box) return; // 화면을 떠났다
-    const hit = [...box.querySelectorAll('[data-task], [data-event]')].find((el) => el.getAttribute('data-task') === key || el.getAttribute('data-event') === key);
+    const hit = [...box.querySelectorAll('[data-task]')].find((el) => el.getAttribute('data-task') === key);
     if (hit) hit.scrollIntoView({ block: 'center' });
     else if (tries > 0) goToRow(root, key, tries - 1);
   }, 60);
@@ -84,18 +88,19 @@ function goToRow(root: () => HTMLElement | null, key: string, tries = 25): void 
 
 /** 끝낸 일을 펴 두었는가 — 이 PC에 적어 둔다 */
 const SHOW_DONE_KEY = 'tb:home-done';
-function loadShowDone(): boolean {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(SHOW_DONE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+/** 다른 화면에서 넘어온 일정이 읽힐 때까지 기다리는 시간 — 방금 달력에 만든 일정은 다시 읽은 뒤에야 있다 */
+const EVENT_WAIT_MS = 6000;
+/** 보여 줄 줄에 테두리를 두르는 시간 */
+const FLASH_MS = 2600;
 
 function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const { toolbarSlot, navigate, intent, clearIntent } = useDocTypeHost();
   const p = usePlanner();
   const { api, today, state, apply } = p;
+  const routines = useRoutines();
+  const h = useHomeRoutines(routines);
+  /** 브리핑 전문을 폈는가 */
+  const [briefOpen, setBriefOpen] = useState(false);
   const [draft, setDraft] = useState('');
   /** 일지에 기록하는 창을 연 할 일 */
   const [logTask, setLogTask] = useState<{ id: string; note?: string } | null>(null);
@@ -104,7 +109,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   /** 다른 화면에서 보여 달라고 넘어온 할 일 — 끝낸 일이면 그 묶음을 편다 */
   const [wanted, setWanted] = useState<string | null>(null);
   // 끝낸 일 — 켜 둔 채로 남는다(전에는 화면을 열 때마다 꺼져 있어, 끝낸 일의 메모를 보려면 매번 메뉴에서 켜야 했다)
-  const [showDone, setShowDone] = useState(loadShowDone);
+  const [showDone, setShowDone] = useState(() => readFlag(SHOW_DONE_KEY));
   const listRef = useRef<HTMLElement | null>(null);
   const flipDone = () => {
     const set = (next: boolean) => {
@@ -126,18 +131,52 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
   const mainRef = useRef<HTMLElement | null>(null);
   const canWrite = !!p.cal.status?.canWrite;
 
-  // 다른 화면에서 "이 항목을 보여 달라"고 넘어온 경우 — 목록이 그려진 뒤 그 줄로 가서 잠깐 테두리를 두른다
+  /** 그 줄에 잠깐 테두리를 두른다 */
+  const mark = useCallback((key: string) => {
+    setFlash(key);
+    window.setTimeout(() => setFlash((cur) => (cur === key ? null : cur)), FLASH_MS);
+  }, []);
+  /** 목록의 그 할 일 줄로 가서 잠깐 테두리를 두른다 */
+  const reveal = useCallback(
+    (id: string) => {
+      mark(id);
+      goToRow(() => mainRef.current, id);
+    },
+    [mark],
+  );
+
+  // 다른 화면에서 "이 항목을 보여 달라"고 넘어온 경우 — 할 일은 목록의 그 줄로, 일정은 그날의 미리보기로
   const loaded = !!state;
+  /** 넘어왔지만 아직 읽지 못한 일정 */
+  const [wantedEvent, setWantedEvent] = useState<string | null>(null);
   useEffect(() => {
     if (intent?.kind !== 'home-focus' || !loaded) return;
-    const key = intent.taskId ?? intent.eventKey ?? null;
-    if (intent.taskId) setWanted(intent.taskId);
     clearIntent();
-    setFlash(key);
-    if (!key) return;
-    goToRow(() => mainRef.current, key);
-    window.setTimeout(() => setFlash((cur) => (cur === key ? null : cur)), 2600);
-  }, [intent, loaded, clearIntent]);
+    if (intent.taskId) {
+      setWanted(intent.taskId);
+      reveal(intent.taskId);
+    } else if (intent.eventKey) setWantedEvent(intent.eventKey);
+  }, [intent, loaded, clearIntent, reveal]);
+
+  useEffect(() => {
+    if (!wantedEvent) return;
+    const hit = p.events.find((e) => e.key === wantedEvent);
+    if (!hit) {
+      const id = window.setTimeout(() => {
+        setWantedEvent(null);
+        toast.info('그 일정을 홈에서 찾지 못했습니다. 홈은 지난 주부터 다음 주까지의 일정만 보입니다.');
+      }, EVENT_WAIT_MS);
+      return () => window.clearTimeout(id);
+    }
+    setWantedEvent(null);
+    const date = hit.date < today && hit.endDate >= today ? today : hit.date;
+    if (!p.strip.some((w) => w.some((d) => d.date === date))) {
+      toast.info(`${mdw(date)} 일정이라 홈의 달력(지난 주부터 다음 주까지)에는 없습니다: ${hit.title}`);
+      return;
+    }
+    setFocus(date);
+    mark(hit.key);
+  }, [wantedEvent, p.events, p.strip, today, mark]);
 
   // 넘어온 할 일이 끝낸 일이면 끝낸 일 묶음을 펴야 그 줄이 있다 — 일지의 "끝낸 할 일" 표지에서 올 때.
   // 이번에만 편다(켜 둔 것으로 적어 두지 않는다). 저장소를 다시 읽기 전이라 그 할 일이 아직 없으면 읽은 뒤에 본다
@@ -148,13 +187,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
     setWanted(null);
     if (hit.doneAt) setShowDone(true);
   }, [wanted, state]);
-
-  /** 아래 목록에서 그 할 일·일정 줄로 가서 잠깐 테두리를 두른다 */
-  const reveal = useCallback((key: string) => {
-    setFlash(key);
-    goToRow(() => mainRef.current, key);
-    window.setTimeout(() => setFlash((cur) => (cur === key ? null : cur)), 2600);
-  }, []);
 
   /**
    * 머리 줄의 [할 일 추가]·Ctrl+N — 추가하는 창을 연다. 입력칸에 적어 둔 글이 있으면 그 글(과 끝의 M/D 기한)로 시작한다.
@@ -200,6 +232,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       toast.error(`일지에 기록하지 못했습니다: ${r.error}`);
       return false;
     }
+    void p.reloadWorklog(); // 방금 적은 것이 '최근에 적은 것'에 보이게
     const anchor = r.anchor;
     // 잇지 못해도 일지에는 이미 적혔다 — 까닭은 apply가 알린다
     const linked = !!anchor && task.origin.kind === 'manual' && !!(await apply({ type: 'task.link', id: task.id, anchor }));
@@ -240,18 +273,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       // 주간보고에서 올린 옛 할 일(v0.26.0까지) — 주간보고 탭으로만 간다
       else if (origin.kind === 'weekly') navigate('weekly');
     },
-    promote: async (c: Candidate) => {
-      const origin: TaskOrigin = c.anchor ? { kind: 'worklog', anchor: c.anchor } : { kind: 'manual' };
-      const s = await apply({
-        type: 'task.add',
-        draft: { title: c.title, client: c.client, who: c.who, due: c.due, state: c.cls === 'wait' ? 'waiting' : 'todo', waitingOn: c.waitingOn, note: c.phrase, origin },
-      });
-      if (s) toast.success(c.cls === 'wait' ? '기다리는 중으로 올렸습니다.' : '할 일로 올렸습니다.');
-    },
-    ignore: async (c: Candidate) => {
-      if (!(await apply({ type: 'candidate.hide', key: c.key, hidden: true }))) return;
-      toast.success(`후보에서 뺐습니다 — ${c.title}`, { duration: UNDO_MS, action: { label: '되돌리기', onClick: () => void apply({ type: 'candidate.hide', key: c.key, hidden: false }) } });
-    },
     toCalendar: canWrite
       ? async (task) => {
           if (!task.due) return;
@@ -264,13 +285,37 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       : undefined,
   };
 
+  const promote = async (c: Candidate) => {
+    const origin: TaskOrigin = c.anchor ? { kind: 'worklog', anchor: c.anchor } : { kind: 'manual' };
+    const s = await apply({
+      type: 'task.add',
+      draft: { title: c.title, client: c.client, who: c.who, due: c.due, state: c.cls === 'wait' ? 'waiting' : 'todo', waitingOn: c.waitingOn, note: c.phrase, origin },
+    });
+    if (s) toast.success(c.cls === 'wait' ? '기다리는 중으로 올렸습니다.' : '할 일로 올렸습니다.');
+  };
+  const ignoreCandidate = async (c: Candidate) => {
+    if (!(await apply({ type: 'candidate.hide', key: c.key, hidden: true }))) return;
+    toast.success(`후보에서 뺐습니다 — ${c.title}`, { duration: UNDO_MS, action: { label: '되돌리기', onClick: () => void apply({ type: 'candidate.hide', key: c.key, hidden: false }) } });
+  };
+
+  /** 할 일이 달린 사안 — 끝낸 것도 친다(이미 다룬 사안이다) */
+  const taken = useMemo(() => new Set((state?.tasks ?? []).flatMap((t) => (t.origin.kind === 'worklog' ? [anchorGroupKey(t.origin.anchor)] : []))), [state?.tasks]);
+  /** 한 일이 비어 있는 사안을 할 일로 — 그 사안과 잇는다 */
+  const taskFromCase = async (c: LogCase) => {
+    const next = await apply({ type: 'task.add', draft: { title: c.title, client: c.client, who: c.who, origin: { kind: 'worklog', anchor: c.anchor } } });
+    if (!next) return;
+    toast.success('할 일로 올렸습니다.');
+    const added = next.tasks[next.tasks.length - 1];
+    if (added) window.setTimeout(() => reveal(added.id), 0);
+  };
+
   const linked = useMemo(() => new Set((state?.links ?? []).map(eventKey)), [state?.links]);
   const notionSettings = state?.settings.notion ?? DEFAULT_NOTION;
   /** Notion 회의록이 이어진 일정 — 2주 띠의 조각 끝에 표지를 붙인다 */
   const noted = useMemo(() => new Set(p.notes.byEvent.keys()), [p.notes]);
   /** 날짜 → 그날 Notion에 쓴 것 — 띠의 날 칸에 보인다 */
   const wrote = useMemo(() => new Map(p.notionDays.map((d) => [d.date, d.items])), [p.notionDays]);
-  /** 고른 날 — 띠 아래에 그날의 일정·할 일·Notion을 펼쳐 보인다 */
+  /** 고른 날 — 그날의 일정·할 일·Notion을 가운데 미리보기에 보인다 */
   const focusDay = useMemo(() => (focus ? (p.strip.flat().find((d) => d.date === focus) ?? null) : null), [focus, p.strip]);
   const stripDays = useMemo(() => p.strip.flat(), [p.strip]);
   /** 그날에 든 것의 수 — 미리보기의 날 줄에 보인다 */
@@ -313,8 +358,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       const link = state?.links.find((l) => eventKey(l) === e.key);
       if (link) navigate('worklog', { kind: 'worklog-open', anchor: link.anchor });
     },
-    openNote: (n) => void openOutside(n.url, 'Notion 회의록을'),
-    toWorklog: async (e) => {
+    toWorklog: !p.wl.ready ? undefined : async (e) => {
       // 이어진 Notion 회의록이 있으면 일지 루틴과 같은 `※ 회의록:` 줄을 함께 넣는다
       const note = p.notes.byEvent.get(e.key)?.[0];
       const db = notionSettings.sources.find((s) => s.id === notionSettings.meetings)?.name ?? '';
@@ -322,6 +366,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       // 기본 고객사가 아닌 고객사의 회의는 `■ [고객사] …`로 적는다
       const block = tagForFolder(eventBlock(e, note ? { db, title: note.title } : undefined), folder, e.client);
       const r = await appendToWorklog(api, { folder, date: e.date, summary: summaryOf(e.title, caseTag(folder, e.client)), block, skipIfEventExists: true });
+      if (r.ok) void p.reloadWorklog();
       if (r.ok && r.notice) toast.info(r.notice);
       if (r.ok) toast.success(r.created ? `${mdw(e.date)} 일지를 만들어 회의 블록을 넣었습니다.` : `${mdw(e.date)} 일지 끝에 회의 블록을 덧붙였습니다.`);
       else if (r.duplicate) toast.info(r.error);
@@ -363,11 +408,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
     toast.success(`달력에서 지웠습니다 — ${e.title}`);
   };
 
-  const jump = (target: 'late' | 'today' | 'week' | 'agenda' | 'waiting') => {
-    const sel = target === 'agenda' ? '[data-testid="home-agenda"]' : `[data-bucket="${target}"]`;
-    mainRef.current?.querySelector(sel)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  };
-
   useRegisterDocTypeHandlers({
     menu: { 'menu:new': openAdd },
     shortcut: (combo) => {
@@ -379,8 +419,11 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
     },
   });
 
-  const openTasks = p.groups.buckets.late.length + p.groups.buckets.today.length + p.groups.buckets.week.length + p.groups.buckets.later.length + p.groups.buckets.none.length;
-  const nothing = !!state && openTasks === 0 && p.groups.waiting.length === 0 && p.candidates.length === 0 && !showDone;
+  const now = new Date();
+  const nowTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const lookback = state?.settings.lookbackDays ?? 30;
+  const olderNote = p.olderCandidates > 0 ? `, ${lookback}일보다 오래된 열린 사안 ${p.olderCandidates}건` : '';
+  const openSettings = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1' }));
   const hiddenCount = (state?.hiddenCandidates.length ?? 0) + (state?.hiddenEvents.length ?? 0) + (state?.hiddenTitles.length ?? 0);
 
   return (
@@ -402,14 +445,24 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                   onClick: () => setHiddenOpen(true),
                 },
                 { label: '바뀐 기록', testId: 'planner-log-open', icon: <History size={15} />, hint: '앱·명령줄·Claude가 고친 것 — 되돌릴 수 있습니다', onClick: () => void openLog() },
-                { label: 'Google 달력 열기', icon: <CalendarDays size={15} />, hint: '브라우저에서 엽니다', gap: true, onClick: () => void openOutside(CALENDAR_URL, 'Google 달력을') },
+                {
+                  label: '일정 추가',
+                  testId: 'event-add',
+                  icon: <CalendarPlus size={15} />,
+                  gap: true,
+                  disabled: !canWrite,
+                  hint: canWrite ? 'Google 달력에 일정을 만듭니다' : !p.cal.status ? '달력을 확인하는 중입니다' : p.cal.status.canRead ? '달력에 쓸 권한이 없습니다' : 'Google 달력이 연결되지 않았습니다',
+                  onClick: () => setEventDialog({ event: null }),
+                },
+                { label: 'Google 달력 열기', icon: <CalendarDays size={15} />, hint: '브라우저에서 엽니다', onClick: () => void openOutside(CALENDAR_URL, 'Google 달력을') },
                 { label: '저장 폴더 열기', icon: <FolderOpen size={15} />, hint: p.storePath, onClick: () => void api.plannerReveal() },
               ]}
             />
           </>,
           toolbarSlot,
         )}
-      {focusDay && !eventDialog && (
+      {/* 일정을 고치거나 지우는 창이 뜬 동안은 물러난다 — 닫으면 같은 날로 돌아온다 */}
+      {focusDay && !eventDialog && !removing && (
         <DayPreview
           today={today}
           day={focusDay}
@@ -419,8 +472,9 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
           notion={wrote.get(focusDay.date) ?? []}
           notes={p.notes.byEvent}
           linked={linked}
-          onOpenEvent={(e) => eventActions.open(e)}
-          onOpenCase={(e) => eventActions.openCase(e)}
+          changes={p.changes}
+          flash={flash}
+          actions={eventActions}
           onOpenUrl={(url, what) => void openOutside(url, what)}
           onTask={(id) => {
             setFocus(null);
@@ -475,7 +529,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
         >
           <p className="text-body leading-relaxed text-fg-soft">
             {removing.recurring ? '반복 일정의 이번 회차만 Google 달력에서 없어집니다. ' : 'Google 달력에서 이 일정이 없어집니다. '}
-            홈에서만 가리려면 [이 일정 숨기기]를 쓰세요.
+            홈에서만 가리려면 [숨기기]를 쓰세요.
           </p>
         </Modal>
       )}
@@ -554,8 +608,101 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
       )}
       <div className="flex h-full flex-col">
         <main className="hm min-h-0 flex-1" ref={mainRef}>
-          <SummaryBar today={today} summary={p.summary} calendar={!!p.cal.status?.canRead} onJump={jump} />
+          <DayHead today={today} next={nextEvent(today, p.events, nowTime)} onNext={setFocus} />
+          <RoutineTrouble h={h} navigate={navigate} />
+          <HomeInbox
+            h={h}
+            r={routines}
+            today={today}
+            candidates={p.candidates}
+            dim={!!focus}
+            events={p.changes}
+            onEventsAck={() => void p.ackChanges()}
+            changed={p.claudeChanged.map((t) => t.title)}
+            onChangedLog={() => void openLog()}
+            onChangedAck={p.ackClaude}
+            applyTask={async (op) => !!(await apply(op))}
+            promote={(c) => void promote(c)}
+            ignoreCandidate={(c) => void ignoreCandidate(c)}
+            openOrigin={taskActions.openOrigin}
+            navigate={navigate}
+          />
+          <div className="hm-cols">
+            <section aria-label="할 일" data-testid="home-task-section" ref={listRef}>
+              {p.storeError && (
+                <p className="hm-note" role="alert">
+                  할 일 저장 파일을 읽지 못했습니다: {p.storeError}
+                </p>
+              )}
+              <TaskList
+                today={today}
+                groups={p.groups}
+                plan={h.plan}
+                briefing={
+                  h.briefing
+                    ? {
+                        toggle: (
+                          <BriefingToggle
+                            h={h}
+                            open={briefOpen}
+                            onToggle={() => {
+                              if (!briefOpen && h.briefing) h.see(h.briefing);
+                              setBriefOpen(!briefOpen);
+                            }}
+                          />
+                        ),
+                        full: briefOpen ? <BriefingFull h={h} /> : null,
+                      }
+                    : undefined
+                }
+                lastLog={(t) => (t.origin.kind === 'worklog' ? (p.wl.scan?.last.get(anchorGroupKey(t.origin.anchor)) ?? null) : null)}
+                closed={p.closed}
+                focus={focus}
+                flash={flash}
+                changed={claudeIds}
+                showDone={showDone}
+                ready={!!state}
+                actions={taskActions}
+              >
+                <div className="hm-add">
+                  <Plus size={13} aria-hidden="true" />
+                  <input
+                    value={draft}
+                    aria-label="할 일 추가"
+                    data-testid="task-quick-add"
+                    placeholder="할 일을 적고 Enter, 끝에 12/27을 붙이면 기한"
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) void addTask();
+                      if (e.key === 'Escape') setDraft('');
+                    }}
+                  />
+                  <button type="button" className="hm-tgl" aria-label="끝낸 일 보기" aria-pressed={showDone} title="끝낸 할 일과 그 메모를 아래에 펼칩니다" onClick={flipDone}>
+                    끝낸 일 <i className="hm-num">{p.groups.done.length}</i>
+                  </button>
+                </div>
+              </TaskList>
+            </section>
+            <RecentLog
+              today={today}
+              wl={p.wl}
+              taken={taken}
+              onOpen={(anchor) => navigate('worklog', { kind: 'worklog-open', anchor })}
+              onToday={() => navigate('worklog', { kind: 'worklog-today' })}
+              onTask={(c) => void taskFromCase(c)}
+            />
+          </div>
           <WeekStrip weeks={p.strip} focus={focus} onFocus={setFocus} noted={noted} notion={wrote} />
+          {p.cal.status && (!p.cal.status.canRead || p.cal.error) && (
+            <p className="hm-note" role="status" data-testid="home-calendar-note">
+              {p.cal.status.canRead
+                ? `달력을 읽지 못했습니다. ${p.cal.readAt ? `${clock(p.cal.readAt)}에 읽은 내용입니다.` : '보여 줄 내용이 없습니다.'}`
+                : `Google 달력이 연결되지 않아 일정이 비어 있습니다. ${p.cal.status.reason === 'credentials-missing' ? '자격증명 파일을 찾지 못했습니다.' : '토큰에 달력 읽기 권한이 없습니다.'} 할 일과 기한은 그대로 쓸 수 있습니다.`}{' '}
+              <button type="button" className="hm-mini" onClick={p.cal.status.canRead ? () => void p.reloadCalendar() : openSettings}>
+                {p.cal.status.canRead ? '다시 읽기' : '설정에서 연결하기'}
+              </button>
+            </p>
+          )}
           {p.notion.status?.connected && (p.notion.error || p.notion.failed.length > 0 || notionSettings.sources.length === 0) && (
             <p className="hm-note" role="status" data-testid="home-notion-note">
               {notionSettings.sources.length === 0
@@ -564,7 +711,7 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
                   ? `Notion을 읽지 못했습니다 — ${p.notion.error}`
                   : `Notion에서 읽지 못한 DB ${p.notion.failed.length}개 — 그 DB에 이 연결을 더했는지 확인하세요.`}{' '}
               {notionSettings.sources.length === 0 ? (
-                <button type="button" className="hm-mini" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1' }))}>
+                <button type="button" className="hm-mini" onClick={openSettings}>
                   설정에서 DB 고르기
                 </button>
               ) : (
@@ -574,92 +721,6 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
               )}
             </p>
           )}
-          <div className="hm-cols">
-            <section aria-label="할 일" data-testid="home-task-section" ref={listRef}>
-              <div className="hm-h">
-                <h2>할 일</h2>
-                <button type="button" className="hm-tgl hm-r" aria-label="끝낸 일 보기" aria-pressed={showDone} title="끝낸 일 보기 — 끝낸 할 일과 그 메모를 목록 아래에 펼칩니다" onClick={flipDone}>
-                  <ListChecks size={13} aria-hidden="true" />
-                  끝낸 일 <i className="hm-num">{p.groups.done.length}</i>
-                </button>
-              </div>
-              <input
-                className="hm-in"
-                value={draft}
-                aria-label="할 일 추가"
-                data-testid="task-quick-add"
-                placeholder="할 일을 적고 Enter. 끝에 12/27을 붙이면 기한이 됩니다"
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void addTask();
-                  if (e.key === 'Escape') setDraft('');
-                }}
-              />
-              {p.storeError && (
-                <p className="hm-note" role="alert">
-                  할 일 저장 파일을 읽지 못했습니다: {p.storeError}
-                </p>
-              )}
-              {p.claudeChanged.length > 0 && (
-                <div className="hm-chg" role="status" style={{ marginTop: 8 }}>
-                  <b>Claude가 바꾼 할 일 {p.claudeChanged.length}건</b>
-                  <span title={p.claudeChanged.map((t) => t.title).join('\n')}>{p.claudeChanged.map((t) => t.title).join(' · ')}</span>
-                  <button type="button" className="hm-mini" onClick={() => void openLog()}>
-                    기록 보기
-                  </button>
-                  <button type="button" className="hm-mini" onClick={p.ackClaude}>
-                    확인
-                  </button>
-                </div>
-              )}
-              {nothing ? (
-                <div style={{ marginTop: 10 }}>
-                  <EmptyBox title="남은 할 일이 없습니다" action={{ label: '할 일 추가', onClick: openAdd }}>
-                    위 입력칸에 바로 적거나, 작업일지에 ‘회신 대기’·‘확인 필요’ 같은 상태를 적어 두면 여기에 후보로 올라옵니다.
-                    {!p.wl.ready && ' 작업일지 폴더는 작업일지 화면에서 고릅니다.'}
-                  </EmptyBox>
-                </div>
-              ) : (
-                <TaskList
-                  today={today}
-                  groups={p.groups}
-                  candidates={p.candidates}
-                  olderCandidates={p.olderCandidates}
-                  lookbackDays={state?.settings.lookbackDays ?? 30}
-                  closed={p.closed}
-                  focus={focus}
-                  flash={flash}
-                  changed={claudeIds}
-                  showDone={showDone}
-                  ready={!!state}
-                  actions={taskActions}
-                />
-              )}
-            </section>
-            <section aria-label="확정 일정">
-              <div className="hm-h">
-                <h2>확정 일정</h2>
-                <small>앞으로 2주</small>
-              </div>
-              <ChangeBanner changes={p.changes} onAck={() => void p.ackChanges()} />
-              <Agenda
-                today={today}
-                days={p.agenda}
-                past={p.past}
-                cal={p.cal}
-                changes={p.changes}
-                linked={linked}
-                notes={p.notes.byEvent}
-                focus={focus}
-                flash={flash}
-                canLog={p.wl.ready}
-                nextKey={p.summary.next?.key}
-                actions={eventActions}
-                onRetry={() => void p.reloadCalendar()}
-                onHelp={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1' }))}
-              />
-            </section>
-          </div>
         </main>
         <footer className="hm-sb" data-testid="home-status">
           <span data-testid="home-calendar-status" data-read-at={p.cal.readAt ?? undefined}>
@@ -678,8 +739,8 @@ function HomeWorkspace({ profile }: DocTypeWorkspaceProps) {
               {p.notion.error ? 'Notion을 읽지 못함' : p.notion.readAt ? `Notion 연결됨, ${clock(p.notion.readAt)}에 읽음` : notionSettings.sources.length ? 'Notion 확인 중' : 'Notion에서 볼 DB를 고르지 않음'}
             </span>
           )}
-          <span className="hm-r">
-            {api.preview ? '미리보기 — 합성 데이터, 저장되지 않음' : p.wl.ready ? `작업일지 ${p.wl.scan?.files ?? 0}개 읽음 (최근 ${state?.settings.lookbackDays ?? 30}일)` : '작업일지 폴더 없음'}
+          <span className="hm-r" title={olderNote ? '끝났는데 기록이 없는 것일 수 있어 확인할 것에 올리지 않습니다. 기간은 설정(F1)에서 바꿉니다' : undefined}>
+            {api.preview ? '미리보기 — 합성 데이터, 저장되지 않음' : p.wl.ready ? `작업일지 ${p.wl.scan?.files ?? 0}개 읽음 (최근 ${lookback}일)${olderNote}` : p.wl.loading ? '작업일지 확인 중' : '작업일지 폴더 없음'}
           </span>
         </footer>
       </div>

@@ -138,6 +138,8 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
   const [files, setFiles] = useState<WorklogEntry[]>([]);
   const [corpus, setCorpus] = useState<WorklogFileText[]>([]);
   const [current, setCurrent] = useState<WorklogEntry | null>(null);
+  /** 화면을 열 때의 읽기가 끝났는가 — 폴더나 일지가 없어 연 것이 없어도 true */
+  const [settled, setSettled] = useState(false);
   const [text, setTextState] = useState('');
   const [base, setBase] = useState('');
   const [status, setStatus] = useState<SaveStatus>('idle');
@@ -729,7 +731,8 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     let alive = true;
     void (async () => {
       const c = await loadConfig();
-      if (!alive || !c?.root) return;
+      if (!alive) return;
+      if (!c?.root) return setSettled(true);
       const list = await refreshList();
       if (!alive) return;
       const last = readJson<WorklogFileRef>(LAST_KEY);
@@ -737,7 +740,9 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
       const wanted = opts.initial ? list.find((f) => sameRef(f, opts.initial)) : undefined;
       const target = wanted ?? today[0] ?? list.find((f) => sameRef(f, last)) ?? list[0];
       if (target) await open(target, { quiet: true });
-      if (alive) void refreshCorpus();
+      if (!alive) return;
+      setSettled(true);
+      void refreshCorpus();
     })();
     return () => {
       alive = false;
@@ -771,6 +776,7 @@ export function useWorklog(opts: UseWorklogOptions = {}) {
     corpus,
     vocab,
     current,
+    settled,
     text,
     setText,
     setTextFor,

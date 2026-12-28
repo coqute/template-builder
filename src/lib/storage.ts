@@ -26,6 +26,15 @@ export function safeSetItem(key: string, value: string): boolean {
   }
 }
 
+/** 켜고 끈 것 하나 — '1'이면 켜 둔 것. 읽지 못하면 꺼진 것으로 본다 */
+export function readFlag(key: string): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function safeRemoveItem(key: string): void {
   try {
     if (typeof localStorage === 'undefined') return;

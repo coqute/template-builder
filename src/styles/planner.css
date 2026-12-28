@@ -1,38 +1,30 @@
 /*
- * 홈 화면(남은 작업 · 확정 일정) — 설계 docs/home-schedule-design.md §6.
+ * 홈 화면 — 확인할 것 · 할 일 · 최근에 적은 것 · 주간 띠. 설계 docs/home-schedule-design.md §6.
  * 색·모서리·선 굵기는 tokens.css의 테마 값을 그대로 쓴다. Paper는 무채색 + 빨강 하나라 종류는 모양으로 가른다:
- * 내 차례 = 실선 네모, 기다리는 중 = 점선 네모, 후보 = 점 네모. 빨강은 기한 지남·휴가·공휴일에만.
+ * 할 일 = 네모 칸, 일지 사안 = ■, 확인할 것 = 먹 테두리 상자. 빨강은 기한 지남·휴가·공휴일과 지금(●)에만.
  */
 .hm { height: 100%; overflow: auto; padding: 18px 26px 22px; font-feature-settings: 'tnum' 1; }
 .hm button { font-family: inherit; color: inherit; }
 .hm-num { font-variant-numeric: tabular-nums; }
 
-/* 요약 줄 */
-.hm-sum { display: flex; align-items: baseline; gap: 20px; padding-bottom: 12px; }
-.hm-date { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+/* 머리 — 오늘 날짜, 있으면 다음 일정. 아래의 굵은 먹줄은 주간 띠에서 오늘 칸에 긋는 줄과 같은 것이다 */
+.hm-head { display: flex; align-items: baseline; gap: 6px 18px; padding-bottom: 12px; border-bottom: 3px solid var(--fg); }
+.hm-date { display: flex; flex: none; align-items: baseline; gap: 8px; white-space: nowrap; }
 .hm-date b { font-size: var(--type-day); font-weight: 800; letter-spacing: -0.02em; }
 .hm-date span { font-size: var(--type-head); color: var(--fg-soft); }
-.hm-next { flex: 1; min-width: 0; font-size: var(--type-body); color: var(--fg-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hm-next b { color: var(--fg); font-weight: 700; }
-/* 할 일 묶음으로 가는 찾아보기 — 한 줄. 수는 굵게, 없는 것은 옅게, 지난 것만 붉게 */
-.hm-idx { display: flex; flex: none; align-items: center; gap: 2px; margin-right: -8px; }
-.hm-idx button { height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sharp); background: transparent; font-size: var(--type-note); color: var(--fg-soft); white-space: nowrap; cursor: pointer; transition: background-color var(--motion-tap) ease; }
-.hm-idx button:hover { background: var(--bg-sunken); color: var(--fg); }
-.hm-idx b { margin-left: 3px; font-size: var(--type-body); font-weight: 700; color: var(--fg); }
-.hm-idx .is-alert, .hm-idx .is-alert:hover, .hm-idx .is-alert b { color: var(--stamp-red); }
-.hm-idx .is-zero, .hm-idx .is-zero b { font-weight: 400; color: var(--fg-muted); }
-/* 할 일(왼쪽 넷)과 일정(끝 하나)을 가르는 선 */
-.hm-idx button:last-child { position: relative; margin-left: 13px; }
-.hm-idx button:last-child::before { content: ''; position: absolute; top: 7px; bottom: 7px; left: -7px; width: 1px; background: var(--rule-strong); }
+.hm-next { overflow: hidden; min-width: 0; padding: 0; border: 0; background: none; font-size: var(--type-head); text-align: left; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.hm .hm-next { color: var(--fg-soft); }
+.hm-next:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-/* 2주 띠 */
-.hm-strip { border: var(--rule-width) solid var(--rule); border-radius: var(--radius-sharp); }
+/* 주간 띠 — 맨 아래. 돌아보고 내다보는 자료라 할 일과 일지 다음에 온다 */
+.hm-strip { margin-top: 26px; border: var(--rule-width) solid var(--rule); border-radius: var(--radius-sharp); }
 .hm-wk { display: grid; grid-template-columns: 54px repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, 0.62fr)); }
 /* 지난 주 — 돌아보는 줄이라 낮게. 적힌 것이 있으면 그만큼 자란다 */
 .hm-wk.is-past .hm-day { min-height: 52px; }
 .hm-wk + .hm-wk { border-top: var(--rule-width) solid var(--rule); }
 .hm-wk-l { padding: 9px 0 0 10px; font-size: var(--type-fine); font-weight: 600; color: var(--fg-muted); }
-.hm-day { display: flex; min-width: 0; min-height: 86px; flex-direction: column; gap: 3px; padding: 6px 7px 7px; border: 0; border-left: var(--rule-width) solid var(--rule); background: transparent; text-align: left; cursor: pointer; }
+.hm-wk-l .hm-org { display: block; margin-top: 5px; font-weight: 400; }
+.hm-day { display: flex; min-width: 0; min-height: 78px; flex-direction: column; gap: 3px; padding: 6px 7px 7px; border: 0; border-left: var(--rule-width) solid var(--rule); background: transparent; text-align: left; cursor: pointer; }
 .hm-day:hover { background: var(--bg-deep); }
 .hm-day.is-sel { outline: 2px solid var(--fg); outline-offset: -2px; }
 .hm-day-h { display: flex; height: 20px; align-items: center; gap: 5px; font-size: var(--type-note); }
@@ -46,7 +38,6 @@
 .hm-day-h strong::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--stamp-red); }
 .hm-day.is-we { background: var(--bg-deep); }
 .hm-day.is-we .hm-day-h b, .hm-day.is-off .hm-day-h b { color: var(--stamp-red); }
-.hm-day.is-past { opacity: 0.5; }
 .hm-ev { display: flex; min-width: 0; gap: 5px; padding-left: 6px; border-left: 2px solid var(--fg); font-size: var(--type-note); line-height: 1.35; }
 .hm-ev i { flex: none; font-style: normal; color: var(--fg-soft); }
 .hm-ev b { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
@@ -72,11 +63,10 @@
 .hm-due::before { content: ''; flex: none; width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 1px; }
 .hm-due.is-late { color: var(--stamp-red); }
 
-/* 두 단 */
-.hm-cols { display: grid; grid-template-columns: minmax(0, 1fr) 348px; gap: 28px; margin-top: 20px; }
+/* 두 단 — 왼쪽 할 일, 오른쪽 최근에 적은 것 */
+.hm-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.86fr); gap: 40px; margin-top: 16px; }
 .hm-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
 .hm-h h2 { margin: 0; font-size: var(--type-head); font-weight: 800; letter-spacing: -0.01em; }
-.hm-h small { font-size: var(--type-note); color: var(--fg-muted); }
 .hm-h .hm-r { margin-left: auto; font-size: var(--type-note); color: var(--fg-muted); }
 .hm-in { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--rule-input); border-radius: var(--radius-sharp); background: var(--bg-elevated); color: var(--fg); font: inherit; font-size: var(--type-body); outline: none; }
 .hm-in:hover { border-color: var(--fg-muted); }
@@ -85,13 +75,76 @@
 textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height: 1.5; resize: vertical; }
 .hm-cap { display: flex; align-items: center; gap: 6px; margin: 14px 0 2px; font-size: var(--type-note); font-weight: 600; color: var(--fg-muted); }
 .hm-cap i { font-style: normal; font-weight: 400; }
-.hm-cap.is-late { color: var(--stamp-red); }
 
 /* 할 일 줄 */
 .hm-row { display: flex; min-height: 34px; align-items: center; gap: 9px; padding: 4px 6px 4px 2px; border-bottom: 1px solid var(--rule); font-size: var(--type-body); }
 .hm-row:hover { background: var(--bg-deep); }
-.hm-row.is-dim, .hm-agr.is-dim { opacity: 0.28; }
-.hm-row.is-flash, .hm-agr.is-flash { outline: 2px solid var(--fg); outline-offset: -2px; }
+/* 할 일 한 줄 — 체크 · 제목 · 누구 · 기한. 맨 앞의 먼저 할 것(.is-lead)만 크게, 할 동작까지 */
+.hm-tasks .hm-row { min-height: 33px; gap: 12px; padding: 0 0 0 2px; }
+.hm-tasks .hm-cap { margin: 0; padding: 9px 0 3px 2px; border-bottom: 1px solid var(--rule); }
+.hm-body { min-width: 0; flex: 1; }
+.hm-tl { display: flex; min-width: 0; align-items: center; gap: 2px 10px; }
+.hm-tasks .hm-ttl { flex: 0 1 auto; margin: 0; font-weight: 600; }
+.hm-tasks .hm-row.is-done .hm-ttl { font-weight: 500; }
+.hm-by { display: inline-flex; min-width: 0; flex: none; align-items: baseline; gap: 5px; font-size: var(--type-note); color: var(--fg-muted); white-space: nowrap; }
+.hm-by b { font-weight: 600; color: var(--fg-soft); }
+.hm-item.is-lead .hm-row { align-items: flex-start; gap: 10px; padding: 4px 0 12px; }
+.hm-item.is-lead .hm-row:hover { background: none; }
+.hm-item.is-lead .hm-chk { width: 17px; height: 17px; margin-top: 5px; }
+.hm-item.is-lead .hm-chk::after { top: 1px; left: 4px; }
+.hm-item.is-lead .hm-tl { flex-wrap: wrap; }
+.hm-item.is-lead .hm-ttl { padding: 0; font-size: var(--type-title); font-weight: 700; line-height: 1.45; letter-spacing: -0.012em; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.hm-item.is-lead .hm-when { padding-top: 6px; }
+.hm-item.is-lead .hm-sub { margin-top: 3px; }
+.hm-tasks .hm-org { flex: 0 1 auto; overflow: hidden; min-width: 0; font-size: var(--type-note); text-overflow: ellipsis; }
+.hm-do { display: -webkit-box; width: 100%; max-width: 84ch; margin-top: 9px; padding: 0; overflow: hidden; border: 0; background: none; font-size: var(--type-body); line-height: 1.6; text-align: left; word-break: keep-all; overflow-wrap: anywhere; cursor: pointer; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.hm .hm-do { color: var(--fg-soft); }
+/* 할 동작 — 브리핑의 화살표를 갈라 한 줄씩 */
+.hm-steps { max-width: 84ch; margin: 9px 0 0; padding: 0; list-style: none; font-size: var(--type-body); line-height: 1.6; color: var(--fg-soft); }
+.hm-steps li { position: relative; padding-left: 14px; word-break: keep-all; overflow-wrap: anywhere; }
+.hm-steps li::before { content: '-'; position: absolute; left: 1px; }
+.hm-steps code, .rt-full code { padding: 1px 4px; border-radius: 3px; background: var(--bg-sunken); font-family: var(--font-code); font-size: var(--type-note); }
+.hm-none { display: flex; align-items: baseline; gap: 12px; margin: 0; padding: 4px 0 12px 2px; border-bottom: 1px solid var(--rule); font-size: var(--type-title); color: var(--fg-muted); }
+/* 입력하는 줄 — 목록의 마지막 줄. 체크 칸 자리에 + */
+.hm-add { display: flex; min-height: 35px; align-items: center; gap: 12px; padding-left: 2px; border-bottom: 1px solid var(--rule); }
+.hm-add > svg { flex: none; width: 15px; color: var(--fg-muted); }
+.hm-add input { min-width: 0; height: 33px; flex: 1; padding: 0; border: 0; background: none; font: inherit; font-size: var(--type-body); color: var(--fg); outline: none; }
+.hm-add input::placeholder { color: var(--fg-muted); }
+.hm-add:hover { background: var(--bg-deep); }
+.hm-add:has(input:focus) { border-bottom-color: var(--fg); }
+
+/* 최근에 적은 것 — 날마다 묶고, 사안(■) 아래에 마지막으로 한 일 */
+.hm-log .hm-h { height: 28px; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+.hm-lg { padding: 7px 0; border-top: 1px solid var(--rule); }
+.hm-lg > p { margin: 0 0 1px; font-size: var(--type-note); font-weight: 600; color: var(--fg-muted); }
+.hm-lg ul { margin: 0; padding: 0; list-style: none; }
+.hm-lg li { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding-left: 17px; }
+.hm-lg li::before { content: '■'; position: absolute; top: 0; left: 0; font-size: 9px; line-height: 22px; color: var(--fg); }
+.hm-lg-n { overflow: hidden; min-width: 0; flex: 1; padding: 0; border: 0; background: none; font-size: var(--type-body); font-weight: 500; line-height: 22px; text-align: left; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.hm-lg-n:hover, .hm-lg-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hm-lg li .hm-mini { padding: 0 6px; line-height: 17px; }
+.hm-lg small { overflow: hidden; flex: 1 0 100%; margin: -2px 0 4px; font-size: var(--type-note); line-height: 18px; color: var(--fg-muted); white-space: nowrap; text-overflow: ellipsis; }
+.hm-lg > small { display: block; margin: 0 0 0 17px; line-height: 22px; }
+.hm-lg-more { margin-left: 17px; padding: 0; border: 0; background: none; font-size: var(--type-note); line-height: 20px; cursor: pointer; }
+.hm .hm-lg-more { color: var(--fg-soft); }
+
+/* 확인할 것 — 있을 때만 할 일 위에 먹 테두리 상자로. 한 줄 = 부호(? 답할 것 · ※ 알림) · 글 · 단추 */
+.hm-inbox { margin-top: 12px; border: 1px solid var(--fg); border-radius: var(--radius-sharp); }
+.hm-inbox.is-dim { opacity: 0.4; }
+.hm-q { display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 12px; }
+.hm-q + .hm-q, .hm-q + .hm-inbox-more { border-top: 1px solid var(--rule); }
+.hm-q-m { flex: none; width: 15px; font-size: var(--type-body); font-weight: 700; text-align: center; }
+.hm-q p { margin: 0; font-size: var(--type-body); font-weight: 600; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.hm-q em { margin-left: 8px; font-size: var(--type-note); font-style: normal; font-weight: 400; color: var(--fg-muted); }
+.hm-q em.is-bad { color: var(--stamp-red); }
+.hm-q small { display: block; margin-top: 1px; font-size: var(--type-note); line-height: 1.5; color: var(--fg-muted); word-break: keep-all; overflow-wrap: anywhere; }
+.hm-q-a { display: flex; flex: none; gap: 6px; }
+.hm-inbox-more { display: block; width: 100%; padding: 6px 0; border: 0; background: none; font-size: var(--type-note); cursor: pointer; }
+.hm .hm-inbox-more { color: var(--fg-soft); }
+.hm-inbox-more:hover { background: var(--bg-deep); }
+.hm-row.is-dim { opacity: 0.28; }
+/* 할 일은 줄이 아니라 묶음에 두른다 — 묶음이 4px 밖을 자르므로(.hm-item) 줄에 두르면 글자에 붙거나 잘린다 */
+.hm-item:has(> .is-flash), .hm-pk-r.is-flash { outline: 2px solid var(--fg); outline-offset: 4px; }
 .hm-chk { position: relative; flex: none; width: 15px; height: 15px; padding: 0; border: 1.5px solid var(--fg); border-radius: var(--radius-sharp); background: transparent; cursor: pointer; }
 .hm-chk { transition: background-color var(--motion-tap) ease, transform var(--motion-tap) ease; }
 /* 누르는 자리는 보이는 칸(15px)보다 넓게 — 줄 높이만큼(31px) */
@@ -105,20 +158,18 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 .hm-chk::after { content: ''; position: absolute; top: 0.5px; left: 3.5px; width: 4px; height: 8px; border: solid var(--bg); border-width: 0 2px 2px 0; opacity: 0; transform: rotate(45deg) scale(0.3); transition: opacity var(--motion-tap) ease, transform var(--motion-fast) var(--ease-spring); }
 .hm-chk[aria-pressed='true']::after { opacity: 1; transform: rotate(45deg) scale(1); }
 .hm-row.is-done .hm-ttl { color: var(--fg-muted); text-decoration: line-through; }
-.hm-mk { display: flex; flex: none; width: 15px; height: 15px; align-items: center; justify-content: center; border: 1.5px dashed var(--fg-soft); border-radius: var(--radius-sharp); font-size: var(--type-fine); line-height: 1; color: var(--fg-soft); }
-.hm-mk.is-q { border-style: dotted; border-color: var(--fg-muted); color: var(--fg-muted); }
 .hm-ttl { min-width: 0; overflow: hidden; padding: 6px 0; margin: -6px 0; border: 0; background: none; font-size: var(--type-body); font-weight: 500; text-align: left; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 .hm-ttl:hover { text-decoration: underline; text-underline-offset: 3px; }
-.hm-sub { min-width: 0; flex: 1; overflow: hidden; font-size: var(--type-note); color: var(--fg-muted); white-space: nowrap; text-overflow: ellipsis; }
 .hm-sp { flex: 1; }
 .hm-chip { flex: none; padding: 1px 6px; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); font-size: var(--type-fine); line-height: 16px; color: var(--fg-soft); white-space: nowrap; }
 .hm-tag { flex: none; padding: 0 5px; border: 1px solid var(--fg); border-radius: var(--radius-sharp); font-size: var(--type-fine); font-weight: 700; line-height: 15px; color: var(--fg); }
 .hm-org { flex: none; padding: 0; border: 0; border-bottom: 1px dotted var(--fg-faint); background: none; font-size: var(--type-fine); color: var(--fg-muted); white-space: nowrap; cursor: pointer; }
-.hm-org:hover { color: var(--fg); }
-.hm-when { display: flex; min-width: 128px; flex: none; align-items: baseline; justify-content: flex-end; gap: 8px; font-size: var(--type-note); white-space: nowrap; }
-.hm-when small { font-size: var(--type-fine); color: var(--fg-muted); }
-.hm-when.is-late, .hm-when.is-late small { color: var(--stamp-red); }
-.hm-when.is-wait { color: var(--fg-soft); }
+.hm .hm-org { color: var(--fg-muted); }
+.hm .hm-org:hover { color: var(--fg); }
+.hm-when { display: flex; flex: none; max-width: 42%; align-items: baseline; justify-content: flex-end; gap: 6px; font-size: var(--type-note); color: var(--fg-soft); white-space: nowrap; }
+.hm-when > span { overflow: hidden; text-overflow: ellipsis; }
+.hm-when small { flex: none; font-size: inherit; }
+.hm-when.is-late { color: var(--stamp-red); }
 .hm-when.is-nudge small { font-weight: 700; color: var(--fg); }
 .hm-mini { flex: none; padding: 2px 7px; border: 1px solid var(--rule-strong); border-radius: var(--radius-sharp); background: transparent; font-size: var(--type-fine); color: var(--fg-soft); white-space: nowrap; cursor: pointer; }
 .hm-mini { transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease; }
@@ -128,45 +179,17 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 .hm-mini.is-danger:hover { border-color: var(--stamp-red); color: var(--stamp-red); }
 .hm-note { margin-top: 8px; font-size: var(--type-note); line-height: 1.5; color: var(--fg-muted); }
 
-/* 펼친 상자 — 줄 아래로만 늘어난다 */
-.hm-edit { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; padding: 10px 8px 12px 26px; border-bottom: 1px solid var(--rule); background: var(--bg-deep); }
+/* 펼친 상자 — 줄 아래로만 늘어난다. 위에는 할 동작과 일지로 가는 길, 아래에는 고치는 칸 */
+.hm-open { border-bottom: 1px solid var(--rule); background: var(--bg-deep); }
+.hm-open-h { padding: 8px 8px 0 29px; }
+.hm-open-h .hm-steps { margin-top: 6px; }
+.hm-edit { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; padding: 10px 8px 12px 29px; }
+/* 메모는 적힌 만큼 다 보인다 */
+.hm-edit textarea.hm-in { max-height: 320px; field-sizing: content; }
 .hm-edit label, .hm-edit .hm-field { display: flex; min-width: 0; flex-direction: column; gap: 3px; font-size: var(--type-note); font-weight: 600; color: var(--fg-muted); }
 .hm-edit .is-wide { grid-column: 1 / -1; }
 .hm-edit .is-half { grid-column: span 2; }
 .hm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-
-/* 바뀐 것 한 줄 */
-.hm-chg { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 7px 10px; border: 1px solid var(--fg); border-radius: var(--radius-sharp); font-size: var(--type-note); }
-.hm-chg b { font-weight: 700; white-space: nowrap; }
-.hm-chg span { min-width: 0; flex: 1; overflow: hidden; color: var(--fg-soft); white-space: nowrap; text-overflow: ellipsis; }
-
-/* 확정 일정 */
-.hm-agd { margin-top: 12px; }
-.hm-agd:first-of-type { margin-top: 2px; }
-.hm-agd-h { display: flex; align-items: baseline; gap: 6px; padding-bottom: 4px; border-bottom: var(--rule-width) solid var(--fg); font-size: var(--type-body); font-weight: 700; }
-.hm-agd-h span { font-size: var(--type-note); font-weight: 400; color: var(--fg-muted); }
-/* 일정 한 줄 = 누르면 펼쳐지는 본문 + 바로 가는 길(달력 ↗ · 일지 ↗) */
-.hm-agr { position: relative; display: flex; align-items: flex-end; border-bottom: 1px solid var(--rule); }
-.hm-agr:hover { background: var(--bg-deep); }
-/* 다음 일정 — 단 바깥의 부호 자리에 붉은 점(지금) */
-.hm-agr.is-next::before { content: ''; position: absolute; top: 14px; left: -13px; width: 7px; height: 7px; border-radius: 50%; background: var(--stamp-red); }
-.hm-ag { display: grid; min-width: 0; flex: 1; grid-template-columns: 86px minmax(0, 1fr); gap: 2px 10px; padding: 8px 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.hm-ag-l { display: flex; flex: none; gap: 8px; padding: 0 2px 9px 8px; }
-.hm-ag-t { font-size: var(--type-body); font-weight: 600; line-height: 1.35; }
-.hm-ag-t small { display: block; font-size: var(--type-fine); font-weight: 400; color: var(--fg-muted); }
-.hm-ag-n { display: flex; align-items: center; gap: 6px; font-size: var(--type-body); font-weight: 600; line-height: 1.35; }
-.hm-ag-w { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 3px; font-size: var(--type-note); color: var(--fg-muted); }
-.hm-ag.is-off .hm-ag-t, .hm-ag.is-off .hm-ag-n { color: var(--stamp-red); }
-/* 기념일 — 쉬는 날이 아니다: 붉은색 없이 옅게 */
-.hm-ag.is-obs .hm-ag-t, .hm-ag.is-obs .hm-ag-n { font-weight: 400; color: var(--fg-muted); }
-.hm-ag-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 10px 96px; border-bottom: 1px solid var(--rule); background: var(--bg-deep); }
-.hm-addev { display: inline-flex; align-items: center; gap: 5px; margin-top: 12px; padding: 0; border: 0; background: none; font-size: var(--type-note); color: var(--fg-soft); cursor: pointer; }
-.hm-addev:hover { color: var(--fg); }
-
-.hm-empty { padding: 26px 16px; border: 1px dashed var(--rule-strong); border-radius: var(--radius-card); text-align: center; }
-.hm-empty p { margin: 0; font-size: var(--type-body); font-weight: 600; }
-.hm-empty span { display: block; max-width: 420px; margin: 6px auto 0; font-size: var(--type-note); line-height: 1.55; color: var(--fg-muted); }
-.hm-empty .hm-mini { margin-top: 12px; padding: 5px 12px; font-size: var(--type-note); }
 
 /* 상태바 */
 .hm-sb { display: flex; height: var(--gap-statusbar, 32px); flex: none; align-items: center; gap: 14px; overflow: hidden; padding: 0 14px; border-top: var(--rule-width) solid var(--rule); background: var(--bg-deep); font-size: var(--type-note); color: var(--fg-muted); white-space: nowrap; }
@@ -190,19 +213,15 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 .wl-pin.is-done { border-color: var(--rule-strong); font-weight: 500; color: var(--fg-soft); }
 .wl-pin.is-done:hover { border-color: var(--fg); color: var(--bg); }
 
-/* 좁은 폭 — 오른쪽 단을 아래로. 창 폭이 아니라 본문 폭으로 가른다: 앱 틀이 본문이 좁을 때 `data-narrow`를 단다(lib/sidebar.ts,
-   사이드바를 편 작은 창에서도 맞게 — v0.31.0). */
-[data-narrow] .hm-cols { grid-template-columns: minmax(0, 1fr); }
-[data-narrow] .hm-sum { flex-wrap: wrap; row-gap: 2px; }
-[data-narrow] .hm-idx { margin-left: auto; }
-[data-narrow] .hm-next { flex-basis: 100%; order: 3; }
+/* 좁은 폭 — 본문이 두 단을 담지 못하면 한 단으로 */
+.hm { container: home / inline-size; }
+@container home (max-width: 860px) { .hm-cols { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
+[data-narrow] .hm-head { flex-wrap: wrap; }
 
-/* Notion — 일정 줄·띠의 표지와 "최근 바뀐 것" 구역 (읽기만, 설계 §19.10) */
+/* Notion — 띠와 미리보기의 표지 (읽기만, 설계 §19.10) */
 /* 바탕 스타일이 svg를 block으로 만든다 — 글자와 한 줄에 서게 inline-block으로 되돌린다 */
 .hm-nm { display: inline-block; flex: none; vertical-align: -1.5px; }
 .hm-ev .hm-nm { align-self: center; color: var(--fg-muted); }
-.hm-nt { margin-top: 26px; }
-.hm-nt .hm-h h2 { display: flex; align-items: center; gap: 6px; }
 /* 날 칸의 Notion 작성 — 일정 조각과 같은 줄 모양, 왼쪽 선 대신 표지 */
 .hm-ev.is-notion { align-items: center; gap: 4px; padding-left: 0; border-left: 0; color: var(--fg-soft); }
 .hm-ev.is-notion b { font-weight: 400; }
@@ -210,7 +229,6 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
  * 지난 날 — 한 발 물러나 보이되 읽을 수는 있어야 한다(지난 주 줄은 "무엇을 했는지" 돌아보는 곳이다).
  * 전에는 칸 전체를 절반으로 흐려 글자 대비가 3.4:1쯤으로 떨어졌다. 칸 안의 것을 0.72로만 낮춘다(검은 글자 기준 약 5:1).
  */
-.hm-day.is-past { opacity: 1; }
 .hm-day.is-past > * { opacity: 0.72; }
 .hm-day.is-past > .hm-ev.is-other { opacity: 0.8; }
 .hm-day.is-past > .hm-ev.is-notion { opacity: 0.9; }
@@ -260,22 +278,27 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 .hm-pk-r.is-btn { cursor: pointer; }
 .hm-pk-r.is-btn:hover { background: var(--bg-sunken); }
 .hm-pk-r.is-other b { font-weight: 500; }
+.hm-pk-r.is-off .hm-pk-t, .hm-pk-r.is-off .hm-pk-n > b { color: var(--stamp-red); }
+/* 기념일 — 쉬는 날이 아니다: 붉은색 없이 옅게 */
+.hm-pk-r.is-obs .hm-pk-t, .hm-pk-r.is-obs .hm-pk-n > b { font-weight: 400; color: var(--fg-muted); }
+.hm-pk-n .hm-tag { margin-left: 6px; }
 .hm-pk-t { display: flex; flex: none; width: 58px; flex-direction: column; padding-top: 1px; font-size: var(--type-body); font-weight: 600; color: var(--fg); }
 .hm-pk-t small { font-size: var(--type-fine); font-weight: 400; color: var(--fg-muted); }
 .hm-pk-t.is-late { color: var(--stamp-red); }
 .hm-pk-n { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
 .hm-pk-n b { font-weight: 600; overflow-wrap: anywhere; }
 .hm-pk-n small { font-size: var(--type-note); color: var(--fg-muted); overflow-wrap: anywhere; }
-.hm-pk-l { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 3px; }
+.hm-pk-l { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; }
+.hm-pk-l .hm-mini { padding: 0 6px; line-height: 17px; }
 .hm-pk-go { flex: none; font-size: var(--type-note); color: var(--fg-muted); }
 .hm-pk-side { align-self: flex-start; margin-top: 2px; }
 .hm-pk-f { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; border-top: 1px solid var(--rule); font-size: var(--type-fine); color: var(--fg-muted); }
 @media (max-width: 760px) { .hm-pk-g { grid-template-columns: minmax(0, 1fr); } }
 
 /* 줄을 누르면 그 아래로 펼쳐지는 것 — 높이가 0에서 부드럽게 열린다 (전환 토큰은 tokens.css) */
-.hm-ag-acts, .hm-edit { overflow: clip; transition: height calc(var(--motion) * 0.75) var(--ease-spring), padding-block calc(var(--motion) * 0.75) var(--ease-spring), opacity var(--motion-fast) ease-out; }
+.hm-edit { overflow: clip; transition: height calc(var(--motion) * 0.75) var(--ease-spring), padding-block calc(var(--motion) * 0.75) var(--ease-spring), opacity var(--motion-fast) ease-out; }
 @starting-style {
-  .hm-ag-acts, .hm-edit { height: 0; padding-block: 0; opacity: 0; }
+  .hm-edit { height: 0; padding-block: 0; opacity: 0; }
 }
 /* 미리보기의 날 줄 — 고른 날의 바탕이 옮겨 갈 때 */
 .hm-pk-d { transition: background-color var(--motion-fast) ease-out, border-color var(--motion-fast) ease-out; }
@@ -296,16 +319,14 @@ textarea.hm-in { height: auto; min-height: 54px; padding: 6px 10px; line-height:
 .hm-memo { display: inline-flex; flex: none; width: 20px; height: 20px; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--radius-sharp); background: none; color: var(--fg-muted); cursor: pointer; transition: background-color var(--motion-tap) ease, color var(--motion-tap) ease; }
 .hm-memo:hover, .hm-memo[aria-expanded='true'] { background: var(--bg-sunken); color: var(--fg); }
 .hm-memo:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
-/* 구역 머리의 켜고 끄는 단추 — 끝낸 일. 켜지면 테 + 눌린 바탕(채우지 않는다) */
+/* 켜고 끄는 단추 — 끝낸 일. 켜지면 테 + 눌린 바탕(채우지 않는다) */
 .hm-tgl { display: inline-flex; align-items: center; align-self: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--rule); border-radius: var(--radius-sharp); background: transparent; font-size: var(--type-note); color: var(--fg-soft); white-space: nowrap; cursor: pointer; transition: background-color var(--motion-tap) ease, border-color var(--motion-tap) ease, color var(--motion-tap) ease; }
 .hm-tgl:hover { border-color: var(--rule-strong); color: var(--fg); }
 .hm-tgl:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 .hm-tgl[aria-pressed='true'] { border-color: var(--rule-strong); background: var(--bg-sunken); font-weight: 600; color: var(--fg); }
 .hm-tgl i { font-style: normal; font-weight: 400; color: var(--fg-muted); }
-.hm-h .hm-tgl.hm-r { font-size: var(--type-note); color: var(--fg-soft); }
-.hm-h .hm-tgl.hm-r[aria-pressed='true'], .hm-h .hm-tgl.hm-r:hover { color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
-  .hm-ag-acts, .hm-edit, .hm-pk-d, .hm-chk, .hm-chk::after, .hm-mini, .hm-memo, .hm-tgl, [data-live] .hm-item { transition: none; }
+  .hm-edit, .hm-pk-d, .hm-chk, .hm-chk::after, .hm-mini, .hm-memo, .hm-tgl, [data-live] .hm-item { transition: none; }
   .hm-chk:active { transform: none; }
 }
 
